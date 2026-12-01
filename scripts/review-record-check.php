@@ -24,13 +24,17 @@
  *     header. A leading byte-order mark is ignored (Windows shells add one).
  *   - Only comments by the repository owner, members or collaborators count;
  *     the repos are public, so anyone else's header is reported and ignored.
- *   - A first line that looks like a review header ("Review: <kind>", bold,
- *     plain or as a heading) but does not parse blocks the merge. A later,
- *     correct review under the same name and kind supersedes it.
- *   - A review header posted as a GitHub PR review (not a comment) blocks:
- *     its edits can't be seen, so it is reposted as a comment.
- *   - Reviews are never edited. An edited review blocks whatever it says,
- *     until its first line is prefixed with "Superseded:" or it is deleted.
+ *   - A first line that looks like a review header ("Review: <kind>" or
+ *     "<kind> review" in bold, italic, plain or as a heading, followed by a
+ *     separator, an upper-case verdict or "@ <sha>") but does not parse
+ *     blocks the merge. A later, correct review under the same name and kind
+ *     supersedes it; one that names an older head is stale.
+ *   - A review header posted as a GitHub PR review (not a comment) blocks,
+ *     whatever its verdict, until its body is prefixed with "Superseded:".
+ *   - Reviews are never edited (GraphQL lastEditedAt). An edited review
+ *     blocks whatever it says, until its first line is prefixed with
+ *     "Superseded:" or it is deleted. A review hidden on GitHub counts as
+ *     superseded. Superseded and hidden headers are listed in the output.
  *   - Per reviewer and kind, the latest APPROVE or CHANGES REQUESTED at the
  *     current head stands; a COMMENT never replaces it.
  *   - The implementer is the "**Implementer:**" list item of the PR body's
@@ -48,8 +52,9 @@
  *
  * Snapshot format for --from-json:
  *   {"repo": "bcc-trust", "number": 12, "head": "<40-hex sha>", "isDraft": false, "state": "OPEN",
- *    "body": "<PR body>", "comments": [{"created_at": "...", "updated_at": "...", "body": "...",
- *    "login": "...", "association": "OWNER", "source": "comment" | "review"}]}
+ *    "body": "<PR body>", "comments": [{"created_at": "...", "last_edited_at": null, "minimized": false,
+ *    "body": "...", "login": "...", "association": "OWNER", "source": "comment" | "review", "id": 123}]}
+ *   Without "last_edited_at", "updated_at" more than 60 s after "created_at" counts as an edit.
  *
  * BCC_GH_CMD overrides the gh command (tests use a fake gh); default "gh".
  */
@@ -66,11 +71,18 @@ const KINDS = 'independent|architecture|security|QA';
 // since everything else in the header must match exactly.
 const HEADER = '/^\*\*Review:\s*(?<kind>' . KINDS . ')\s*[·?\x{FFFD}]\s*(?<who>.+?)\s*[·?\x{FFFD}]\s*'
     . '(?<verdict>APPROVE|CHANGES REQUESTED|COMMENT)\s*@\s*`(?<sha>[0-9a-f]{7,40})`\*\*/iu';
-// Looks like a review header (bold, plain or as a heading): if HEADER then
-// fails, the header is malformed and blocks. "**Review response:**" is not one.
-const LOOKS_LIKE = '/^(?:#{1,6}\s*)?(?:\*\*|__)?\s*Review\s*:\s*(?:\*\*|__)?\s*(?:' . KINDS . ')\b/iu';
-// Recovers reviewer and kind from a malformed header, so a correct one can supersede it.
-const LOOSE = '/^(?:#{1,6}\s*)?(?:\*\*|__)?\s*Review\s*:\s*(?:\*\*|__)?\s*(?<kind>' . KINDS . ')\s*[·?\x{FFFD}|]\s*(?<who>[^·?\x{FFFD}|]+?)\s*[·?\x{FFFD}|]/iu';
+// The start of anything shaped like a review header: an optional heading and
+// bold/italic markers, then "Review[:] <kind>" (the bold may close before the
+// colon) or "<kind> review".
+const LEAD = '^(?:#{1,6}\s*)?[*_]{0,3}\s*(?:Review\s*[*_]{0,3}\s*:?\s*[*_]{0,3}\s*(?<kind>' . KINDS . ')|(?<kind2>' . KINDS . ')\s+review)\s*[*_]{0,3}\s*';
+// Looks like a review header: LEAD, then a separator, an upper-case verdict or
+// "@ <sha>". If HEADER then fails, it is malformed and blocks. Prose such as
+// "Review: independent reviewer asked why?" or "**Review response:**" is not one.
+const LOOKS_LIKE = '/' . LEAD . '(?:[·?\x{FFFD}|]|.*(?-i:\bAPPROVE\b|\bCHANGES REQUESTED\b|\bREQUEST CHANGES\b)|.*@\s*`?[0-9a-f]{7})/iu';
+// Recovers reviewer and kind (and the head it names, if any) from a malformed
+// header, so a correct one can supersede it and one naming an older head is stale.
+const LOOSE = '/' . LEAD . '[·?\x{FFFD}|]\s*(?<who>[^·?\x{FFFD}|]+?)\s*[·?\x{FFFD}|]/iu';
+const LOOSE_SHA = '/@\s*`?(?<sha>[0-9a-f]{7,40})\b/iu';
 
 function fail_usage(string $msg): never
 {
@@ -124,16 +136,28 @@ function fetch_live(string $repoArg, int $number): array
         fwrite(STDERR, "review-record-check: unexpected gh pr view output\n");
         exit(2);
     }
+    [$owner, $name] = explode('/', $full, 2) + [1 => ''];
     $comments = [];
-    // One JSON object per line (@json escapes newlines), so paginated pages concatenate safely.
+    // GraphQL, not REST: it reports real edits (lastEditedAt) and hidden comments
+    // (isMinimized); REST's updated_at also moves when a comment is hidden.
+    // The query goes in a file so no shell has to quote "$" or "!".
+    // One JSON object per line (@json escapes newlines), so pages concatenate safely.
     $sources = [
-        ['comment', "repos/{$full}/issues/{$number}/comments",
-         '.[] | {created_at, updated_at, body, login: .user.login, association: .author_association} | @json'],
-        ['review', "repos/{$full}/pulls/{$number}/reviews",
-         '.[] | {created_at: .submitted_at, updated_at: .submitted_at, body, login: .user.login, association: .author_association} | @json'],
+        ['comment', 'comments', 'createdAt lastEditedAt isMinimized body authorAssociation author { login }',
+         '.data.repository.pullRequest.comments.nodes[] | {created_at: .createdAt, last_edited_at: .lastEditedAt, minimized: .isMinimized, body, login: .author.login, association: .authorAssociation} | @json'],
+        ['review', 'reviews', 'databaseId submittedAt lastEditedAt body authorAssociation author { login }',
+         '.data.repository.pullRequest.reviews.nodes[] | {id: .databaseId, created_at: .submittedAt, last_edited_at: .lastEditedAt, minimized: false, body, login: .author.login, association: .authorAssociation} | @json'],
     ];
-    foreach ($sources as [$source, $path, $jq]) {
-        $raw = gh(['api', '--paginate', $path, '--jq', $jq]);
+    foreach ($sources as [$source, $conn, $fields, $jq]) {
+        $query = 'query($owner: String!, $name: String!, $number: Int!, $endCursor: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { '
+            . $conn . '(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { ' . $fields . ' } } } } }';
+        $qFile = tempnam(sys_get_temp_dir(), 'rrq');
+        if ($qFile === false || file_put_contents($qFile, $query) === false) {
+            fwrite(STDERR, "review-record-check: cannot write the GraphQL query file\n");
+            exit(2);
+        }
+        $raw = gh(['api', 'graphql', '--paginate', '-F', "query=@{$qFile}", '-F', "owner={$owner}", '-F', "name={$name}", '-F', "number={$number}", '--jq', $jq]);
+        @unlink($qFile);
         foreach (explode("\n", $raw) as $line) {
             $line = rtrim($line, "\r");
             if (trim($line) === '') {
@@ -286,6 +310,10 @@ function evaluate(array $pr): array
                 break;
             }
         }
+        if (preg_match('/^Superseded:\s*(.*)$/iu', $first, $sm) && preg_match(LOOKS_LIKE, $sm[1])) {
+            $info[] = 'superseded (not counted): ' . mb_substr($sm[1], 0, 120);
+            continue;
+        }
         if (!preg_match(LOOKS_LIKE, $first)) {
             continue;
         }
@@ -295,19 +323,35 @@ function evaluate(array $pr): array
             $info[] = "ignored a review header by @{$login} ({$assoc}): only the owner's and collaborators' reviews count";
             continue;
         }
-        if (($c['source'] ?? 'comment') === 'review') {
-            $reasons[] = "a review header posted at {$created} is a GitHub PR review, whose edits can't be checked; post it as a PR comment";
+        if (!empty($c['minimized'])) {
+            $info[] = 'hidden on GitHub, treated as superseded (not counted): ' . mb_substr($first, 0, 120);
             continue;
         }
-        $c0 = ts($created);
-        $u0 = ts((string) ($c['updated_at'] ?? $created));
-        if ($c0 === null || $u0 === null || $u0 - $c0 > EDIT_GRACE_SECONDS) {
+        if (($c['source'] ?? 'comment') === 'review') {
+            $id = isset($c['id']) ? (string) $c['id'] : '<review-id>';
+            $reasons[] = "a review header posted at {$created} is a GitHub PR review, not a PR comment. Post the review as a comment, then"
+                . " prefix this review's body with \"Superseded:\" (gh api -X PUT repos/{$pr['full']}/pulls/{$pr['number']}/reviews/{$id} -f body=...)";
+            continue;
+        }
+        if (array_key_exists('last_edited_at', $c)) {
+            $edited = $c['last_edited_at'] !== null && $c['last_edited_at'] !== '';
+        } else {
+            // Snapshot without GraphQL data: fall back to updated_at. Unparseable times count as edited.
+            $c0 = ts($created);
+            $u0 = ts((string) ($c['updated_at'] ?? $created));
+            $edited = $c0 === null || $u0 === null || $u0 - $c0 > EDIT_GRACE_SECONDS;
+        }
+        if ($edited) {
             $reasons[] = "the review posted at {$created} was edited after posting, and reviews are never edited: {$supersede}";
             continue;
         }
         if (!preg_match(HEADER, $first, $m)) {
-            if (preg_match(LOOSE, $first, $lm)) {
-                $kind = strtolower($lm['kind']) === 'qa' ? 'QA' : strtolower($lm['kind']);
+            if (preg_match(LOOSE_SHA, $first, $sm) && !str_starts_with($head, strtolower($sm['sha']))) {
+                $stale++;
+                $info[] = 'a malformed review header names older head ' . strtolower($sm['sha']) . ' and is not counted';
+            } elseif (preg_match(LOOSE, $first, $lm)) {
+                $k = ($lm['kind'] ?? '') !== '' ? $lm['kind'] : ($lm['kind2'] ?? '');
+                $kind = strtolower($k) === 'qa' ? 'QA' : strtolower($k);
                 $who = trim($lm['who'], " \t*_");
                 $key = norm($who) . "\0" . $kind;
                 $latest[$key] = ['who' => $who, 'key' => norm($who), 'kind' => $kind, 'verdict' => 'MALFORMED'];

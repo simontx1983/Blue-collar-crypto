@@ -1,9 +1,9 @@
 <?php
 // Fake `gh` for scripts/tests/review-record-check.test.sh (live-path tests).
 // Serves canned, already-projected output from $FAKE_GH_DIR:
-//   pr view ...                 -> view.json
-//   api ... /issues/N/comments  -> issues.jsonl
-//   api ... /pulls/N/reviews    -> reviews.jsonl
+//   pr view ...                                   -> view.json
+//   api graphql ... -F query=@<file with comments> -> comments.jsonl
+//   api graphql ... -F query=@<file with reviews>  -> reviews.jsonl
 // Always writes a warning to stderr, which must never reach the JSON parser.
 // FAKE_GH_FAIL=1 makes every call fail (exit 1).
 fwrite(STDERR, "warning: fake gh notice on stderr\n");
@@ -12,14 +12,26 @@ if (getenv('FAKE_GH_FAIL') === '1') {
     exit(1);
 }
 $dir = (string) getenv('FAKE_GH_DIR');
-$args = implode(' ', array_slice($argv, 1));
-if (($argv[1] ?? '') === 'pr' && ($argv[2] ?? '') === 'view') {
+$args = array_slice($argv, 1);
+if (($args[0] ?? '') === 'pr' && ($args[1] ?? '') === 'view') {
     readfile($dir . '/view.json');
-} elseif (($argv[1] ?? '') === 'api' && str_contains($args, '/issues/')) {
-    readfile($dir . '/issues.jsonl');
-} elseif (($argv[1] ?? '') === 'api' && str_contains($args, '/pulls/')) {
-    readfile($dir . '/reviews.jsonl');
-} else {
-    fwrite(STDERR, "fake gh: unexpected arguments: {$args}\n");
-    exit(1);
+    exit(0);
 }
+if (($args[0] ?? '') === 'api' && ($args[1] ?? '') === 'graphql') {
+    $query = '';
+    foreach ($args as $a) {
+        if (str_starts_with($a, 'query=@')) {
+            $query = (string) @file_get_contents(substr($a, 7));
+        }
+    }
+    if (str_contains($query, 'comments(first: 100')) {
+        readfile($dir . '/comments.jsonl');
+        exit(0);
+    }
+    if (str_contains($query, 'reviews(first: 100')) {
+        readfile($dir . '/reviews.jsonl');
+        exit(0);
+    }
+}
+fwrite(STDERR, 'fake gh: unexpected arguments: ' . implode(' ', $args) . "\n");
+exit(1);

@@ -149,10 +149,20 @@ The comment then lists the findings (`file:line | severity | problem | fix`), wh
   - **Before every merge,** run `php scripts/review-record-check.php <repo> <pr>` from the umbrella. Merge only on PASS, with the `gh pr merge … --match-head-commit <sha>` command it prints. Exit 1 or 2 means don't merge.
   - **Only reviews posted on the PR count.** A review passed between sessions, in chat or in a handoff note counts once it is posted on the PR as a new comment whose **first line** is the header above. A preface line or a blockquote doesn't count.
   - **Posting a review:**
-    - Post it as a PR **comment** from the shared account. A header in a GitHub PR review fails the check, because edits to those can't be seen; comments by accounts without write access are ignored.
+    - **Post it as a PR comment** (`gh pr comment`), from the shared account. Comments by accounts without write access are ignored.
+      - A header posted as a GitHub PR review (`gh pr review`) fails the check whatever its verdict.
+      - To fix that, post the review as a comment, then prefix the PR review's body with `Superseded:` (`gh api -X PUT repos/<owner>/<repo>/pulls/<n>/reviews/<id> -f body=…`). A submitted PR review can't be deleted.
     - Each reviewing session uses its own name in the header (e.g. `Claude subagent reviewer-2 (Anthropic)`); two reviews under one name count as one reviewer.
-    - **Never edit a posted review, not even to fix a typo.** Post a new one. An edited review fails the check, whatever it says, until its first line is prefixed with `Superseded:` (or it is deleted). Only its reviewer, or the coordinator on the reviewer's word, does that.
-    - A first line that looks like a review header (`**Review: <kind>`, or the same without bold or as a heading) but doesn't match the format fails the check. A correct review posted later under the same name and kind supersedes it; otherwise mark it `Superseded:`. Replies such as `**Review response:**` aren't headers and are fine.
+    - **Never edit a posted review, not even to fix a typo.** Post a new one instead.
+      - An edited review fails the check, whatever it says, until its first line is prefixed with `Superseded:` (or it is deleted).
+      - Hiding a review on GitHub (Hide → Outdated) also counts as superseding it.
+      - Only the review's author, or the coordinator on the author's word, supersedes or hides it. The check lists every superseded or hidden header it skipped.
+    - **A first line that looks like a review header but doesn't match the format fails the check.** Looks like means:
+      - `Review: <kind>` or `<kind> review`;
+      - in bold (even `**Review**:`), italic, plain or as a heading;
+      - followed by a `·`, an upper-case verdict or `@ <sha>`.
+
+      A correct review posted later under the same name and kind supersedes the bad one. One that names an older head is stale. Otherwise mark it `Superseded:`. Prose such as `Review: independent reviewer asked …` or `**Review response:**` is not a header.
   - **bcc-frontend** needs two `independent` approvals from differently named reviewers. Other kinds (security, architecture, QA) are extra.
   - **The check reads the implementer from the Handoff section's `**Implementer:**` list item.** It must appear once, and not as the template placeholder.
   - **It can't tell whether a change is high-risk.** The owner's approval for those is still checked by hand ("Approval gates").

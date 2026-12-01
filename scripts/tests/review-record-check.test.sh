@@ -33,14 +33,18 @@ snap() {
       "isDraft" => $argv[3] === "true", "state" => $argv[4], "body" => $argv[5], "comments" => $c]);
   ' "$repo" "$HEAD" "$draft" "$state" "$body" "$list" > "$tmp/$name.json"
 }
-# entry <created_at> <body> [association] [updated_at] [source]
+# entry <created_at> <body> [association] [updated_at] [source] [last_edited_at|null|ABSENT] [minimized]
 entry() {
-  php -r 'echo json_encode(["created_at" => $argv[1], "updated_at" => $argv[4] ?? $argv[1], "login" => "someone",
-    "association" => $argv[3] ?? "OWNER", "source" => $argv[5] ?? "comment", "body" => $argv[2]], JSON_UNESCAPED_UNICODE);' "$@"
+  php -r '
+    $e = ["created_at" => $argv[1], "updated_at" => $argv[4] ?? $argv[1], "login" => "someone",
+      "association" => $argv[3] ?? "OWNER", "source" => $argv[5] ?? "comment", "body" => $argv[2]];
+    if (isset($argv[6]) && $argv[6] !== "ABSENT") { $e["last_edited_at"] = $argv[6] === "null" ? null : $argv[6]; }
+    if (isset($argv[7])) { $e["minimized"] = $argv[7] === "true"; }
+    echo json_encode($e, JSON_UNESCAPED_UNICODE);' "$@"
 }
 hdr() { printf '**Review: %s · %s · %s @ `%s`**' "$1" "$2" "$3" "$4"; }
-# rev <created_at> <kind> <who> <verdict> <sha> [association] [updated_at] [source]
-rev() { entry "$1" "$(hdr "$2" "$3" "$4" "$5")"$'\n\nFindings: none.' "${6:-OWNER}" "${7:-$1}" "${8:-comment}"; }
+# rev <created_at> <kind> <who> <verdict> <sha> [association] [updated_at] [source] [last_edited_at] [minimized]
+rev() { entry "$1" "$(hdr "$2" "$3" "$4" "$5")"$'\n\nFindings: none.' "${6:-OWNER}" "${7:-$1}" "${8:-comment}" "${9:-ABSENT}" "${10:-false}"; }
 run() { php "$CHECK" --from-json "$tmp/$1.json" > "$tmp/$1.out" 2>&1; echo $?; }
 OPEN() { snap "$1" "${2:-bcc-trust}" false OPEN "$HANDOFF" "${@:3}"; }
 OKA="$(rev $T1 independent "$A" APPROVE "$HEAD")"   # one valid independent approval from A
@@ -137,6 +141,26 @@ OPEN bomblock bcc-trust "$OKA" "$(entry $T2 "$BOM$(hdr independent "$B" 'CHANGES
 OPEN bomapprove bcc-trust "$(entry $T1 "$BOM$(hdr independent "$A" APPROVE "$HEAD")")"
 [[ $(run bomapprove) -eq 0 ]] && ok || bad "an APPROVE starting with a byte-order mark was not counted"
 
+# --- look-alike shapes (round 3): bold closed before the colon, no colon, italic, "<kind> review"; prose is not one
+OPEN boldcolon bcc-trust "$OKA" "$(entry $T2 "**Review**: independent · $B · CHANGES REQUESTED @ \`$HEAD\`")"
+[[ $(run boldcolon) -eq 1 ]] && ok || bad "'**Review**: …' CHANGES REQUESTED was ignored"
+OPEN nocolon bcc-trust "$OKA" "$(entry $T2 "**Review** independent · $B · CHANGES REQUESTED @ \`$HEAD\`")"
+[[ $(run nocolon) -eq 1 ]] && ok || bad "'**Review** independent …' CHANGES REQUESTED was ignored"
+OPEN italic bcc-trust "$OKA" "$(entry $T2 "*Review: independent · $B · CHANGES REQUESTED @ \`$HEAD\`*")"
+[[ $(run italic) -eq 1 ]] && ok || bad "an italic CHANGES REQUESTED header was ignored"
+OPEN kindfirst bcc-trust "$OKA" "$(entry $T2 "**Independent review · $B · CHANGES REQUESTED @ \`$HEAD\`**")"
+[[ $(run kindfirst) -eq 1 ]] && ok || bad "'**Independent review · …**' CHANGES REQUESTED was ignored"
+OPEN prosehdr bcc-trust "$OKA" "$(entry $T2 'Review: independent reviewer asked why?')"
+[[ $(run prosehdr) -eq 0 ]] && ok || bad "a prose line starting 'Review: independent …' blocked the merge"
+
+# --- malformed headers: older head is stale; a later COMMENT or an older-head review does not clear one
+OPEN malformedold bcc-trust "$OKA" "$(entry $T2 "**Review: independent · $B · REQUEST CHANGES @ \`$OLD\`**")"
+[[ $(run malformedold) -eq 0 ]] && ok || bad "a malformed header naming an older head blocked the current head"
+OPEN malformedcomment bcc-trust "$OKA" "$(entry $T2 "**Review: independent · $B · REQUEST CHANGES @ \`$HEAD\`**")" "$(rev $T3 independent "$B" COMMENT "$HEAD")"
+[[ $(run malformedcomment) -eq 1 ]] && ok || bad "a later COMMENT cleared a malformed header"
+OPEN malformedoldfix bcc-trust "$OKA" "$(entry $T2 "**Review: independent · $B · REQUEST CHANGES @ \`$HEAD\`**")" "$(rev $T3 independent "$B" APPROVE "$OLD")"
+[[ $(run malformedoldfix) -eq 1 ]] && ok || bad "a correct review of an OLDER head superseded a current malformed header"
+
 # --- authorship, edits, PR reviews, pending reviews
 OPEN outsider bcc-trust "$(rev $T1 independent "$A" APPROVE "$HEAD" NONE)"
 [[ $(run outsider) -eq 1 ]] && ok || bad "approval by an account without write access counted"
@@ -151,11 +175,30 @@ OPEN editedblock bcc-trust "$OKA" "$(rev $T2 independent "$B" APPROVE "$HEAD" OW
 [[ $(run editedblock) -eq 1 ]] && ok || bad "an edited review did not block (e.g. CHANGES REQUESTED edited into APPROVE)"
 OPEN superseded bcc-trust "$OKA" "$(entry $T2 "Superseded: $(hdr independent "$B" 'CHANGES REQUESTED' "$HEAD")" OWNER 2026-12-01T06:00:00Z)"
 [[ $(run superseded) -eq 0 ]] && ok || bad "a review marked 'Superseded:' still blocked"
+grep -q 'superseded (not counted):' "$tmp/superseded.out" && ok || bad "a superseded header was not listed"
+OPEN editsoon bcc-trust "$(rev $T1 independent "$A" APPROVE "$HEAD" OWNER 2026-12-01T01:05:00Z)"
+[[ $(run editsoon) -eq 1 ]] && ok || bad "an approval edited 5 minutes after posting was counted (grace too wide)"
+OPEN badtime bcc-trust "$(rev garbage independent "$A" APPROVE "$HEAD")"
+[[ $(run badtime) -eq 1 ]] && ok || bad "a review with an unparseable timestamp was counted"
+OPEN lastedited bcc-trust "$(rev $T1 independent "$A" APPROVE "$HEAD" OWNER $T1 comment 2026-12-01T01:00:30Z)"
+[[ $(run lastedited) -eq 1 ]] && ok || bad "an approval with a GraphQL lastEditedAt was counted"
+OPEN hiddenbump bcc-trust "$(rev $T1 independent "$A" APPROVE "$HEAD" OWNER 2026-12-02T09:00:00Z comment null)"
+[[ $(run hiddenbump) -eq 0 ]] && ok || bad "updated_at moved by hiding/other activity counted as an edit despite lastEditedAt=null"
+OPEN hidden bcc-trust "$OKA" "$(rev $T2 independent "$B" 'CHANGES REQUESTED' "$HEAD" OWNER $T2 comment null true)"
+[[ $(run hidden) -eq 0 ]] && ok || bad "a review hidden on GitHub still blocked"
+grep -q 'hidden on GitHub, treated as superseded' "$tmp/hidden.out" && ok || bad "a hidden header was not listed"
 OPEN asreview bcc-trust "$(rev $T1 independent "$A" APPROVE "$HEAD" OWNER $T1 review)"
 [[ $(run asreview) -eq 1 ]] && ok || bad "an approval posted as a GitHub PR review was counted"
 grep -q 'is a GitHub PR review' "$tmp/asreview.out" && ok || bad "a header posted as a GitHub PR review was not reported"
+grep -q 'prefix this review.s body with "Superseded:"' "$tmp/asreview.out" && ok || bad "the PR-review remedy does not say how to clear it"
+OPEN asreviewblock bcc-trust "$OKA" "$(rev $T2 independent "$B" 'CHANGES REQUESTED' "$HEAD" OWNER $T2 review)"
+[[ $(run asreviewblock) -eq 1 ]] && ok || bad "a CHANGES REQUESTED posted as a GitHub PR review did not block"
+OPEN asreviewcomment bcc-trust "$OKA" "$(rev $T2 independent "$B" COMMENT "$HEAD" OWNER $T2 review)"
+[[ $(run asreviewcomment) -eq 1 ]] && ok || bad "a header posted as a GitHub PR review blocked only for some verdicts"
 OPEN pending bcc-trust "$OKA" "$(entry '' "$(hdr independent "$B" 'CHANGES REQUESTED' "$HEAD")" OWNER '' review)"
 [[ $(run pending) -eq 0 ]] && ok || bad "a pending (unsubmitted) PR review was read"
+snap bommid bcc-trust false OPEN $'## Summary\nintro\n\n\xef\xbb\xbf## Handoff\n- **Implementer:** Codex email (OpenAI)' "$OKA"
+[[ $(run bommid) -eq 0 ]] && ok || bad "a byte-order mark at a later line start hid the Handoff heading"
 
 # --- PR state
 snap draft bcc-trust true OPEN "$HANDOFF" "$OKA"
@@ -184,8 +227,8 @@ php "$CHECK" bcc-trust notanumber >/dev/null 2>&1; [[ $? -eq 2 ]] && ok || bad "
 # --- live path through a fake gh: BOM and multibyte bodies, stderr noise, a PR review, gh failure
 fake="$tmp/fake"; mkdir -p "$fake"
 php -r 'echo json_encode(["number" => 7, "headRefOid" => $argv[1], "isDraft" => false, "state" => "OPEN", "body" => $argv[2]]);' "$HEAD" "$BOM$HANDOFF" > "$fake/view.json"
-{ entry $T1 "$BOM$(hdr independent "$A" APPROVE "$HEAD") ✅ looks good"; echo
-  entry 2026-12-01T00:30:00Z 'Unrelated note with ✅ and … characters'; echo; } > "$fake/issues.jsonl"
+{ entry $T1 "$BOM$(hdr independent "$A" APPROVE "$HEAD") ✅ looks good" OWNER $T1 comment null false; echo
+  entry 2026-12-01T00:30:00Z 'Unrelated note with ✅ and … characters' OWNER 2026-12-01T00:30:00Z comment null false; echo; } > "$fake/comments.jsonl"
 : > "$fake/reviews.jsonl"
 GH="php scripts/tests/fixtures/review-record-check/fake-gh.php"
 out="$(BCC_GH_CMD="$GH" FAKE_GH_DIR="$fake" php "$CHECK" bcc-trust 7 2>&1)"; rc=$?
