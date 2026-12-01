@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// bash-guard.mjs: Claude Code PreToolUse hook for the Bash tool.
+// bash-guard.mjs: Claude Code PreToolUse hook for the Bash and PowerShell tools.
+// (On Windows, Claude can run shell commands through either tool, so both are matched.
+// git/gh arguments look the same in PowerShell; PowerShell-only syntax is never blocked.)
 //
 // BLOCKS (exit 2, reason on stderr) commands that bypass required verification:
 //   - git commit/merge/rebase/cherry-pick/revert/am/pull with --no-verify,
@@ -26,7 +28,7 @@
 // Codex has no hook system. The same rules bind it through AGENTS.md, and CI
 // branch protection is the shared backstop.
 
-import { readFileSync, mkdirSync, appendFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, appendFileSync, statSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -42,7 +44,8 @@ export function stripHeredocs(src) {
       continue;
     }
     out.push(line);
-    const re = /<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/g;
+    // <<EOF, <<-EOF, <<'EOF', <<"EOF", <<\EOF; delimiters may contain hyphens.
+    const re = /<<(-?)\s*\\?(['"]?)([A-Za-z_][A-Za-z0-9_-]*)\2/g;
     let m;
     while ((m = re.exec(line))) {
       if (m.index > 0 && line[m.index - 1] === '<') continue; // here-string <<<
@@ -110,11 +113,34 @@ export function splitCommands(src) {
 }
 
 const PREFIX_WORDS = new Set(['{', '}', '!', 'then', 'do', 'else', 'elif', 'if', 'while', 'until',
-  'time', 'command', 'builtin', 'exec', 'nohup', 'sudo', 'env']);
+  'time', 'command', 'builtin', 'exec', 'nohup', 'sudo']);
 
 function normalize(words) {
   let k = 0;
-  while (k < words.length && (PREFIX_WORDS.has(words[k]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k]))) k += 1;
+  for (;;) {
+    const w = words[k];
+    if (w === undefined) break;
+    if (PREFIX_WORDS.has(w) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) { k += 1; continue; }
+    if (w === 'env') {                              // env [-i] [-u NAME] [NAME=v]... cmd
+      k += 1;
+      while (k < words.length && (words[k].startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k]))) {
+        k += (words[k] === '-u' || words[k] === '--unset' || words[k] === '-C' || words[k] === '--chdir') ? 2 : 1;
+      }
+      continue;
+    }
+    if (w === 'timeout') {                          // timeout [opts] DURATION cmd
+      k += 1;
+      while (k < words.length && words[k].startsWith('-')) k += (words[k] === '-s' || words[k] === '-k' || words[k] === '--signal' || words[k] === '--kill-after') ? 2 : 1;
+      k += 1;                                       // the duration
+      continue;
+    }
+    if (w === 'nice') {                             // nice [-n N] cmd
+      k += 1;
+      if (words[k] === '-n') k += 2; else if (/^-n?\d+$/.test(words[k] ?? '')) k += 1;
+      continue;
+    }
+    break;
+  }
   const rest = words.slice(k);
   if (!rest.length) return null;
   const prog = rest[0].replace(/\\/g, '/').split('/').pop().toLowerCase().replace(/\.exe$/, '');
@@ -130,6 +156,19 @@ const COMMIT_SHORT_OPTIONAL_ATTACHED = new Set(['S', 'u']);
 const COMMIT_LONG_WITH_VALUE = new Set(['--message', '--file', '--reuse-message', '--reedit-message', '--template',
   '--author', '--date', '--fixup', '--squash', '--cleanup', '--trailer', '--pathspec-from-file']);
 const PUSH_LONG_WITH_VALUE = new Set(['--repo', '--receive-pack', '--exec', '--push-option']);
+
+// git accepts any unambiguous abbreviation of a long option (`--no-veri`,
+// `--force-w`, `--mirr`). Treat a long option of 6+ characters that is a
+// prefix of a banned one as that option. An ambiguous prefix makes git fail
+// anyway, so blocking it costs nothing.
+function longAs(token, banned) {
+  const name = token.split('=')[0];
+  if (!name.startsWith('--')) return null;
+  for (const b of banned) {
+    if (name === b || (name.length >= 6 && b.startsWith(name))) return b;
+  }
+  return null;
+}
 
 function gitViolations(args) {
   const v = [];
@@ -147,12 +186,24 @@ function gitViolations(args) {
   const rest = args.slice(i + 1);
   if (!sub) return v;
 
+  if (sub === 'config') {                           // setting core.hooksPath (not reading or unsetting it)
+    const at = rest.findIndex((a) => /^core\.hookspath$/i.test(a));
+    const unset = rest.some((a) => /^--unset(-all)?$/.test(a));
+    const isGet = rest.some((a) => /^--get(-all|-regexp)?$/.test(a));
+    if (at >= 0 && !unset && !isGet && rest[at + 1] !== undefined) v.push('`git config core.hooksPath <dir>` replaces the git hooks');
+    return v;
+  }
+
   const valueFree = [];
   for (let k = 0; k < rest.length; k += 1) {
     const a = rest[k];
     if (a === '--') break;
     if (sub === 'commit') {
-      if (a.startsWith('--')) { if (COMMIT_LONG_WITH_VALUE.has(a) ) k += 1; valueFree.push(a); continue; }
+      if (a.startsWith('--')) {
+        if (COMMIT_LONG_WITH_VALUE.has(a)) k += 1;
+        valueFree.push(longAs(a, ['--no-verify', '--no-gpg-sign']) ?? a);
+        continue;
+      }
       if (a.startsWith('-') && a.length > 1) {
         for (let p = 1; p < a.length; p += 1) {
           const ch = a[p];
@@ -165,11 +216,12 @@ function gitViolations(args) {
       continue;
     }
     if (sub === 'push') {
-      if (a === '--force' || a === '--mirror' || /^--force-with-lease(=|$)/.test(a)) {
-        v.push(`\`git push ${a.split('=')[0]}\` rewrites a pushed branch and voids reviews at that head`);
+      const forced = a.startsWith('--') ? longAs(a, ['--force', '--force-with-lease', '--mirror']) : null;
+      if (forced) {
+        v.push(`\`git push ${forced}\` rewrites a pushed branch and voids reviews at that head`);
       } else if (a.startsWith('--')) {
         if (PUSH_LONG_WITH_VALUE.has(a)) k += 1;
-        valueFree.push(a);
+        valueFree.push(longAs(a, ['--no-verify', '--no-gpg-sign']) ?? a);
       } else if (a.startsWith('-') && a.length > 1) {
         for (let p = 1; p < a.length; p += 1) {
           if (a[p] === 'f') { v.push('`git push -f` rewrites a pushed branch and voids reviews at that head'); break; }
@@ -181,7 +233,7 @@ function gitViolations(args) {
       valueFree.push(a);
       continue;
     }
-    valueFree.push(a);
+    valueFree.push(a.startsWith('--') ? (longAs(a, ['--no-verify', '--no-gpg-sign']) ?? a) : a);
   }
   if (valueFree.includes('--no-verify') && (HOOKED_SUBCOMMANDS.has(sub) || sub === 'push')) {
     v.push(`\`git ${sub} --no-verify\` skips the git hooks`);
@@ -193,9 +245,14 @@ function gitViolations(args) {
 const GH_API_WITH_VALUE = new Set(['-X', '--method', '-f', '--raw-field', '-F', '--field', '-H', '--header', '--input',
   '-q', '--jq', '-t', '--template', '--hostname', '--cache', '-p', '--preview']);
 
-function ghViolations(args) {
+function ghViolations(allArgs) {
   const v = [];
-  if (args[0] === 'pr' && args[1] === 'merge' && args.includes('--admin')) {
+  // gh accepts -R/--repo before the subcommand: `gh -R owner/repo pr merge ...`.
+  let s = 0;
+  while (s < allArgs.length && allArgs[s].startsWith('-')) s += (allArgs[s] === '-R' || allArgs[s] === '--repo') ? 2 : 1;
+  const args = allArgs.slice(s);
+  const admin = allArgs.some((a) => a === '--admin' || (a.startsWith('--admin=') && !/^--admin=(false|0)$/i.test(a)));
+  if (args[0] === 'pr' && args[1] === 'merge' && admin) {
     v.push('`gh pr merge --admin` skips branch protection (required checks and reviews)');
   }
   if (args[0] === 'api') {
@@ -236,7 +293,8 @@ export function evaluate(command) {
     if (nc.prog === 'git') violations.push(...gitViolations(nc.args));
     if (nc.prog === 'gh') violations.push(...ghViolations(nc.args));
     if (['bash', 'sh', 'zsh'].includes(nc.prog)) {
-      const ci = nc.args.indexOf('-c');
+      // -c, or a combined short-flag cluster containing c (-lc, -ec, -xc).
+      const ci = nc.args.findIndex((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a));
       if (ci >= 0 && typeof nc.args[ci + 1] === 'string') {
         const inner = evaluate(nc.args[ci + 1]);
         violations.push(...inner.violations);
@@ -259,8 +317,10 @@ function record(reports) {
   try {
     const dir = join(process.env.BCC_AGENT_LOG_DIR || join(homedir(), '.agent-logs'), 'hook-reports');
     mkdirSync(dir, { recursive: true });
+    const file = join(dir, 'masked-exit-code.jsonl');
+    try { if (statSync(file).size > 1_000_000) renameSync(file, `${file}.1`); } catch { /* no file yet */ }
     for (const r of reports) {
-      appendFileSync(join(dir, 'masked-exit-code.jsonl'), JSON.stringify({ ts: new Date().toISOString(), ...r }) + '\n');
+      appendFileSync(file, JSON.stringify({ ts: new Date().toISOString(), ...r }) + '\n');
     }
   } catch { /* reporting must never break a command */ }
 }

@@ -129,8 +129,6 @@ Nothing checks `types.ts` automatically.
 | Never force-push a branch once it is pushed. Add commits; update by merging `origin/main` in | A force-push voids approvals and loses review context |
 | Never skip hooks (`--no-verify`, `core.hooksPath`), even on throwaway commits | Hooks are part of the guardrails |
 | Never merge with `gh pr merge --admin`, and never change branch protection or rulesets | Both bypass the required checks; protection is the owner's decision |
-
-For Claude Code, the Bash hook `.claude/hooks/bash-guard.mjs` blocks these bypasses mechanically: `--no-verify`, `commit -n`, `core.hooksPath` overrides, `--no-gpg-sign`, force pushes (`--force`, `-f`, `--force-with-lease`, `--mirror`, `+refspec`), `gh pr merge --admin`, and `gh api` writes to branch protection or rulesets. It matches shell-parsed flags, so a commit message that only *mentions* them is allowed. Codex has no hook system: it follows the same rules by convention, and CI branch protection is the shared backstop. If the hook blocks something you believe is needed, stop and ask the owner; never work around it.
 | **Security wording in public repos:** PR titles and bodies, commits, comments, docblocks, test names and contract entries for a security fix describe the *guarantee*, not the attack, until the fix is in production. Reference the private tracker as `F-NNN (private tracker)` | These repos are public; see [SECURITY.md](SECURITY.md) |
 | No production data in public artifacts: no counts, user or post ids, hosts or environment details in PRs, commits, fixtures or docblocks | The same disclosure rule applies |
 | Cite an `F-NNN` tracker number only if the coordinator or tracker keeper gave it to you | A wrong number in a commit can't be fixed without a force-push |
@@ -140,6 +138,8 @@ For Claude Code, the Bash hook `.claude/hooks/bash-guard.mjs` blocks these bypas
 | Always pass `--repo`/`-R` to `gh pr …` | Five repos are on disk; the wrong one gets edited |
 | Merge with `gh pr merge <N> --merge --match-head-commit <reviewed-sha>` | Never merge a head that wasn't reviewed |
 | Stage explicit paths; never `git add -A` in shared checkouts. bcc-trust tracks `vendor/`, so don't stage regenerated autoloads by accident | Accidental commits |
+
+For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell tools) blocks the bypasses above mechanically: `--no-verify`, `commit -n`, `core.hooksPath` overrides (including `git config core.hooksPath`), `--no-gpg-sign`, force pushes (`--force`, `-f`, `--force-with-lease`, `--mirror`, `+refspec`, and their abbreviations), `gh pr merge --admin`, and `gh api` writes to branch protection or rulesets. It matches shell-parsed flags, so a commit message that only *mentions* them is allowed. Codex has no hook system: it follows the same rules by convention, and CI branch protection is the shared backstop. If the hook blocks something you believe is needed, stop and ask the owner; never work around it.
 
 ## 6. Review and merge
 

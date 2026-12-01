@@ -26,13 +26,19 @@
 #   This is outside every repository, so logs are never committed.
 #
 # Retention: on each run, this script's own logs older than
-#   ${BCC_AGENT_LOG_RETENTION_DAYS:-14} days are deleted from that folder.
-#   Only files named like this script's logs are touched.
+#   ${BCC_AGENT_LOG_RETENTION_DAYS:-14} days are deleted from that folder,
+#   and any leftover .partial older than 1 day. Only files named like this
+#   script's logs are touched.
 #
 # Sensitive data: before the log is saved, common credential shapes are
-#   masked (bearer tokens, JWTs, GitHub tokens, sk- API keys, AWS access
-#   key ids, PEM private key blocks). This is best effort, not a guarantee:
-#   don't print secrets in tests.
+#   masked (bearer tokens, JWTs, GitHub tokens, sk-/sk_live_ API keys, AWS
+#   access key ids, user:password@ in URLs, ?api_key=/?token= parameters,
+#   PEM private key blocks). If the run is interrupted (Ctrl-C, SIGTERM), the
+#   partial output is masked and published the same way. Best effort, not a
+#   guarantee: don't print secrets in tests.
+#
+# stdin is closed, so a command that prompts for input fails instead of hanging.
+# If the log folder is not writable, the command is NOT run (exit 2).
 
 set -uo pipefail
 
@@ -61,43 +67,85 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 log="$dir/$stamp-$$-$label.log"
 raw="$log.partial"
 
+# The log must be writable BEFORE the command runs; otherwise nothing runs.
+if ! : > "$raw" 2>/dev/null; then
+  echo "run-logged: cannot write a log in $dir; the command was NOT run" >&2
+  exit 2
+fi
+
 # Retention: only this script's own log names, only in this folder.
+# Finished logs expire after N days; a .partial (left by a run killed with
+# SIGKILL, which cannot be trapped) is deleted after 1 day.
 days="${BCC_AGENT_LOG_RETENTION_DAYS:-14}"
 if [[ "$days" =~ ^[0-9]+$ ]]; then
   find "$dir" -maxdepth 1 -type f -name '[0-9]*T[0-9]*Z-*.log' -mtime "+$days" -delete 2>/dev/null || true
 fi
+find "$dir" -maxdepth 1 -type f -name '[0-9]*T[0-9]*Z-*.log.partial' -mtime +0 ! -path "$raw" -delete 2>/dev/null || true
+
+# Mask common credential shapes from $1 into $2. Best effort, not a guarantee.
+# Key and token patterns need a non-word character (or line start) on their
+# left, so ordinary words like "task-queue-..." or "laughs_..." are untouched.
+mask() {
+  sed -E \
+    -e 's/([Aa]uthorization:[[:space:]]*[Bb]earer[[:space:]]+)[A-Za-z0-9._~+\/=-]+/\1[REDACTED]/g' \
+    -e 's/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/[REDACTED_JWT]/g' \
+    -e 's/(^|[^A-Za-z0-9_])(gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}/\1[REDACTED_GITHUB_TOKEN]/g' \
+    -e 's/(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}/\1[REDACTED_API_KEY]/g' \
+    -e 's/(^|[^A-Za-z0-9_])[sr]k_(live|test)_[A-Za-z0-9]{10,}/\1[REDACTED_API_KEY]/g' \
+    -e 's/(^|[^A-Za-z0-9])AKIA[0-9A-Z]{16}/\1[REDACTED_AWS_KEY_ID]/g' \
+    -e 's/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^:\/@[:space:]]+:)[^@\/[:space:]]+@/\1[REDACTED]@/g' \
+    -e 's/([?&]([Aa][Pp][Ii][-_]?[Kk][Ee][Yy]|access_token|token|secret)=)[^&[:space:]"]+/\1[REDACTED]/g' \
+    -e 's/-----BEGIN [A-Z ]*PRIVATE KEY-----.*-----END [A-Z ]*PRIVATE KEY-----/[REDACTED_PRIVATE_KEY]/g' \
+    -e '/-----BEGIN [A-Z ]*PRIVATE KEY-----/,/-----END [A-Z ]*PRIVATE KEY-----/c\[REDACTED_PRIVATE_KEY]' \
+    "$1" > "$2"
+}
+
+# Publish $raw as the masked $log. Never leave unmasked output under the final name.
+finalize() {
+  if mask "$raw" "$log"; then
+    rm -f "$raw"
+  else
+    rm -f "$log" "$raw"
+    echo "run-logged: masking failed; output discarded so nothing unmasked stays on disk" >&2
+    log="(none)"
+  fi
+}
+
+# Interrupted (Ctrl-C, a tool timeout's SIGTERM): still mask and publish what we have.
+child=""
+on_signal() {
+  [[ -n "$child" ]] && kill -TERM "$child" 2>/dev/null && wait "$child" 2>/dev/null
+  printf '=== run-logged: interrupted by signal %s\n' "$1" >> "$raw"
+  finalize
+  echo "run-logged: interrupted ($1); partial log=$log" >&2
+  exit $(( 128 + $2 ))
+}
+trap 'on_signal INT 2' INT
+trap 'on_signal TERM 15' TERM
+trap 'on_signal HUP 1' HUP
 
 start="$(date +%s)"
 {
   printf '=== run-logged: label=%s started=%s cwd=%s\n' "$label" "$stamp" "$PWD"
-  # Plain %s, not %q: shell-escaping would hide credential shapes from the masking below.
+  # Plain %s, not %q: shell-escaping would hide credential shapes from the masking.
   printf '=== command:'; printf ' %s' "$@"; printf '\n'
 } > "$raw"
 
-"$@" >> "$raw" 2>&1 < /dev/null
+# stdin is closed (< /dev/null) so an interactive prompt fails instead of hanging.
+# The command runs in the background and we `wait`, because bash only runs a
+# trap after a FOREGROUND command ends; `wait` can be interrupted at once.
+"$@" >> "$raw" 2>&1 < /dev/null &
+child=$!
+wait "$child"
 rc=$?
+child=""
 duration=$(( $(date +%s) - start ))
 printf '=== run-logged: exit=%s duration=%ss\n' "$rc" "$duration" >> "$raw"
+trap - INT TERM HUP
+finalize
 
-# Mask common credential shapes, then publish the log under its final name.
-if sed -E \
-  -e 's/(Authorization:[[:space:]]*Bearer[[:space:]]+)[A-Za-z0-9._~+\/=-]+/\1[REDACTED]/g' \
-  -e 's/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/[REDACTED_JWT]/g' \
-  -e 's/(gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}/[REDACTED_GITHUB_TOKEN]/g' \
-  -e 's/sk-[A-Za-z0-9_-]{20,}/[REDACTED_API_KEY]/g' \
-  -e 's/AKIA[0-9A-Z]{16}/[REDACTED_AWS_KEY_ID]/g' \
-  -e 's/-----BEGIN [A-Z ]*PRIVATE KEY-----.*-----END [A-Z ]*PRIVATE KEY-----/[REDACTED_PRIVATE_KEY]/g' \
-  -e '/-----BEGIN [A-Z ]*PRIVATE KEY-----/,/-----END [A-Z ]*PRIVATE KEY-----/c\[REDACTED_PRIVATE_KEY]' \
-  "$raw" > "$log"
-then
-  rm -f "$raw"
-else
-  # Never publish unmasked output under the final name.
-  rm -f "$log"
-  echo "run-logged: masking failed; unmasked output left at $raw (delete it when done)" >&2
-  log="$raw"
+if [[ -f "$log" ]]; then
+  tail -n "${RUN_LOGGED_TAIL:-40}" "$log" | grep -v '^=== run-logged: exit=' || true
 fi
-
-tail -n "${RUN_LOGGED_TAIL:-40}" "$log" | grep -v '^=== run-logged: exit=' || true
 printf 'run-logged: exit=%s duration=%ss log=%s\n' "$rc" "$duration" "$log"
 exit "$rc"

@@ -78,6 +78,42 @@ expect allow 'gh pr view 5 --json state'
 expect allow 'npm test 2>&1'
 expect allow 'echo "unbalanced'
 
+# --- review round 1: spellings that used to get through ---
+expect block 'gh -R a/b pr merge 5 --admin'
+expect block 'gh --repo a/b pr merge 5 --admin --merge'
+expect block 'gh pr merge 5 --admin=true'
+expect block 'bash -lc "git push -f origin b"'
+expect block 'sh -ec "git commit --no-verify -m x"'
+expect block 'git commit --no-veri -m x'
+expect block 'git push --force-w origin b'
+expect block 'git push --mirr origin'
+expect block 'git config core.hooksPath /tmp/nohooks'
+expect block 'git config --local core.hookspath .nohooks'
+expect block 'env -i git push --force'
+expect block 'env -u FOO GIT_X=1 git push -f'
+expect block 'timeout 60 git push -f origin b'
+expect block 'nice -n 5 git commit --no-verify -m x'
+# PowerShell-shaped commands (the hook also runs for the PowerShell tool)
+expect block 'cd C:\repo; git push --force origin b'
+expect block 'git commit --no-verify -m "x"; if ($?) { git push }'
+
+expect allow 'gh pr merge 5 --admin=false --merge'
+expect allow 'git config core.hooksPath'
+expect allow 'git config --unset core.hooksPath'
+expect allow 'git config --get core.hooksPath'
+expect allow "git commit -F - <<\\EOF
+docs: we never use --no-verify or git push --force
+EOF"
+expect allow "git commit -F - <<'END-OF-MSG'
+docs: --no-verify and --force-with-lease are banned
+END-OF-MSG"
+expect allow "@'
+fix: never use --no-verify
+'@ | git commit -F -"
+expect allow 'Write-Output "git push --force is banned"'
+expect allow 'git log --oneline -n 5; git status --short'
+expect allow 'git push --follow-tags origin b'
+
 # --- hook (JSON stdin) mode, and the report-only rule ---
 tmp="$(mktemp -d)"
 json='{"tool_name":"Bash","tool_input":{"command":"git push --force"}}'
