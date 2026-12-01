@@ -2301,7 +2301,7 @@ function it_text(array $rep): array
         $lines[] = 'No candidate tests found.';
     }
     if ($rep['groups'] !== []) {
-        $lines[] = 'run-now: names the change itself (a changed class, method, function, module or hook; a fixture of a changed route; a source scan of a changed file).';
+        $lines[] = 'run-now: names the change itself (a changed class, method, constant, function, module or hook; a fixture of a changed route; a source scan of a changed file).';
         $lines[] = 'worth-running: first-hop importers and callers (a reached handler or listener, a module within 2 hops, a fixture or source scan of a reached item).';
         $lines[] = 'indirect: CI covers it (a TS import at hop 3-4, a mock further out, a text-only mention, an approximate instance call).';
         $lines[] = '';
