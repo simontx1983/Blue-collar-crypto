@@ -16,7 +16,9 @@ php scripts/impact/bcc-impact.php unresolved --kind client-unmatched
 ```
 
 Add `--json` for machine-readable output. Paths are relative to the root and
-printed as `file:line`.
+printed as `file:line`. Quote a route as one argument (`"GET /bcc/v1/x"`): in
+Git Bash, a separate argument that starts with `/` is rewritten to a Windows
+path before PHP sees it.
 
 **Inputs.** By default these come from the umbrella layout:
 `app/public/wp-content/plugins/bcc-{core,search,trust}`, `bcc-frontend/` and
