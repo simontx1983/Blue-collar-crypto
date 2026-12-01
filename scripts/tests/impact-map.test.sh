@@ -413,6 +413,96 @@ run_strict "$R" summary
 check "a directory named *.ts is not read as a client module" \
   '[ "$RC" -eq 0 ] && [ -z "$ERR" ] && has "(in 5 modules)"'
 
+echo "impact map: tests command"
+
+# Its own synthetic layout (fixtures/impact/tests-command): three plugins with
+# composer scripts and phpunit configs, a frontend with import hops, mocks and
+# a source scan, and a contract fixture copied into two repos.
+T="$(new_root tests-command)/tests-command"
+
+run "$T" tests bcc-core:src/FxRepo.php
+check "tests: CI still runs everything, and the output says so" \
+  '[ "$RC" -eq 0 ] && has "Suggestions only: CI still runs every suite in full, and nothing here is skipped."'
+check "tests: a PHP test calling the changed class statically, with the command" \
+  'has "tests/FxRepoTest.php  [composer test]" && has "[map] references FxRepo::topThings() (static)  (bcc-core:tests/FxRepoTest.php:13)" \
+   && has "run (bcc-core root, test): composer test -- --filter '"'"'FxRepoTest|FxStubbedTest'"'"'"'
+check "tests: a support file under tests/ is credited to the test that loads it" \
+  'has "[map] loads support file tests/Stubs/fx-stubs.php, which matched: references FxRepo::topThings() (static)  (bcc-core:tests/FxStubbedTest.php:8)"'
+check "tests: an unrelated PHP test is not suggested" '! has "FxNoiseTest"'
+check "tests: a cross-plugin listener of a hook the change fires" \
+  'has "hook   fx_top_changed  <- do_action at bcc-core:src/FxRepo.php:10" \
+   && has "[map] references FxSearchListener::onTop() (static call)  (bcc-search:tests/Unit/FxSearchListenerTest.php:13)"'
+check "tests: a cross-plugin static call reaches the route its handler serves" \
+  'has "route  GET /bcc/v1/fx-top  <- registered at bcc-trust:app/FxTopEndpoint.php:13"'
+check "tests: an integration test gets the integration command and its setup note" \
+  'has "tests/Integration/FxTopIntegrationTest.php  [composer test:integration]" \
+   && has "composer test:integration -- --filter '"'"'FxTopIntegrationTest'"'"'" && has "needs the throwaway MySQL database"'
+check "tests: a PHP source scan of the handler file is labelled as one" \
+  'has "[mention-path] mentions \"FxTopEndpoint\" (file bcc-trust:app/FxTopEndpoint.php): source scan, a quoted path to the file  (bcc-trust:tests/Unit/FxTopEndpointWiringTest.php:12)"'
+check "tests: route -> client -> importers, with the hop count, up to 3 hops" \
+  'has "ts     src/lib/api/top-endpoints.ts (hop 0)  <- getTop calls GET /bcc/v1/fx-top" \
+   && has "ts     src/hooks/useTop.ts (hop 1)" && has "ts     src/components/TopList.tsx (hop 2)" \
+   && has "ts     src/components/Shell.tsx (hop 3)" && ! has "src/app/page.tsx (hop" \
+   && has "[ts-hop-cap] bcc-frontend:src/components/Shell.tsx  | 1 importer(s) beyond hop 3 not followed"'
+check "tests: a frontend test importing a reached module" \
+  'has "[map] imports src/hooks/useTop.ts (hop 2: imports src/lib/api/top-endpoints.ts at src/hooks/useTop.ts:2)  (bcc-frontend:src/hooks/useTop.test.ts:1)"'
+check "tests: vi.mock by the @/ alias and by a relative path" \
+  'has "[mock] vi.mock(\"@/hooks/useTop\") of a reached module" && has "[mock] vi.mock(\"../hooks/useTop\") of a reached module"'
+check "tests: a frontend source scan reading a reached component" \
+  'has "[mention-path] mentions \"TopList\" (module bcc-frontend:src/components/TopList.tsx (hop 2)): source scan, a quoted path to the file  (bcc-frontend:src/app/source-scan.test.ts:4)"'
+check "tests: an importer of the same module but not of the reached export is not a hop" \
+  '! has "useUnrelated" && ! has "unrelated.test.ts"'
+check "tests: one vitest command for the frontend tests" \
+  'has "run (bcc-frontend root, vitest): npm test -- src/hooks/useTop.test.ts src/components/top-list-alias-mock.test.tsx src/components/top-list-relative-mock.test.tsx src/app/source-scan.test.ts"'
+check "tests: dynamic hooks and dynamic imports are listed as unresolved" \
+  'has "[hook-dynamic] do_action('"'"'fx_'"'"' . \$n . '"'"'_dynamic'"'"')  | bcc-core:src/FxRepo.php:11" \
+   && has "[ts-dynamic] import(<non-literal>)  | bcc-frontend:src/components/TopList.tsx:7"'
+check "tests: a route with no copied fixture says so" 'has "no copied contract fixture names a reached route"'
+
+run "$T" tests "FxRepo::count"
+check "tests: an instance call matched by method name is approximate, in tests and in source" \
+  '[ "$RC" -eq 0 ] && has "[map-approximate] references ->count() (instance call; the file references FxRepo)  (bcc-core:tests/FxRepoTest.php:14)" \
+   && has "[php-instance-call] ->count() (instance call; the file references FxRepo)  | bcc-trust:app/FxTopEndpoint.php:19" \
+   && ! has "[hook-dynamic]"'
+
+run "$T" tests "GET /bcc/v1/fx-panel"
+check "tests: every copy of a contract fixture, with the tests that load each" \
+  '[ "$RC" -eq 0 ] && has "  bcc-trust:tests/Fixtures/fx-panel.contract.json  (contract: GET /bcc/v1/fx-panel)" \
+   && has "    loaded by bcc-trust:tests/Unit/FxPanelContractTest.php:12" \
+   && has "  bcc-frontend:src/lib/api/__contracts__/fx-panel.contract.json  (contract: GET /bcc/v1/fx-panel)" \
+   && has "    loaded by bcc-frontend:src/lib/api/panel-contract.test.ts:1" \
+   && has "[fixture] loads the copied contract fixture bcc-trust:tests/Fixtures/fx-panel.contract.json"'
+check "tests: a fixture whose contract matches no route is unresolved" \
+  'has "[fixture-no-route] bcc-trust:tests/Fixtures/fx-orphan.contract.json  | its contract \"GET /bcc/v1/fx-gone\" matches no registered route"'
+
+run "$T" tests bcc-frontend:src/lib/api/panel-endpoints.ts
+check "tests: a frontend client file reaches its routes' fixtures, not the backend handler" \
+  '[ "$RC" -eq 0 ] && has "route  GET /bcc/v1/fx-panel  <- called by getPanel" && has "loaded by bcc-trust:tests/Unit/FxPanelContractTest.php:12" \
+   && has "0 method(s)"'
+
+run "$T" tests fx_top_changed
+check "tests: a hook target reaches its listeners in other plugins" \
+  '[ "$RC" -eq 0 ] && has "tests/Unit/FxSearchListenerTest.php"'
+
+run "$T" tests bcc-core:tests/FxRepoTest.php
+check "tests: a changed test file is a candidate itself" '[ "$RC" -eq 0 ] && has "[map] is a changed test file itself"'
+
+printf '# one target per line\nbcc-core:src/FxRepo.php\n\nGET /bcc/v1/fx-panel\n' > "$T/targets.txt"
+run "$T" tests --files-from targets.txt
+check "tests: --files-from reads one target per line, skipping comments and blanks" \
+  '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-core:src/FxRepo.php, GET /bcc/v1/fx-panel" && has "FxPanelContractTest" && has "FxRepoTest"'
+
+run "$T" tests bcc-core:src/Nope.php
+check "tests: a target that resolves to nothing exits 1 and says so" '[ "$RC" -eq 1 ] && has "[target-not-found] bcc-core:src/Nope.php"'
+
+run_strict "$T" tests bcc-core:src/FxRepo.php --json
+check "tests: --json is valid, raises no notice, and carries the note" \
+  '[ "$RC" -eq 0 ] && [ -z "$ERR" ] && json_ok && printf "%s" "$OUT" | php -r "\$d = json_decode(stream_get_contents(STDIN), true);
+     exit(\$d[\"note\"] !== \"\" && count(\$d[\"groups\"]) === 4 ? 0 : 1);"'
+
+run "$T" tests
+check "tests: no target is a usage error" '[ "$RC" -eq 2 ] && has "tests needs at least one target"'
+
 echo "impact map: fails closed"
 
 R="$(new_root missing-plugin)"

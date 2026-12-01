@@ -818,6 +818,20 @@ function it_target_file(array &$ctx, string $repo, string $rel): bool
     }
     if ($repo === 'bcc-frontend' && isset($ctx['ts'][$rel])) {
         it_ts_seed($ctx, $rel, null, 'target');
+        // A client module reaches the routes it calls: for copied contract
+        // fixtures and route-path mentions, not for the backend handlers.
+        foreach ($ctx['model']['functions'] as $fn) {
+            if ($fn['file'] !== $ctx['repos']['bcc-frontend']['rel'] . '/' . $rel) {
+                continue;
+            }
+            foreach ($fn['calls'] as $call) {
+                foreach ($call['resolutions'] as $res) {
+                    foreach ($res['routes'] as $key) {
+                        it_reach_add($ctx, 'routes', (string) $key, "called by {$fn['name']} ({$repo}:{$rel}:{$fn['line']})", ['from_client' => true]);
+                    }
+                }
+            }
+        }
         return true;
     }
     return true; // another file type: still searched for by name in tests
@@ -859,7 +873,7 @@ function it_reach_file_routes_hooks(array &$ctx, array $f, ?string $method): voi
         }
     }
     foreach ($ctx['model']['hook_dynamic'] as $d) {
-        if ($d['file'] === $fileRel) {
+        if ($d['file'] === $fileRel && ($method === null || it_php_context($f, (int) $d['line'])['method'] === $method)) {
             $ctx['unresolved'][] = ['kind' => 'hook-dynamic', 'subject' => "{$d['call']}({$d['name_expr']})",
                 'detail' => "{$f['repo']}:{$f['rel']}:{$d['line']}: its listeners or fire sites cannot be joined"];
         }
@@ -940,9 +954,11 @@ function it_php_hits(array $f, array $classes, array $methods, array $functions)
     $lc = static fn (string $s): string => strtolower($s);
     $classKeys = array_change_key_case(array_fill_keys(array_keys($classes), true));
     $methodsByClass = [];
+    $className = [];
     foreach (array_keys($methods) as $mk) {
         [$cls, $meth] = explode('::', (string) $mk, 2);
         $methodsByClass[$lc($cls)][$lc($meth)] = $meth;
+        $className[$lc($cls)] = $cls;
     }
     $referenced = [];
     foreach ($f['refs'] as $r) {
@@ -962,7 +978,7 @@ function it_php_hits(array $f, array $classes, array $methods, array $functions)
         }
         foreach ($ms as $lower => $meth) {
             foreach ($f['icalls'][$lower] ?? [] as $line) {
-                $hits[] = ['what' => "->{$meth}() (instance call; the file references " . it_short($cls) . ')',
+                $hits[] = ['what' => "->{$meth}() (instance call; the file references " . it_short($className[$cls]) . ')',
                     'line' => $line, 'approximate' => true, 'kind' => 'instance'];
             }
         }
@@ -982,9 +998,9 @@ function it_php_hits(array $f, array $classes, array $methods, array $functions)
  */
 function it_expand_routes(array &$ctx): void
 {
-    foreach (array_keys($ctx['reach']['routes']) as $key) {
+    foreach ($ctx['reach']['routes'] as $key => $node) {
         $ep = $ctx['model']['endpoints'][$key] ?? null;
-        if ($ep === null) {
+        if ($ep === null || ($node['from_client'] ?? false)) {
             continue;
         }
         foreach ($ep['registrations'] as $reg) {
