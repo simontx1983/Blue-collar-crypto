@@ -136,7 +136,7 @@ Nothing checks `types.ts` automatically.
 | Never delete long-lived `*/dev-*` personal branches; merge their PRs without `--delete-branch` | They belong to another engineer |
 | Stacked PRs: retarget the child to `main` **before** merging its base. `--delete-branch` on the base closes the child | Lost PRs |
 | Always pass `--repo`/`-R` to `gh pr …` | Five repos are on disk; the wrong one gets edited |
-| Merge with `gh pr merge <N> --merge --match-head-commit <reviewed-sha>` | Never merge a head that wasn't reviewed |
+| Merge with `gh pr merge <N> --merge --match-head-commit <reviewed-sha>`, after `php scripts/review-record-check.php <repo> <N>` passes ([HANDOFF.md](HANDOFF.md) "Review format") | Never merge a head that wasn't reviewed on the PR |
 | Stage explicit paths; never `git add -A` in shared checkouts. bcc-trust tracks `vendor/`, so don't stage regenerated autoloads by accident | Accidental commits |
 
 For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell tools) blocks the bypasses above mechanically: `--no-verify`, `commit -n`, `core.hooksPath` overrides (including `git config core.hooksPath`), `--no-gpg-sign`, force pushes (`--force`, `-f`, `--force-with-lease`, `--mirror`, `+refspec`, and their abbreviations), `gh pr merge --admin`, and `gh api` writes to branch protection or rulesets. It matches shell-parsed flags, so a commit message that only *mentions* them is allowed. Codex has no hook system: it follows the same rules by convention, and CI branch protection is the shared backstop. If the hook blocks something you believe is needed, stop and ask the owner; never work around it.
@@ -152,6 +152,7 @@ For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell to
 - **Read the Vercel check on frontend PRs.** `next build` runs only there, and it catches server/client import errors that tsc and vitest miss.
 - **Check fixtures against the real emitter.** A hand-made test fixture can pass while production breaks; grep the server builder.
 - **Before merging:**
+  - `php scripts/review-record-check.php <repo> <N>` passes (the required reviews are posted on the PR at its head);
   - the head equals the reviewed SHA;
   - CI is green on that head;
   - `closingIssuesReferences` is empty.
