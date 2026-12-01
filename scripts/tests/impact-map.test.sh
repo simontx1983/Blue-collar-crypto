@@ -517,7 +517,7 @@ check "tests: an instance call matched by method name is approximate, in tests a
 check "tests: what an approximate call reaches is marked, and every test it yields is indirect" \
   'has "route  GET /bcc/v1/fx-top  <- registered at bcc-trust:app/FxTopEndpoint.php:13 [approximate]" \
    && has "hook   fx_synced  <- do_action at bcc-search:app/FxSearchSync.php:12 [approximate]" \
-   && has "bcc-frontend (8 tests: 0 run-now, 0 worth-running, 8 indirect)" && has "bcc-trust (1 test: 0 run-now, 0 worth-running, 1 indirect)" \
+   && has "bcc-frontend (8 tests: 0 run-now, 0 worth-running, 8 indirect)" && has "bcc-trust (2 tests: 0 run-now, 0 worth-running, 2 indirect)" \
    && has "[mock] vi.mock(\"@/hooks/useTop\") of a reached module (hop 1: imports src/lib/api/top-endpoints.ts at src/hooks/useTop.ts:2) [reached through an approximate instance call]" \
    && ! has "  worth-running "'
 check "tests: a test calling the changed instance method by name is run-now" \
@@ -669,6 +669,9 @@ run "$T" tests "FxRepo::count" "FxRepo::topThings"
 check "tests: a hook an approximate call reaches first and a firm one later is firm" \
   '[ "$RC" -eq 0 ] && has "hook   fx_synced  <- do_action at bcc-trust:app/FxSyncLater.php:12" \
    && ! has "hook   fx_synced  <- do_action at bcc-search:app/FxSearchSync.php:12"'
+check "tests: a support file passes its strongest match by tier (run-now) over a stronger source (map, worth-running)" \
+  'has "  run-now       tests/Unit/FxMixedStubTest.php" \
+   && has "[mention-text] loads support file tests/Stubs/fx-mixed-stubs.php, which matched: mentions \"topThings\""'
 
 run "$T" tests bcc-core:src/Ranking.php
 check "tests: a class named by a plain word is not searched as text, and says so" \

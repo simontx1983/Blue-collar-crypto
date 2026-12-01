@@ -792,7 +792,10 @@ function it_support_files(array &$ctx): void
         // Its strongest match is what the loaders inherit; a comment in a
         // support file says nothing about the tests that load it.
         $order = ['map' => 0, 'mock' => 1, 'fixture' => 2, 'mention-path' => 3, 'map-approximate' => 4, 'mention-text' => 5, 'mention-comment' => 6];
-        usort($c['reasons'], static fn ($a, $b) => ($order[$a['source']] ?? 9) <=> ($order[$b['source']] ?? 9));
+        // Ranked as it_report() ranks a test reason: tier first, then source.
+        $tierRank = array_flip(IT_TIERS);
+        usort($c['reasons'], static fn ($a, $b) => [$tierRank[it_tier($a)], $order[$a['source']] ?? 9]
+            <=> [$tierRank[it_tier($b)], $order[$b['source']] ?? 9]);
         if ($c['reasons'][0]['source'] === 'mention-comment') {
             continue;
         }
