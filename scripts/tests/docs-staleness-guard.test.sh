@@ -208,6 +208,35 @@ else
   fail "bare function() not counted"
 fi
 
+# ── 7b. a link into a bcc tree is CHECKED; only a foreign plugin is not ──
+CASES=$((CASES + 1))
+echo 'case 7b: with the trees present, a broken link INTO a bcc tree is still reported'
+R="$TMP/foreign"; make_root "$R" trees
+mkdir -p "$R/app/public/wp-content/plugins/peepso-other"
+printf '# F\n\nMissing in trust: [a](../app/public/wp-content/plugins/bcc-trust/app/Nope.php).\nThird-party: [b](../app/public/wp-content/plugins/peepso-other/x.php).\n' \
+  > "$R/docs/f.md"
+OUT="$(run_guard "$R")"
+# ⚠⚠ THE MUTANT THIS PINS: without the !points_into_tree() condition, the
+# foreign-plugin skip swallows every link under the plugins directory --
+# including the four bcc trees -- and a broken link into bcc-trust is never
+# reported. That HIDES findings, which is worse than a false one.
+if echo "$OUT" | grep -q "bcc-trust/app/Nope.php"; then
+  ok "a broken link into a bcc tree is reported"
+else
+  fail "a broken link into a bcc tree was swallowed as foreign"
+fi
+# ...while a plugin nothing checks out is counted, not reported.
+if echo "$OUT" | grep -q "peepso-other/x.php"; then
+  fail "a third-party plugin link was reported as broken"
+else
+  ok "third-party plugin link not reported"
+fi
+if echo "$OUT" | grep -qE "[1-9][0-9]* link\(s\) into a plugin nothing checks out"; then
+  ok "and counted"
+else
+  fail "foreign-plugin count is zero"
+fi
+
 # ── 8b. a branch name is not a path, and a sibling path is not missing ───
 CASES=$((CASES + 1))
 echo 'case 8b: a docs/-prefixed branch name and a sibling-repo path are not reported'

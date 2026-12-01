@@ -698,9 +698,12 @@ if ($counts['paths_in_sibling'] > 0 || $counts['branch_names'] > 0 || $counts['f
 // citations. Printed so they are visible, counted so they are not mistaken
 // for live drift.
 if ($archived !== []) {
+    // ⚠ "counted, not listed", said plainly. Listing them would bury the
+    // live findings under the archive's -- 46 against 17 on today's tree --
+    // which is the failure mode splitting them off exists to prevent.
     printf(
-        "%d finding(s) in docs/archive/ are reported separately and are NOT live drift"
-        . " (archived docs are frozen by design).\n",
+        "%d finding(s) in docs/archive/ counted separately and NOT listed:"
+        . " archived docs are frozen by design, so they are not live drift.\n",
         count($archived)
     );
 }
