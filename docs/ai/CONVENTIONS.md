@@ -247,6 +247,7 @@ The umbrella repo provides these for Claude Code under `.claude/`. Codex and oth
 | Umbrella scripts | `contract-parity-guard.php`, `subsystem-count-guard.php`, `schema-drift-guard.php`, `dead-file-scan.php`, `cadence-pressure-guard.sh` | blocking CI guards |
 | Umbrella scripts | `site-url-guard.php`, `site-url-probe.sh`, `auth-cache-isolation-probe.sh` | environment-drift and cache probes (scheduled workflows) |
 | Umbrella scripts | `bcc-query-floor-probe.php`, `perf/` | a temporary boot-query diagnostic; the k6 load-test harness (local only by default) |
+| Umbrella script | `impact/bcc-impact.php` | on-request impact map: which `src/lib/api` client functions call a route (and the reverse), a route's contract heading, registration, callback and `permission_callback`, cross-plugin hooks, and every link it can't resolve; `--json` for agents. Run it from a checkout with the plugin and frontend trees ([README](../../scripts/impact/README.md)) |
 | bcc-trust scripts | `arch-guardrails.sh`, `phpstan-local.sh`, `phpstan-all.sh`, `intent-guard.sh` (needs a live site), `verify-golden.sh` (needs a live site), `golden-staleness-guard.php`, `endpoint-exposure-guard.php`, `composer-classmap-guard.php`, `api-contract-check.sh` | in bcc-trust's own `scripts/` |
 
 `ui-ux-pro-max` under `.claude/skills/` is a third-party, gitignored local skill, not a team skill.

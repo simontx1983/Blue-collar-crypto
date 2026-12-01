@@ -1,0 +1,369 @@
+#!/usr/bin/env bash
+#
+# Regression tests for the impact map, scripts/impact/bcc-impact.php.
+#
+# Runs the tool against a synthetic layout, scripts/tests/fixtures/impact/:
+# three fake plugins, a few frontend client modules and a mini contract.
+# Each case first copies the fixture to a throwaway root, so the cases that
+# simulate drift (a route renamed or removed, a parameter renamed, a new
+# competing route) never touch the checked-in fixture. No network, no DB,
+# and independent of the sibling checkouts.
+#
+# A drift case whose edit does not apply fails (replace() checks that its
+# text occurs exactly once), so a stale fixture cannot pass by accident.
+
+set -uo pipefail
+
+HARNESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPTS="$(cd "$HARNESS_DIR/.." && pwd)"
+IMPACT="$SCRIPTS/impact/bcc-impact.php"
+FIXTURE="$HARNESS_DIR/fixtures/impact"
+PLUGINS="app/public/wp-content/plugins"
+ROUTES="$PLUGINS/bcc-trust/routes.php"
+
+command -v php >/dev/null 2>&1 || { echo "harness: php not available" >&2; exit 2; }
+[ -f "$IMPACT" ] || { echo "harness: cannot find $IMPACT" >&2; exit 2; }
+[ -d "$FIXTURE/$PLUGINS" ] || { echo "harness: cannot find the fixture at $FIXTURE" >&2; exit 2; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+PASSED=0
+FAILED=0
+ok()   { PASSED=$((PASSED + 1)); printf '  ok   %s\n' "$1"; }
+bad()  { FAILED=$((FAILED + 1)); printf '  FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/       | /'; }
+check() { if eval "$2"; then ok "$1"; else bad "$1 (rc=$RC)" "$OUT"; fi; }
+
+# new_root <name>: a fresh copy of the fixture. Prints its path.
+new_root() {
+  local root="$TMP/$1"
+  cp -R "$FIXTURE" "$root"
+  printf '%s' "$root"
+}
+
+# run <root> <args...>: sets OUT and RC. Runs from inside the root so no
+# path argument needs converting on Windows.
+run() {
+  local root="$1"; shift
+  OUT="$(cd "$root" && php "$IMPACT" "$@" --root . 2>&1)"
+  RC=$?
+}
+
+# replace <root> <file> <from> <to>: edit one file of a case root; fails
+# unless <from> occurs exactly once.
+replace() {
+  (cd "$1" && php -r '
+    $s = file_get_contents($argv[1]);
+    if (substr_count($s, $argv[2]) !== 1) { fwrite(STDERR, "replace: expected one \"{$argv[2]}\" in {$argv[1]}\n"); exit(1); }
+    file_put_contents($argv[1], str_replace($argv[2], $argv[3], $s));
+  ' "$2" "$3" "$4")
+}
+
+has()  { printf '%s\n' "$OUT" | grep -qF -- "$1"; }
+
+# run_strict <root> <args...>: like run, with every PHP notice enabled and
+# stderr kept apart in ERR, so a test can require that there is none.
+run_strict() {
+  local root="$1"; shift
+  OUT="$(cd "$root" && php -d error_reporting=-1 -d display_errors=1 "$IMPACT" "$@" --root . 2>"$TMP/stderr")"
+  RC=$?
+  ERR="$(cat "$TMP/stderr")"
+}
+
+json_ok() { printf '%s' "$OUT" | php -r 'json_decode(stream_get_contents(STDIN)); exit(json_last_error() === 0 ? 0 : 1);'; }
+
+ORDER_SEARCH="register_rest_route('bcc/v1', '/things/search', ['methods' => 'GET', 'callback' => [\$this, 'search'], 'permission_callback' => '__return_true']);"
+ORDER_ID="register_rest_route('bcc/v1', '/things/(?P<id>[a-z0-9-]+)', ['methods' => 'GET', 'callback' => [\$this, 'thing'], 'permission_callback' => '__return_true']);"
+
+echo "impact map: base fixture"
+R="$(new_root base)"
+
+run "$R" summary
+check "summary counts every client function, route and hook" \
+  '[ "$RC" -eq 0 ] && has "Frontend client functions in bcc-frontend/src/lib/api: 14 (in 5 modules)" \
+   && has "mapped exactly (every call resolves to one route):  11" \
+   && has "REST endpoints registered (METHOD + path): 16 from 14 register_rest_route() sites" \
+   && has "with a caller in src/lib/api: 14" && has "cross-plugin: 3   dynamic sites: 1"'
+
+run "$R" summary --json
+check "summary --json is valid JSON with the same counts" \
+  '[ "$RC" -eq 0 ] && printf "%s" "$OUT" | php -r "\$d = json_decode(stream_get_contents(STDIN), true);
+     exit(is_array(\$d) && \$d[\"client_functions\"][\"mapped\"] === 11 && \$d[\"endpoints\"][\"total\"] === 16 ? 0 : 1);"'
+
+run "$R" client getThingSearch
+check "registration order decides between a literal and a parameter route (same file)" \
+  '[ "$RC" -eq 0 ] && has "GET /bcc/v1/things/search  ->  GET /bcc/v1/things/search" \
+   && has "registration order decides (one file, read top to bottom; WordPress serves the first match): GET /bcc/v1/things/search at app/public/wp-content/plugins/bcc-trust/routes.php:25; GET /bcc/v1/things/:id at app/public/wp-content/plugins/bcc-trust/routes.php:26"'
+
+run "$R" route "GET /bcc/v1/things/:id"
+check "the parameter route does not list the literal caller" \
+  '[ "$RC" -eq 0 ] && has "getThing  " && ! has "getThingSearch"'
+
+run "$R" route "GET /bcc/v1/things/search"
+check "the literal route lists its caller, marked as decided by registration order" \
+  '[ "$RC" -eq 0 ] && has "getThingSearch  bcc-frontend/src/lib/api/things-endpoints.ts:6  (call :7 bccFetchAsClient)  [by registration order]"'
+
+run "$R" client getThing
+check "a placeholder prefers the parameter route over the literal one" \
+  '[ "$RC" -eq 0 ] && has "GET /bcc/v1/things/{id}  ->  GET /bcc/v1/things/:id" \
+   && has "outranked (a placeholder is taken as a parameter value, not this literal): GET /bcc/v1/things/search"'
+
+run "$R" client getFileAb
+check "a spanning route registered first serves a longer literal path" \
+  '[ "$RC" -eq 0 ] && has "GET /bcc/v1/files/a/b  ->  GET /bcc/v1/files/:path" \
+   && has "GET /bcc/v1/files/:path at app/public/wp-content/plugins/bcc-trust/more-routes.php:14; GET /bcc/v1/files/a/b at app/public/wp-content/plugins/bcc-trust/more-routes.php:15"'
+
+run_strict "$R" client getFileAb --json
+check "routes of different lengths compare without a notice, and --json stays valid" \
+  '[ "$RC" -eq 0 ] && [ -z "$ERR" ] && json_ok'
+
+run_strict "$R" unresolved --json
+check "the full unresolved list raises no notice either" '[ "$RC" -eq 0 ] && [ -z "$ERR" ] && json_ok'
+
+run "$R" route "POST /bcc/v1/prefs"
+check "an EDITABLE verb is documented by its sibling's contract heading" \
+  '[ "$RC" -eq 0 ] && has "contract:   docs/api-contract-v1.md:20  \`PATCH /bcc/v1/prefs\`  (documented as PATCH; same handler set)"'
+
+run "$R" unresolved
+check "EDITABLE siblings of a documented, called verb are neither undocumented nor uncalled" \
+  '[ "$RC" -eq 0 ] && ! has "POST /bcc/v1/prefs" && ! has "PUT /bcc/v1/prefs"'
+
+run "$R" client pingRaw
+check "a bare fetch() takes its namespace from /wp-json/<ns>/" \
+  '[ "$RC" -eq 0 ] && has "POST /bcc/v1/ping-raw  ->  POST /bcc/v1/ping-raw"'
+
+run "$R" client poke
+check "a route registered without a methods argument matches any method" \
+  '[ "$RC" -eq 0 ] && has "PUT /bcc/v1/wild  ->  * /bcc/v1/wild"'
+
+run "$R" unresolved --kind client-truncated
+check "a path with more alternatives than the cap is reported, not cut silently" \
+  '[ "$RC" -eq 0 ] && has "more-endpoints.ts:22  getManyShapes"'
+
+run "$R" client listGadgetItems
+check "module constants, a module helper and a query helper build the path" \
+  '[ "$RC" -eq 0 ] && has "GET /bcc/v1/gadgets/items  ->  GET /bcc/v1/gadgets/items"'
+
+run "$R" client getWidget
+check "a template literal in an exported arrow function resolves" \
+  '[ "$RC" -eq 0 ] && has "GET /bcc/v1/widgets/{id}  ->  GET /bcc/v1/widgets/:id"'
+
+run "$R" client getPopularWidgets
+check "a method chosen by a ternary of option objects is read" \
+  '[ "$RC" -eq 0 ] && has "GET /bcc/v1/widgets/popular  ->  GET /bcc/v1/widgets/popular"'
+
+run "$R" client endorse
+check "bccTrustFetch resolves into the bcc-trust/v1 namespace" \
+  '[ "$RC" -eq 0 ] && has "POST /bcc-trust/v1/endorse  ->  POST /bcc-trust/v1/endorse"'
+
+run "$R" unresolved --kind client-method-mismatch
+check "a method the route does not accept is a method mismatch" \
+  '[ "$RC" -eq 0 ] && has "deleteGadgetItems: DELETE /bcc/v1/gadgets/items  | routes: GET /bcc/v1/gadgets/items"'
+
+run "$R" unresolved --kind client-no-path
+check "a path built only from a parameter is listed, not matched" \
+  '[ "$RC" -eq 0 ] && has "gadgets-endpoints.ts:32  fetchAnything: GET /bcc/v1/{path}"'
+
+run "$R" route "GET /bcc/v1/fx/:slug"
+check "a route built from class constants shows contract, class, callback and permission" \
+  '[ "$RC" -eq 0 ] && has "contract:   docs/api-contract-v1.md:16" && has "routes.php:12  class FxEndpoint" \
+   && has "callback:            [\$this, '"'"'show'"'"']  (config at :13)" \
+   && has "permission_callback: [self::class, '"'"'canRead'"'"']" && has "getFx  "'
+
+run "$R" route "GET fx/{name}"
+check "a route query may omit the namespace and name its parameter differently" \
+  '[ "$RC" -eq 0 ] && has "matched by same path, different parameter names" && has "GET /bcc/v1/fx/:slug"'
+
+run "$R" route "GET /bcc/v1/nope"
+check "an unknown route exits 1" '[ "$RC" -eq 1 ] && has "No registered route matches GET /bcc/v1/nope"'
+
+run "$R" hooks
+check "the cross-plugin hook is listed with both sites; same-plugin and test hooks are not" \
+  '[ "$RC" -eq 0 ] && has "fx_core_event  (action, cross-plugin)" \
+   && has "fired     bcc-core   app/public/wp-content/plugins/bcc-core/core.php:20  do_action" \
+   && has "listened  bcc-search app/public/wp-content/plugins/bcc-search/search.php:4  add_action" \
+   && ! has "fx_local_event" && ! has "fx_from_tests" && ! has "StubTest"'
+
+run "$R" unresolved --kind hook-dynamic
+check "a dynamic hook name is listed with its expression" \
+  '[ "$RC" -eq 0 ] && has "bcc-core/core.php:22  do_action('"'"'fx_'"'"' . \$kind . '"'"'_changed'"'"')"'
+
+run "$R" unresolved --kind hook-external
+check "listened-only hooks are external; a matching dynamic fire site is named" \
+  '[ "$RC" -eq 0 ] && has "core.php:14  init  | 1 listener(s)" && has "rest_api_init  | 1 listener(s)" \
+   && has "fx_item_changed  | 1 listener(s); a dynamic fire site may produce it: app/public/wp-content/plugins/bcc-core/core.php:22"'
+
+run "$R" hook fx_const_changed
+check "hooks named by class constants (self::, imported, fully qualified) are joined across plugins" \
+  '[ "$RC" -eq 0 ] && has "fx_const_changed  (action, cross-plugin)" \
+   && has "fired     bcc-core   app/public/wp-content/plugins/bcc-core/hooks.php:12  do_action" \
+   && has "listened  bcc-search app/public/wp-content/plugins/bcc-search/search.php:21  add_action" \
+   && has "listened  bcc-trust  app/public/wp-content/plugins/bcc-trust/more-routes.php:21  add_filter"'
+
+run "$R" hook fx_ref_event
+check "a file whose only hook call is do_action_ref_array() is scanned" \
+  '[ "$RC" -eq 0 ] && has "fx_ref_event  (action, cross-plugin)" \
+   && has "fired     bcc-core   app/public/wp-content/plugins/bcc-core/ref.php:7  do_action_ref_array"'
+
+run "$R" hook fx_local_event
+check "hook shows a same-plugin hook, not marked cross-plugin" \
+  '[ "$RC" -eq 0 ] && has "fx_local_event  (action)"'
+
+run "$R" hook fx_nope
+check "an unknown hook exits 1" '[ "$RC" -eq 1 ]'
+
+run "$R" client shouldNotBeScanned
+check "*.test.ts files are not scanned" '[ "$RC" -eq 1 ]'
+
+run "$R" route "GET /bcc/v1/from-tests"
+check "plugin tests/ directories are not scanned" '[ "$RC" -eq 1 ]'
+
+R2="$(new_root dot-dirs)"
+mkdir -p "$R2/$PLUGINS/bcc-trust/.git/cache"
+printf '<?php\nregister_rest_route("bcc/v1", "/from-git", ["methods" => "GET"]);\ndo_action("fx_from_git");\n' \
+  > "$R2/$PLUGINS/bcc-trust/.git/cache/cached.php"
+run "$R2" summary
+check "PHP under a plugin's dot-directories (.git caches) is not scanned" \
+  '[ "$RC" -eq 0 ] && has "16 from 14 register_rest_route() sites" && has "4 fired (4 sites)"'
+
+run "$R" unresolved
+check "informational kinds list the uncalled and undocumented routes" \
+  '[ "$RC" -eq 0 ] && has "route-no-client (2)" && has "route-undocumented (1)" \
+   && has "search.php:12  GET /bcc/v1/fx-search" && has "more-routes.php:15  GET /bcc/v1/files/a/b" \
+   && ! has "contract-unregistered"'
+
+run "$R" route "GET /bcc/v1/fx/:slug"
+check "frontend callers are labelled with the scope they were looked for in" \
+  '[ "$RC" -eq 0 ] && has "frontend callers (src/lib/api only): 1"'
+
+echo "impact map: changed routes"
+
+R="$(new_root order-swapped)"
+replace "$R" "$ROUTES" "$ORDER_SEARCH" "__ORDER_SWAP__"
+replace "$R" "$ROUTES" "$ORDER_ID" "$ORDER_SEARCH"
+replace "$R" "$ROUTES" "__ORDER_SWAP__" "$ORDER_ID"
+run "$R" client getThingSearch
+check "registration order swapped: the parameter route registered first now serves things/search" \
+  '[ "$RC" -eq 0 ] && has "GET /bcc/v1/things/search  ->  GET /bcc/v1/things/:id" \
+   && has "GET /bcc/v1/things/:id at app/public/wp-content/plugins/bcc-trust/routes.php:25; GET /bcc/v1/things/search at app/public/wp-content/plugins/bcc-trust/routes.php:26"'
+run "$R" route "GET /bcc/v1/things/search"
+check "... and the literal route is left with no caller" \
+  '[ "$RC" -eq 0 ] && has "frontend callers (src/lib/api only): 0" && ! has "getThingSearch"'
+
+R="$(new_root order-across-files)"
+replace "$R" "$ROUTES" "$ORDER_ID" "// moved to bcc-core"
+printf '<?php\n%s\n' "$ORDER_ID" > "$R/$PLUGINS/bcc-core/things-id.php"
+run "$R" unresolved --kind client-order-dependent
+check "registered in different files: the call is order-dependent, with both sites" \
+  '[ "$RC" -eq 0 ] && has "getThingSearch: GET /bcc/v1/things/search  | routes: GET /bcc/v1/things/:id, GET /bcc/v1/things/search; registered at app/public/wp-content/plugins/bcc-core/things-id.php:2, app/public/wp-content/plugins/bcc-trust/routes.php:25"'
+run "$R" route "GET /bcc/v1/things/search"
+check "... and each route lists it as a possible caller only" \
+  '[ "$RC" -eq 0 ] && has "frontend callers (src/lib/api only): 0" \
+   && has "getThingSearch  bcc-frontend/src/lib/api/things-endpoints.ts:7  /bcc/v1/things/search  [client-order-dependent]"'
+
+R="$(new_root renamed-route)"
+replace "$R" "$ROUTES" "'/widgets/popular'" "'/widgets/trending'"
+run "$R" unresolved
+check "(a) a renamed route path leaves its client unresolved and its contract entry unregistered" \
+  '[ "$RC" -eq 0 ] && has "getPopularWidgets: GET /bcc/v1/widgets/popular  | as written: \"widgets/popular\"" \
+   && has "docs/api-contract-v1.md:10  GET /bcc/v1/widgets/popular" && has "client-unmatched (1)"'
+
+R="$(new_root renamed-param)"
+replace "$R" "$ROUTES" "'/widgets/(?P<id>\d+)'" "'/widgets/(?P<widget_id>\d+)'"
+run "$R" client getWidget
+check "(b) a renamed route parameter still matches (parameters are positional)" \
+  '[ "$RC" -eq 0 ] && has "[mapped]" && has "GET /bcc/v1/widgets/{id}  ->  GET /bcc/v1/widgets/:widget_id"'
+run "$R" unresolved --kind contract-unregistered
+check "(b) ... while the contract join, by name like the guard, lists the old entry" \
+  '[ "$RC" -eq 0 ] && has "docs/api-contract-v1.md:12  GET /bcc/v1/widgets/{id}"'
+
+R="$(new_root removed-route)"
+replace "$R" "$ROUTES" "register_rest_route('bcc/v1', '/gadgets/items'," "// removed('bcc/v1', '/gadgets/items',"
+run "$R" unresolved
+check "(c) a contract entry whose route was removed is listed, and its client is unmatched" \
+  '[ "$RC" -eq 0 ] && has "contract-unregistered (1)" && has "docs/api-contract-v1.md:14  GET /bcc/v1/gadgets/items" \
+   && has "listGadgetItems: GET /bcc/v1/gadgets/items"'
+
+R="$(new_root ambiguous)"
+replace "$R" "$ROUTES" "add_action('rest_api_init'" \
+  "register_rest_route('bcc/v1', '/widgets/(?P<code>[a-z0-9]+)', ['methods' => 'GET', 'callback' => 'fx_widget_code']);
+add_action('rest_api_init'"
+run "$R" unresolved --kind client-ambiguous
+check "(d) a second parameter route with another regex makes a placeholder call ambiguous" \
+  '[ "$RC" -eq 0 ] && has "getWidget: GET /bcc/v1/widgets/{id}  | routes: GET /bcc/v1/widgets/:code, GET /bcc/v1/widgets/:id"'
+run "$R" route "GET /bcc/v1/widgets/:id"
+check "(d) ... the route shows it as a possible, not a definite, caller" \
+  '[ "$RC" -eq 0 ] && has "frontend callers (src/lib/api only): 0" \
+   && has "frontend calls that may hit it (ambiguous or order-dependent): 1"'
+run "$R" client getPopularWidgets
+check "(d) ... while the literal route, registered first in the same file, still serves its literal call" \
+  '[ "$RC" -eq 0 ] && has "GET /bcc/v1/widgets/popular  ->  GET /bcc/v1/widgets/popular" \
+   && has "registration order decides"'
+run "$R" route "GET /bcc/v1/widgets/42"
+check "(d) ... and a concrete path both routes accept is answered by registration order" \
+  '[ "$RC" -eq 0 ] && has "matched by pattern" \
+   && has "WordPress serves the first registered (one file, read top to bottom): GET /bcc/v1/widgets/:id"'
+
+R="$(new_root after-class)"
+replace "$R" "$PLUGINS/bcc-trust/more-routes.php" "// Listens to a hook named by an imported class constant." \
+  "register_rest_route('bcc/v1', '/after-class', ['methods' => 'GET', 'callback' => 'fx_after']);
+// Listens to a hook named by an imported class constant."
+run "$R" route "GET /bcc/v1/after-class"
+check "a route registered after a class body is not attributed to that class" \
+  '[ "$RC" -eq 0 ] && has "registered: bcc-trust  app/public/wp-content/plugins/bcc-trust/more-routes.php:20" && ! has "class FxMore"'
+run "$R" route "POST /bcc/v1/prefs"
+check "... while one inside the class still is" '[ "$RC" -eq 0 ] && has "more-routes.php:11  class FxMore"'
+
+echo "impact map: fails closed"
+
+R="$(new_root missing-plugin)"
+rm -rf "$R/$PLUGINS/bcc-search"
+run "$R" summary
+check "a missing plugin tree exits 2" '[ "$RC" -eq 2 ] && has "missing plugin tree"'
+
+R="$(new_root empty-plugin)"
+rm -rf "$R/$PLUGINS/bcc-core"/*
+run "$R" summary
+check "an existing but empty plugin tree exits 2 and is named" \
+  '[ "$RC" -eq 2 ] && has "plugin tree(s) with no PHP files" && has "plugins/bcc-core"'
+run "$R" hooks
+check "... for the hook commands too" '[ "$RC" -eq 2 ] && has "plugin tree(s) with no PHP files"'
+
+R="$(new_root missing-frontend)"
+rm -rf "$R/bcc-frontend"
+run "$R" summary
+check "a missing frontend exits 2" '[ "$RC" -eq 2 ] && has "missing frontend API client dir"'
+run "$R" hooks
+check "hooks need only the plugin trees" '[ "$RC" -eq 0 ] && has "fx_core_event"'
+
+R="$(new_root missing-contract)"
+rm -f "$R/docs/api-contract-v1.md"
+run "$R" route "GET /bcc/v1/fx/:slug"
+check "a missing contract exits 2" '[ "$RC" -eq 2 ] && has "missing contract"'
+
+R="$(new_root empty-contract)"
+printf 'no endpoint headings\n' > "$R/docs/api-contract-v1.md"
+run "$R" summary
+check "a contract with no endpoint headings exits 2" '[ "$RC" -eq 2 ] && has "parsed 0"'
+
+R="$(new_root no-clients)"
+rm -f "$R"/bcc-frontend/src/lib/api/*.ts
+run "$R" summary
+check "a frontend with no client functions exits 2" '[ "$RC" -eq 2 ] && has "found no client functions"'
+
+R="$(new_root no-routes)"
+printf '<?php\n' > "$R/$ROUTES"
+printf '<?php\n' > "$R/$PLUGINS/bcc-trust/more-routes.php"
+printf '<?php\n' > "$R/$PLUGINS/bcc-search/search.php"
+run "$R" summary
+check "plugin trees with no routes exit 2" '[ "$RC" -eq 2 ] && has "parsed 0 register_rest_route() endpoints"'
+
+R="$(new_root usage)"
+run "$R" frobnicate
+check "an unknown command exits 2" '[ "$RC" -eq 2 ] && has "unknown command"'
+run "$R" unresolved --kind nope
+check "an unknown kind exits 2" '[ "$RC" -eq 2 ] && has "unknown kind"'
+
+echo
+echo "passed=$PASSED failed=$FAILED"
+[ "$FAILED" -eq 0 ]
