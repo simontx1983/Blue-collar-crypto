@@ -277,15 +277,20 @@ else
   fail "the control path was not reported"
 fi
 
-# ── 8c. fences, per CommonMark ───────────────────────────────────────────
+# ── 8c. fences, per CommonMark: the TAG rule first ───────────────────────────────────────────
 CASES=$((CASES + 1))
-echo 'case 8c: an over-indented fence is not a fence, and an unclosed one is reported'
+echo 'case 8c: a tagged fence never closes a block; closers must match; an unclosed one is reported'
 R="$TMP/fence"; make_root "$R" trees
-# ⚠⚠ THE REAL MECHANISM. A fence indented 4+ spaces is INDENTED CODE in
-# CommonMark, not a fence. The old test was `^\s*(```|~~~)` -- any leading
-# whitespace -- so a line like this one inverted the state and every
-# citation after it in the file went unchecked. In the contract that was
-# 11,752 of 14,540 lines, reported as CLEAN.
+# ⚠ The INDENT rule, which is NOT what caused the real defect -- the tag
+# rule below is. Kept because the old `^\s*(```|~~~)` test accepted any
+# leading whitespace, so this condition is still worth pinning; but nothing
+# at 4+ spaces affects the real corpus (one cancelling pair at :7633/:7638),
+# and an earlier version of this comment wrongly called it the mechanism.
+#
+# ⚠ Note the LIMITATION this case encodes: CommonMark measures the 3-space
+# allowance from the containing block's content column, so inside a nested
+# list item a 4+-space fence IS a fence. fence_step() does not track list
+# context, and errs toward SCANNING such lines rather than skipping them.
 {
   printf '# F\n\n'
   printf 'Inside a real block:\n\n'
@@ -344,6 +349,41 @@ if echo "$OUT3" | grep -q "scripts/nope-after-closer.php"; then
   ok "a closer of the same character and length does end the block"
 else
   fail "the matching closer did not end the block"
+fi
+
+# ⚠⚠ A FENCE LINE CARRYING A LANGUAGE TAG MUST NOT CLOSE A BLOCK. This is
+# THE condition that caused the real defect, and the one case 8c did not
+# have: a mutant dropping only `$info === ''` survived all 16 cases and put
+# 12,679 lines back inside fences on the real tree. The character and the
+# length were tested; the info string was not.
+#
+# Shaped like the real file: a bare opener, a TAGGED fence inside it, then
+# the true closer. Under the mutant the tagged line closes early and the
+# true closer re-opens, inverting the parity for everything after.
+R4="$TMP/fence-tagged"; make_root "$R4" trees
+{
+  printf '# T\n\n'
+  printf '```text\n'
+  printf 'a sample that shows a tagged fence:\n'
+  printf '  ```json\n'
+  printf 'inside: `scripts/nope-inside-tagged.php`\n'
+  printf '```\n\n'
+  printf 'After the true closer: `scripts/nope-after-tagged.php`.\n'
+} > "$R4/docs/t.md"
+OUT4="$(run_guard "$R4")"
+# ⭐ THE HIDING DIRECTION, which is the dangerous one: under the mutant the
+# parity is inverted here and this citation falls INSIDE a block, so it
+# vanishes from the report entirely.
+if echo "$OUT4" | grep -q "scripts/nope-after-tagged.php"; then
+  ok "a tagged fence does not close the block, so later citations are still checked"
+else
+  fail "a tagged fence closed the block and the rest of the file was swallowed"
+fi
+# ...and the converse: the line after the tagged fence is still inside.
+if echo "$OUT4" | grep -q "scripts/nope-inside-tagged.php"; then
+  fail "a tagged fence closed the block early"
+else
+  ok "the line after a tagged fence is still inside the block"
 fi
 
 # ⚠ An UNCLOSED fence is reported. Without this a file that opens a

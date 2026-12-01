@@ -190,22 +190,44 @@ function read_lines(string $path): array
 /**
  * One line's effect on fenced-code state, per CommonMark.
  *
- * ⚠⚠ THE OLD TEST WAS `^\s*(```|~~~)`, WHICH SKIPPED 9,787 LINES. Any
- * leading whitespace counted, so a fence indented four or more spaces --
- * which CommonMark treats as INDENTED CODE and not a fence at all --
- * toggled the state, and one such line inverts everything after it. In
- * `docs/api-contract-v1.md` that meant 11,752 of 14,540 lines were treated
- * as code and never checked: 490 symbol citations, 44 links and 19 paths.
+ * ⚠⚠ THE OLD TEST WAS `^\s*(```|~~~)`, AND IT TOGGLED. Every
+ * fence-looking line flipped the state, INCLUDING AN OPENER CARRYING A
+ * LANGUAGE TAG -- which CommonMark never lets close a block. That is the
+ * condition that broke it, and the whole of it:
+ *
+ *   docs/api-contract-v1.md:1328  ```        a stray bare fence, column 0
+ *                          :1355    ```json  OLD RULE CLOSED HERE
+ *                          :1362    ```      the real closer
+ *
+ * From :1355 the parity was inverted and each later tagged opener flipped
+ * it again, so 11,752 of the file's 14,540 lines were treated as code and
+ * never checked: 490 symbol citations, 44 links and 19 paths. Restoring
+ * only that one condition reproduces 12,679 skipped lines today.
+ *
+ * ⚠ INDENTATION WAS NOT THE CAUSE, though an earlier version of this
+ * comment said so. The only fences indented 4+ spaces in the whole corpus
+ * are a pair at :7633/:7638, and they cancel out.
  *
  * ⛔ A guard reporting CLEAN over four fifths of the file it most needs to
  * read is the precise failure this script exists to prevent, and nothing
  * in its output said so. Hence the skipped-line count in the summary.
  *
  * The rules that matter here:
- *   - an opener is 3+ backticks or 3+ tildes, indented at most 3 spaces;
+ *   - an opener is 3+ backticks or 3+ tildes, indented at most 3 spaces
+ *     FROM THE ⭐T OF THE LINE;
  *   - it is closed only by the SAME character, a run at least as long, and
- *     no info string;
+ *     NO INFO STRING -- the condition above;
  *   - any other fence-looking line inside the block is content.
+ *
+ * ⚠ KNOWN LIMITATION, not a rule: CommonMark measures that 3-space
+ * allowance from the CONTAINING BLOCK's content column, so inside a nested
+ * list item a fence indented four or more spaces from the line start is
+ * still a fence. This function does not track list context and will read
+ * such a fence as indented code. It is the conservative direction -- those
+ * lines get SCANNED rather than skipped, so the guard may report a citation
+ * inside a deeply nested code sample, which is visible and arguable, rather
+ * than hiding one, which is not. :1328's block is at the top level, so this
+ * limit had no bearing on the defect above.
  *
  * @param array{0: string, 1: int}|null $state the open fence, or null
  * @return array{state: array{0: string, 1: int}|null, fence: bool}
