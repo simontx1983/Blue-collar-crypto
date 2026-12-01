@@ -67,7 +67,9 @@ Merging to a plugin's `main` triggers CI. On success, the `Deploy` workflow rsyn
   - All agents share the owner's GitHub account, so **agents never approve a pending deployment, by any route**: API, CLI, script or browser.
   - **Environment rules** (reviewers, branch policies, wait timers) are changed only by the owner, in the GitHub UI.
   - **Environment secrets and variables** are set only by ops, with the owner's explicit approval for that action (gate 5). Ops uses `gh secret set NAME --env <env> < file`, never `gh api`, so no value appears on a command line or in a log.
-  - The Bash/PowerShell hook blocks approvals and environment writes through `gh api` (REST and GraphQL), `curl`, `wget` and `Invoke-RestMethod`/`Invoke-WebRequest`, including through `cmd`, `powershell`/`pwsh` and `gh alias`. GraphQL queries it can't see are blocked too: a pipe, a redirect, an unreadable file or a shell expansion. The rule still binds where the hook can't see.
+  - The Bash/PowerShell hook blocks approvals and environment writes through `gh api` (REST and GraphQL), `curl`, `wget` and `Invoke-RestMethod`/`Invoke-WebRequest`. That includes calls made through `cmd`, `powershell`/`pwsh`, `bash -c`, `eval`, `Invoke-Expression`, `gh alias` and command substitutions.
+  - GraphQL queries it can't read are blocked too: a pipe, a redirect, an unreadable file, a command substitution, or an unquoted heredoc that the shell fills in.
+  - The rule still binds where the hook can't see.
   - When a deploy is waiting, post the run URL to the owner and wait. An agent may cancel its own mistaken dispatch with `gh run cancel <id>`.
   - `prevent_self_review` is deliberately off: with one shared account it would make every deploy unapprovable.
   - Staging is unchanged and still deploys automatically after green CI on `main`.

@@ -277,6 +277,183 @@ expect allow 'Write-Output "git push --force is banned"'
 expect allow 'git log --oneline -n 5; git status --short'
 expect allow 'git push --follow-tags origin b'
 
+# --- review round 4: a heredoc belongs to the command whose << opened it; substitutions run ---
+# an unquoted heredoc is expanded by the shell before gh reads it
+expect block "gh api graphql -F query=@- <<EOF
+\$(cat mutation.graphql)
+EOF"
+expect block "gh api graphql --input - <<EOF
+{\"query\":\"\`cat mutation.graphql\`\"}
+EOF"
+expect block "gh alias set ok - <<EOF
+\$(cat alias.txt)
+EOF"
+expect block "curl -X POST https://api.github.com/graphql --data-binary @- <<EOF
+\$(cat body.json)
+EOF"
+expect allow "gh api graphql --input - <<EOF
+{\"query\":\"query { viewer { login } }\"}
+EOF"
+expect allow "gh api graphql -F query=@- <<EOF
+query(\\\$o: String!) { repositoryOwner(login: \\\$o) { login } }
+EOF"
+# ...and the substitutions in it run, even when nothing reads the body
+expect block "cat > notes.md <<EOF
+\$(git push --force)
+EOF"
+expect allow "cat > notes.md <<'EOF'
+\$(git push --force) is what we never run
+EOF"
+# a heredoc feeds only the command that opened it (or a plain cat piping it on)
+expect block "gh api graphql -F query=@- <<'EOF'
+query { viewer { login } }
+EOF
+cat approve.json | gh api graphql --input -"
+expect block "cat approve.json | gh api graphql --input - ; cat > notes.md <<'EOF'
+notes
+EOF"
+expect block "cat > notes.md <<'EOF' | gh api graphql --input -
+{\"query\":\"query { viewer { login } }\"}
+EOF"
+expect block "sed s/query/mutation/ <<'EOF' | gh api graphql --input -
+{\"query\":\"query { viewer { login } }\"}
+EOF"
+expect block "rev <<'EOF' | gh api graphql --input -
+{\"query\":\"query { viewer { login } }\"}
+EOF"
+# a < redirect replaces the stdin a pipe or heredoc would give
+expect block "cat <<'EOF' | gh api graphql --input - < approve.json
+{\"query\":\"query { viewer { login } }\"}
+EOF"
+expect block "gh api graphql --input - <<'EOF' < approve.json
+{\"query\":\"query { viewer { login } }\"}
+EOF"
+# command substitutions run, inside double quotes or not
+expect block 'echo "$(git push --force)"'
+expect block 'echo "`git push --force`"'
+expect block 'x=$(git push --force)'
+expect block 'gh api graphql -f query=$(cat q.graphql)'
+expect block 'echo "$(echo "$(gh api -X DELETE repos/a/b/environments/production)")"'
+expect block 'eval "git push --force"'
+expect allow "echo '\$(git push --force)'"
+# the usual commit and PR heredocs, with an apostrophe and parentheses in them
+expect allow "git commit -m \"\$(cat <<'EOF'
+fix: it's done (see the review)
+EOF
+)\""
+expect allow "gh pr create --title x --body \"\$(cat <<'EOF'
+## Summary
+It's the round-4 fix (heredocs, substitutions).
+EOF
+)\""
+# arithmetic: << is a shift there, not a heredoc that swallows the next lines
+expect block 'echo $((1<<2))
+git push --force'
+expect allow 'echo $((1<<2))'
+# ANSI-C quoting
+expect block "echo \$'it\\'s'; git push --force"
+expect allow "git commit -m \$'it\\'s fine'"
+# <<- strips leading tabs from the body and from the closing delimiter
+expect block "$(printf 'cat <<-EOF\n\tbody\n\tEOF\ngit push --force')"
+expect allow "$(printf 'cat <<-EOF\n\tgit push --force\n\tEOF')"
+# a plain variable inside a literal read query (a PR number in a loop) is checked as written;
+# a command substitution, a variable where the operation type goes, or a mutation with variables is not
+expect allow 'for n in 1 2; do gh api graphql -f query="{repository(owner:\"a\",name:\"b\"){pullRequest(number:$n){closingIssuesReferences{totalCount}}}}"; done'
+expect allow 'gh api graphql -f query="query { node(id: \"$id\") { ... on IssueComment { isMinimized } } }"'
+expect block 'gh api graphql -f query="$OP { viewer { login } }"'
+expect block 'gh api graphql -f query="query { $(cat fields.txt) }"'
+expect block 'gh api graphql -f query="mutation { $M(input:{}) { clientMutationId } }"'
+expect block "gh api graphql --input - <<EOF
+{\"query\":\"\$OP { viewer { login } }\"}
+EOF"
+expect allow "gh api graphql --input - <<EOF
+{\"query\":\"query { repository(owner:\\\\\"a\\\\\",name:\\\\\"b\\\\\") { pullRequest(number: \$N) { title } } }\"}
+EOF"
+# a non-GET gh api whose endpoint has a variable where a protected path could go
+expect block 'gh api -X DELETE "$EP"'
+expect block 'gh api -X POST "$(echo repos/a/b/actions/runs/9/pending_deployments)" -f state=approved'
+expect block 'gh api -X PUT repos/a/b/$REST'
+expect block 'gh api -X PUT repos/a/b/$BR/protection'
+expect block 'gh api -X POST repos/a/b/tags/protection -f pattern=v1'
+expect block 'gh api -X PATCH repos/simontx1983/$r -f x=y'
+expect block 'gh api -X PUT repos/a/$r/secrets/TOKEN -f encrypted_value=x'
+expect allow 'gh api -X PUT repos/simontx1983/$r/vulnerability-alerts'
+# variables set earlier in the same command are filled in (but not a prefix assignment)
+expect block "EP='repos/a/b/environments/production'; gh api -X DELETE \"\$EP\""
+expect block "export Q='mutation { approveDeployments(input:{}) { clientMutationId } }'; gh api graphql -f query=\"\$Q\""
+expect allow "Q='query { viewer { login } }'; gh api graphql -f query=\"\$Q\""
+expect allow 'R=repos/simontx1983/bcc-frontend/issues; gh api $R -f title=x'
+expect allow "N=\$(gh pr list --json number -q '.[0].number'); gh api graphql -f query=\"{repository(owner:\\\"a\\\",name:\\\"b\\\"){pullRequest(number:\$N){title}}}\""
+expect block 'X=$(cat q.graphql); gh api graphql -f query="$X"'
+expect block 'R=repos/a/b/issues gh api -X POST $R -f title=x'
+expect allow 'gh api "$EP"'
+expect allow 'gh api -X POST repos/a/b/issues/$N/comments -f body=thanks'
+expect allow 'gh api -X PATCH repos/simontx1983/bcc-frontend/pulls/$n -F body=@b.md'
+expect allow 'gh api -X PATCH "repos/simontx1983/bcc-$d/pulls/${N[$d]}" -F body=@b.md'
+expect allow 'gh api -X DELETE repos/$R/git/refs/heads/$b'
+# Windows PowerShell's curl alias (Invoke-WebRequest) next to -Uri
+expect block 'curl -Me Delete -Uri https://api.github.com/repos/a/b/environments/production'
+expect block 'curl -Met Delete -Uri https://api.github.com/repos/a/b/environments/production'
+# a parse failure blocks only commands shaped like the guarded ones
+expect block 'git push --force "'
+expect allow 'echo "it'
+
+# PowerShell tool commands, read with PowerShell's rules
+expectps() { # expectps <block|allow> <command>
+  local want="$1" cmd="$2" rc
+  MSYS_NO_PATHCONV=1 node "$GUARD" --check-powershell "$cmd" >/dev/null 2>&1; rc=$?
+  if { [[ "$want" == block && $rc -eq 2 ]] || [[ "$want" == allow && $rc -eq 0 ]]; }; then
+    pass=$((pass + 1))
+  else
+    fail=$((fail + 1)); printf 'FAIL (powershell, %s, got exit %s): %s\n' "$want" "$rc" "$cmd"
+  fi
+}
+expectps block '1..3 | ForEach-Object { git push --force }'
+expectps block 'Write-Output (git push --force)'
+expectps block 'Write-Output "$(git push --force)"'
+expectps block 'iex "git push --force"'
+expectps block "Invoke-Expression -Command 'gh api -X DELETE repos/a/b/environments/production'"
+expectps block 'curl -Me Delete https://api.github.com/repos/a/b/environments/production'
+expectps block 'wget -Method Delete https://api.github.com/repos/a/b/environments/production'
+expectps block 'curl.exe -X DELETE https://api.github.com/repos/a/b/environments/production'
+expectps allow 'curl.exe -s https://api.github.com/repos/a/b/environments'
+expectps block 'irm -Method Post -Uri https://api.github.com/graphql -Body (Get-Content q.json -Raw)'
+expectps block 'gh api graphql -f query=$q'
+expectps block '<# note #> git push --force'
+expectps block 'git commit -m "x" ; git push --force origin b'
+expectps allow 'git commit -m "line one`nline two, it`"s fine"'
+expectps allow "git commit -m 'it''s fine'"
+expectps allow "@'
+fix: it's done, and we never use --no-verify
+'@ | git commit -F -"
+expectps allow 'git -C "C:\repo\" status'
+expectps allow 'Push-Location ..; git status; Pop-Location'
+expectps allow 'Invoke-RestMethod -Uri https://api.github.com/repos/a/b/environments'
+expectps block "\$Ep = 'repos/a/b/environments/production'; gh api -X DELETE \$ep"
+expectps allow "\$r = 'repos/a/b/issues'; gh api \$R -f title=x"
+
+# nesting is memoised, capped at 8 levels, and fails closed past the cap
+s='gh api -X DELETE repos/a/b/environments/production'
+for _ in 1 2 3; do s="bash -c $(printf %q "$s")"; done
+expect block "$s"
+s='echo hi'; for _ in 1 2 3; do s="bash -c $(printf %q "$s")"; done
+expect allow "$s"
+s='echo hi'; for _ in $(seq 10); do s="bash -c $(printf %q "$s")"; done
+expect block "$s"
+start=$SECONDS
+deep="$(printf 'powershell %.0s' $(seq 40))\"gh api -X DELETE repos/a/b/environments/production\""
+expect block "$deep"
+expect block "$(printf 'powershell -c %.0s' $(seq 20))\"Get-Date\""
+expect allow "$(printf 'powershell %.0s' $(seq 3))\"Get-Date\""
+expect block "$(printf 'powershell %.0s' $(seq 40))\"Get-Date\""
+# wide as well as deep: allowed within the evaluation budget only because results are memoised
+expect allow "$(for _ in $(seq 8); do printf 'powershell x x x x x x x x x x '; done)Get-Date"
+expect block "echo $(printf '$(%.0s' $(seq 200))x$(printf ')%.0s' $(seq 200))"
+reasons=$(MSYS_NO_PATHCONV=1 node "$GUARD" --check "$deep" 2>&1 >/dev/null)
+elapsed=$((SECONDS - start))
+if [[ $elapsed -le 10 && ${#reasons} -le 4000 && "$reasons" != *"internal error"* ]]; then pass=$((pass + 1)); else
+  fail=$((fail + 1)); echo "FAIL: nested PowerShell took ${elapsed}s and wrote ${#reasons} bytes: ${reasons:0:120}"; fi
+
 # --- hook (JSON stdin) mode, and the report-only rule ---
 tmp="$(mktemp -d)"
 json='{"tool_name":"Bash","tool_input":{"command":"git push --force"}}'
@@ -300,6 +477,26 @@ after=$(wc -l < "$tmp/hook-reports/masked-exit-code.jsonl" 2>/dev/null || echo 0
 
 printf 'not json' | node "$GUARD" >/dev/null 2>&1
 [[ $? -eq 0 ]] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: unreadable hook input blocked"; }
+
+# hook mode: tool_name PowerShell selects PowerShell's rules (curl is Invoke-WebRequest there)
+hook() { # hook <tool> <command> [env...]: prints the exit code
+  local tool="$1" cmd="$2"; shift 2
+  node -e 'process.stdout.write(JSON.stringify({tool_name:process.argv[1],tool_input:{command:process.argv[2]}}))' "$tool" "$cmd" \
+    | env "$@" node "$GUARD" >/dev/null 2>&1
+  echo $?
+}
+[[ $(hook PowerShell 'curl -Me Delete https://api.github.com/repos/a/b/environments/production') -eq 2 ]] \
+  && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: PowerShell tool curl alias not read as Invoke-WebRequest"; }
+[[ $(hook Bash 'curl -Me Delete https://api.github.com/repos/a/b/environments/production') -eq 0 ]] \
+  && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: Bash tool curl read as Invoke-WebRequest"; }
+
+# an internal error blocks only commands shaped like the guarded ones
+for c in 'git push origin b' 'git commit -m "pushed"' 'gh api repos/a/b/environments' 'curl https://api.github.com/x' 'powershell -enc AAAA'; do
+  [[ $(hook Bash "$c" BASH_GUARD_TEST_THROW=1) -eq 2 ]] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: internal error let through: $c"; }
+done
+for c in 'git status' 'Push-Location ..' 'ls -la' 'gh pr view 5' 'echo pushed'; do
+  [[ $(hook Bash "$c" BASH_GUARD_TEST_THROW=1) -eq 0 ]] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: internal error blocked an ordinary command: $c"; }
+done
 rm -rf "$tmp"
 
 echo "bash-guard: $pass passed, $fail failed"
