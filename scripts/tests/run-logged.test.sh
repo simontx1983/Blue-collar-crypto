@@ -55,7 +55,7 @@ grep -q 'q=1' "$log" && grep -q 'db.example.test' "$log" && ok || bad "masking r
 
 # 4d. an interrupted run is still masked and published; no .partial is left
 d0="$tmp/interrupt"; mkdir -p "$d0"
-BCC_AGENT_LOG_DIR="$d0" bash "$RUN" killed -- bash -c 'echo "Authorization: Bearer abcdef123456"; sleep 30' > "$d0/out.txt" 2>&1 &
+BCC_AGENT_LOG_DIR="$d0" bash "$RUN" killed -- bash -c 'echo "Authorization: Bearer abcdef123456"; sleep 3' > "$d0/out.txt" 2>&1 &
 pid=$!
 for _ in $(seq 1 50); do ls "$d0"/*/*.partial >/dev/null 2>&1 && break; sleep 0.1; done
 sleep 0.5; kill -TERM "$pid" 2>/dev/null; wait "$pid"; rc=$?

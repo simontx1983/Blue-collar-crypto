@@ -68,7 +68,7 @@ log="$dir/$stamp-$$-$label.log"
 raw="$log.partial"
 
 # The log must be writable BEFORE the command runs; otherwise nothing runs.
-if ! : > "$raw" 2>/dev/null; then
+if ! { : > "$raw"; } 2>/dev/null; then
   echo "run-logged: cannot write a log in $dir; the command was NOT run" >&2
   exit 2
 fi
@@ -112,9 +112,7 @@ finalize() {
 }
 
 # Interrupted (Ctrl-C, a tool timeout's SIGTERM): still mask and publish what we have.
-child=""
 on_signal() {
-  [[ -n "$child" ]] && kill -TERM "$child" 2>/dev/null && wait "$child" 2>/dev/null
   printf '=== run-logged: interrupted by signal %s\n' "$1" >> "$raw"
   finalize
   echo "run-logged: interrupted ($1); partial log=$log" >&2
@@ -132,13 +130,12 @@ start="$(date +%s)"
 } > "$raw"
 
 # stdin is closed (< /dev/null) so an interactive prompt fails instead of hanging.
-# The command runs in the background and we `wait`, because bash only runs a
-# trap after a FOREGROUND command ends; `wait` can be interrupted at once.
-"$@" >> "$raw" 2>&1 < /dev/null &
-child=$!
-wait "$child"
+# The command runs in the FOREGROUND on purpose: Ctrl-C then reaches the whole
+# process tree (composer -> php phpunit, npx -> node vitest), so nothing keeps
+# running unseen on the shared PC. The signal traps above run once it has
+# stopped, and still mask and publish the output.
+"$@" >> "$raw" 2>&1 < /dev/null
 rc=$?
-child=""
 duration=$(( $(date +%s) - start ))
 printf '=== run-logged: exit=%s duration=%ss\n' "$rc" "$duration" >> "$raw"
 trap - INT TERM HUP

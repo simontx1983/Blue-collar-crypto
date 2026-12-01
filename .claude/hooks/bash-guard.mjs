@@ -292,6 +292,15 @@ export function evaluate(command) {
     if (!nc) return;
     if (nc.prog === 'git') violations.push(...gitViolations(nc.args));
     if (nc.prog === 'gh') violations.push(...ghViolations(nc.args));
+    // A command wrapped by scripts/run-logged.sh (`bash scripts/run-logged.sh <label> -- <cmd...>`).
+    const viaRunner = nc.prog === 'run-logged.sh'
+      || (['bash', 'sh'].includes(nc.prog) && /(^|[\\/])run-logged\.sh$/.test(nc.args[0] ?? ''));
+    if (viaRunner) {
+      const dd = nc.args.indexOf('--');
+      const inner = dd >= 0 ? normalize(nc.args.slice(dd + 1)) : null;
+      if (inner?.prog === 'git') violations.push(...gitViolations(inner.args));
+      if (inner?.prog === 'gh') violations.push(...ghViolations(inner.args));
+    }
     if (['bash', 'sh', 'zsh'].includes(nc.prog)) {
       // -c, or a combined short-flag cluster containing c (-lc, -ec, -xc).
       const ci = nc.args.findIndex((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a));
