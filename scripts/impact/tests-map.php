@@ -846,9 +846,18 @@ function it_support_files(array &$ctx): void
                 continue;
             }
             $line = null;
-            if (preg_match($byPath, (string) $f['src'], $pm, PREG_OFFSET_CAPTURE) === 1) {
-                $line = substr_count((string) $f['src'], "\n", 0, (int) $pm[0][1]) + 1;
-            } else {
+            // In code, not in a comment ("we used to require x here").
+            if (preg_match_all($byPath, (string) $f['src'], $pms, PREG_OFFSET_CAPTURE) > 0) {
+                $srcLines = explode("\n", (string) $f['src']);
+                foreach ($pms[0] as [, $offset]) {
+                    $at = substr_count((string) $f['src'], "\n", 0, (int) $offset) + 1;
+                    if (preg_match('~^\s*(//|#|\*|/\*)~', $srcLines[$at - 1] ?? '') !== 1) {
+                        $line = $at;
+                        break;
+                    }
+                }
+            }
+            if ($line === null) {
                 foreach ($f['refs'] as $r) {
                     if (isset($declared[strtolower((string) $r['fqcn'])])) {
                         $line = (int) $r['line'];

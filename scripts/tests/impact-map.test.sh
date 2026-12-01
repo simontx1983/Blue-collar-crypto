@@ -690,7 +690,7 @@ check "tests: a hook an approximate call reaches first and a firm one later is f
   '[ "$RC" -eq 0 ] && has "hook   fx_synced  <- do_action at bcc-trust:app/FxSyncLater.php:12" \
    && ! has "hook   fx_synced  <- do_action at bcc-search:app/FxSearchSync.php:12"'
 check "tests: a support file passes its strongest match by tier (run-now) over a stronger source (map, worth-running)" \
-  'has "  run-now       tests/Unit/FxMixedStubTest.php" \
+  'has "  run-now       tests/Unit/FxMixedStubTest.php" && ! has "FxUsedToRequireTest" \
    && has "[mention-text] loads support file tests/Stubs/fx-mixed-stubs.php, which matched: mentions \"topThings\""'
 
 run "$T" tests bcc-core:src/Ranking.php
