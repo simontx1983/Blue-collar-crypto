@@ -32,6 +32,9 @@ if (PHP_SAPI !== 'cli') {
     exit(2);
 }
 
+// A PHP notice must never land in the output, least of all inside --json.
+ini_set('display_errors', 'stderr');
+
 require_once __DIR__ . '/../lib/rest-routes.php';
 require_once __DIR__ . '/ts-clients.php';
 
@@ -39,16 +42,21 @@ const IMPACT_PLUGINS = ['bcc-core', 'bcc-search', 'bcc-trust'];
 const IMPACT_FIRE = ['do_action', 'do_action_ref_array', 'apply_filters', 'apply_filters_ref_array'];
 const IMPACT_LISTEN = ['add_action', 'add_filter'];
 
+/** Frontend callers are looked for here only; see the README for callers elsewhere. */
+const IMPACT_CLIENT_SCOPE = 'src/lib/api';
+
 /** kind => what it means. Informational kinds are expected and not defects by themselves. */
 const IMPACT_KINDS = [
     'client-no-path'         => 'frontend call whose path has no literal segment (built only from parameters or calls it cannot follow)',
     'client-unmatched'       => 'frontend path that matches no registered route',
     'client-method-mismatch' => 'frontend path that matches a route, but not with the HTTP method it sends',
     'client-method-unknown'  => 'frontend call whose HTTP method is not a readable literal',
-    'client-ambiguous'       => 'frontend path that matches several routes equally well',
+    'client-ambiguous'       => 'frontend path that several routes match, depending on the value of a placeholder',
+    'client-order-dependent' => 'frontend path that several routes match; WordPress serves the first registered, and they register in different files',
+    'client-truncated'       => 'frontend path with more alternatives than the evaluator keeps; only the first ' . TS_MAX_ALTERNATIVES . ' were matched',
     'client-external'        => 'informational: frontend fetch() to a URL outside /wp-json/',
     'route-unresolved'       => 'register_rest_route() site whose namespace, path or methods could not be read',
-    'route-no-client'        => 'informational: registered route with no frontend caller (often server-to-server, admin or cron)',
+    'route-no-client'        => 'informational: registered route with no caller in bcc-frontend/' . IMPACT_CLIENT_SCOPE . ' (it may be called from elsewhere, server-to-server, admin or cron)',
     'route-undocumented'     => 'informational: registered route with no contract §4 entry (contract-parity-guard.php enforces, with its allowlist)',
     'contract-unregistered'  => 'informational: contract §4 entry with no register_rest_route() (contract-parity-guard.php enforces)',
     'hook-dynamic'           => 'hook call whose name is not a literal or a resolvable constant',
@@ -163,6 +171,23 @@ function impact_inputs(array $opts, bool $needFrontend): array
     if ($missing !== []) {
         impact_fail("missing plugin tree(s):\n  " . implode("\n  ", $missing)
             . "\nCheck out bcc-core, bcc-search and bcc-trust there, or pass --plugins-dir.", false);
+    }
+    // An existing but empty plugin directory would silently drop that
+    // plugin's routes and hooks (e.g. every cross-plugin hook): fail closed.
+    $empty = [];
+    foreach ($plugins as $p => $dir) {
+        $files = 0;
+        foreach (iterate_plugin_php_files([$dir], true) as $_) {
+            $files++;
+            break;
+        }
+        if ($files === 0) {
+            $empty[] = $dir;
+        }
+    }
+    if ($empty !== []) {
+        impact_fail("plugin tree(s) with no PHP files (outside tests/, vendor/ and dot-directories):\n  "
+            . implode("\n  ", $empty), false);
     }
     $in = ['root' => $root, 'plugins' => $plugins, 'contract' => null, 'api' => null];
     if ($needFrontend) {
@@ -288,14 +313,17 @@ function impact_routes(array $plugins, string $root): array
                 $key = $m . ' ' . $full;
                 $endpoints[$key] ??= ['key' => $key, 'method' => $m, 'path' => $full,
                     'segments' => [], 'registrations' => [],
-                    'contract' => [], 'clients' => [], 'ambiguous_clients' => []];
+                    'contract' => [], 'clients' => [], 'possible_clients' => []];
                 // One key, several registrations (e.g. `feed/(?P<id>\d+)` and a
                 // shortcode regex): each regex is a way the key can match.
                 $segs = impact_route_segments(rtrim($wpPath, '/'));
-                if (!in_array($segs, $endpoints[$key]['segments'], true)) {
+                $set = array_search($segs, $endpoints[$key]['segments'], true);
+                if ($set === false) {
                     $endpoints[$key]['segments'][] = $segs;
+                    $set = count($endpoints[$key]['segments']) - 1;
                 }
                 $endpoints[$key]['registrations'][] = [
+                    'segment_set' => (int) $set,
                     'plugin' => $plugin, 'file' => $file, 'line' => $r['lineno'],
                     'config_line' => $c['line'] ?? $r['lineno'], 'class' => $r['class'] ?? null,
                     'callback' => $c['callback'] ?? null, 'permission_callback' => $c['permission_callback'] ?? null,
@@ -356,16 +384,27 @@ function impact_join_contract(array &$endpoints, string $contractFile, string $r
 |--------------------------------------------------------------------------
 | MATCHING a frontend path to routes
 |--------------------------------------------------------------------------
-| Segment by segment. A frontend literal must satisfy the route segment
-| (its regex, for a parameter); a frontend placeholder fits any segment.
-| HTTP method filters first, as WordPress does. Among the routes left:
-|   - where the frontend has a literal, a literal route segment beats a
-|     parameter (`cards/search` never resolves to `cards/(?P<id>…)`);
-|   - where the frontend has a placeholder, a parameter beats a literal
-|     (`feed/${id}` is `feed/(?P<id>…)`, not `feed/hot`).
-| A route that is beaten is kept as `outranked` and shown. Routes that tie
-| (neither beats the other) are AMBIGUOUS: `sitemap/${section}` against
-| three literal sitemap routes, or two parameter routes on one shape.
+| WordPress (WP_REST_Server::match_request_to_handler) serves the FIRST
+| route, in registration order, whose regex matches the path and that has a
+| handler for the method. There is no "most specific route" rule: bcc-trust
+| registers `users/mention-search` before `users/(?P<handle>…)` because the
+| handle regex accepts `mention-search`.
+|
+| Segment by segment, a frontend literal must satisfy the route segment (its
+| regex, for a parameter); a frontend placeholder fits any segment. Then:
+|   1. the method filters, as in WordPress;
+|   2. at a PLACEHOLDER position only, a parameter route beats a literal one.
+|      This is a heuristic, not WordPress: the frontend builds that value,
+|      so it is taken not to be the literal (`feed/${id}` is
+|      `feed/(?P<id>…)`, not `feed/hot`). Losers are shown as `outranked`;
+|   3. routes left that have the same segment at every placeholder position
+|      all match the same request, so REGISTRATION ORDER decides. Within one
+|      file the earlier line wins (a file is taken to register top to
+|      bottom); across files the order depends on load order, so the call is
+|      `client-order-dependent`, with every registration site;
+|   4. routes left that differ at a placeholder position depend on the
+|      value, so the call is AMBIGUOUS (`sitemap/${section}` against three
+|      literal routes, or two parameter routes with different regexes).
 */
 
 /**
@@ -415,44 +454,51 @@ function impact_fe_segments(array $pieces): array
 }
 
 /**
- * Per-position fit of frontend segments to a route: null if it cannot
- * match; else a score per position. Frontend literal: 2 against an equal
- * literal, 1 against a parameter whose regex accepts it. Frontend
- * placeholder: 1 against a parameter, 0 against a literal.
+ * Fit of frontend segments to one route: null if it cannot match; else, per
+ * frontend position, a score and the route segment there (its `shape`).
+ * A frontend literal scores 1 against an equal literal or a parameter whose
+ * regex accepts it: both match, and WordPress then goes by registration
+ * order, not by segment kind. A frontend placeholder scores 1 against a
+ * parameter, 0 against a literal (the step-2 heuristic). A spanning last
+ * parameter (`(?P<p>.+)`) takes every remaining frontend segment, each
+ * scored 1, so vectors always have one entry per frontend segment.
  *
  * $strict (route lookups): a placeholder fits only a route parameter.
  *
  * @param list<array{kind: string, text: string, re: ?string}> $fe
  * @param list<array{text: string, lit: bool, re: ?string, span: bool}> $route
- * @return list<int>|null
+ * @return array{score: list<int>, shape: list<string>}|null
  */
 function impact_fit(array $fe, array $route, bool $strict = false): ?array
 {
     $nf = count($fe);
     $nr = count($route);
-    $spanLast = $nr > 0 && $route[$nr - 1]['span'];
-    if ($nf !== $nr && !($spanLast && $nf > $nr)) {
+    $span = $nr > 0 && $route[$nr - 1]['span'] && $nf > $nr;
+    if ($nf !== $nr && !$span) {
         return null;
     }
-    if ($nf > $nr) {
-        $tail = array_slice($fe, $nr - 1);
-        $joined = ['kind' => 'lit', 'text' => implode('/', array_column($tail, 'text')), 're' => null];
-        foreach ($tail as $t) {
-            if ($t['kind'] !== 'lit') {
-                $joined = ['kind' => 'par', 'text' => $joined['text'], 're' => null];
-            }
-        }
-        $fe = array_merge(array_slice($fe, 0, $nr - 1), [$joined]);
-    }
     $score = [];
+    $shape = [];
     foreach ($fe as $i => $f) {
-        $r = $route[$i];
+        $r = $route[min($i, $nr - 1)];
+        $shape[] = $r['text'];
+        if ($span && $i >= $nr - 1) {
+            if ($i === $nr - 1) {
+                $tail = array_slice($fe, $nr - 1);
+                $literal = array_filter($tail, static fn ($t) => $t['kind'] !== 'lit') === [];
+                if ($literal && $r['re'] !== null && preg_match($r['re'], implode('/', array_column($tail, 'text'))) !== 1) {
+                    return null;
+                }
+            }
+            $score[] = 1;
+            continue;
+        }
         if ($f['kind'] === 'lit') {
             if ($r['lit']) {
                 if (strcasecmp($f['text'], $r['text']) !== 0) {
                     return null;
                 }
-                $score[] = 2;
+                $score[] = 1;
             } else {
                 if ($r['re'] !== null && preg_match($r['re'], $f['text']) !== 1) {
                     return null;
@@ -469,17 +515,18 @@ function impact_fit(array $fe, array $route, bool $strict = false): ?array
         }
         $score[] = $r['lit'] ? 0 : 1;
     }
-    return $score;
+    return ['score' => $score, 'shape' => $shape];
 }
 
 /**
- * Keep the candidates no other candidate beats: A beats B when A scores at
- * least as high at every position and higher at one.
+ * Keep the candidates no other candidate beats on $positions (all when
+ * null): A beats B when A scores at least as high at each and higher at one.
  *
  * @param array<string, list<int>> $scores key => score vector
+ * @param list<int>|null $positions
  * @return list<string>
  */
-function impact_best(array $scores): array
+function impact_best(array $scores, ?array $positions = null): array
 {
     $keep = [];
     foreach ($scores as $a => $sa) {
@@ -489,9 +536,11 @@ function impact_best(array $scores): array
             }
             $ge = true;
             $gt = false;
-            foreach ($sb as $i => $v) {
-                $ge = $ge && $v >= $sa[$i];
-                $gt = $gt || $v > $sa[$i];
+            foreach ($positions ?? array_keys($sb) as $i) {
+                $va = $sa[$i] ?? 0;
+                $vb = $sb[$i] ?? 0;
+                $ge = $ge && $vb >= $va;
+                $gt = $gt || $vb > $va;
             }
             if ($ge && $gt) {
                 continue 2;
@@ -503,48 +552,99 @@ function impact_best(array $scores): array
 }
 
 /**
+ * Every endpoint the frontend path fits (any method): its best score, shape,
+ * and the indexes of the segment sets (registration regexes) that fit.
+ *
  * @param array<string, array<string, mixed>> $endpoints
  * @param list<array{kind: string, text: string, re: ?string}> $fe
- * @return array<string, list<int>> key => score, for every path fit (any method)
+ * @return array<string, array{score: list<int>, shape: list<string>, sets: list<int>}>
  */
 function impact_fits(array $endpoints, array $fe, bool $strict = false): array
 {
     $out = [];
     foreach ($endpoints as $key => $ep) {
-        foreach ($ep['segments'] as $segments) {
-            $score = impact_fit($fe, $segments, $strict);
-            if ($score !== null && (!isset($out[$key]) || array_sum($score) > array_sum($out[$key]))) {
-                $out[$key] = $score;
+        foreach ($ep['segments'] as $idx => $segments) {
+            $fit = impact_fit($fe, $segments, $strict);
+            if ($fit === null) {
+                continue;
             }
+            $sets = array_merge($out[$key]['sets'] ?? [], [$idx]);
+            if (!isset($out[$key]) || array_sum($fit['score']) > array_sum($out[$key]['score'])) {
+                $out[$key] = $fit;
+            }
+            $out[$key]['sets'] = $sets;
         }
     }
     return $out;
 }
 
 /**
+ * Registration sites of the routes in $keys whose regex fits, earliest first
+ * within a file. `first` is the route WordPress serves when every site is in
+ * one file (read top to bottom); null when they span files.
+ *
+ * @param array<string, array<string, mixed>> $endpoints
+ * @param array<string, array{score: list<int>, shape: list<string>, sets: list<int>}> $fits
+ * @param list<string> $keys
+ * @return array{first: ?string, sites: list<array{route: string, file: string, line: int}>}
+ */
+function impact_registration_order(array $endpoints, array $fits, array $keys): array
+{
+    $sites = [];
+    foreach ($keys as $k) {
+        foreach ($endpoints[$k]['registrations'] as $r) {
+            if (in_array($r['segment_set'], $fits[$k]['sets'], true)) {
+                $sites[] = ['route' => $k, 'file' => $r['file'], 'line' => (int) $r['line']];
+            }
+        }
+    }
+    usort($sites, static fn ($a, $b) => [$a['file'], $a['line'], $a['route']] <=> [$b['file'], $b['line'], $b['route']]);
+    $oneFile = count(array_unique(array_column($sites, 'file'))) === 1;
+    return ['first' => $oneFile ? $sites[0]['route'] : null, 'sites' => $sites];
+}
+
+/**
  * Resolve one frontend path for one method (null: unreadable method).
+ * `outranked`: routes set aside at a placeholder position (step 2 above).
+ * `order`: set when registration order decided, or would decide.
  *
  * @param array<string, array<string, mixed>> $endpoints
  * @param list<array{kind: string, text: string, re: ?string}> $fe
- * @return array{status: string, routes: list<string>, outranked: list<string>}
+ * @return array{status: string, routes: list<string>, outranked: list<string>, order: ?array<string, mixed>}
  */
 function impact_resolve(array $endpoints, array $fe, ?string $method): array
 {
+    $none = ['outranked' => [], 'order' => null];
     $fits = impact_fits($endpoints, $fe);
     if ($fits === []) {
-        return ['status' => 'client-unmatched', 'routes' => [], 'outranked' => []];
+        return ['status' => 'client-unmatched', 'routes' => []] + $none;
     }
     if ($method === null) {
-        return ['status' => 'client-method-unknown', 'routes' => array_keys($fits), 'outranked' => []];
+        return ['status' => 'client-method-unknown', 'routes' => array_keys($fits)] + $none;
     }
     $same = array_filter($fits, static fn ($k) => $endpoints[$k]['method'] === $method
         || $endpoints[$k]['method'] === '*', ARRAY_FILTER_USE_KEY);
     if ($same === []) {
-        return ['status' => 'client-method-mismatch', 'routes' => array_keys($fits), 'outranked' => []];
+        return ['status' => 'client-method-mismatch', 'routes' => array_keys($fits)] + $none;
     }
-    $best = impact_best($same);
-    return ['status' => count($best) === 1 ? 'mapped' : 'client-ambiguous', 'routes' => $best,
-        'outranked' => array_values(array_diff(array_keys($same), $best))];
+    $placeholders = array_keys(array_filter($fe, static fn ($s) => $s['kind'] !== 'lit'));
+    $kept = impact_best(array_map(static fn ($f) => $f['score'], $same), $placeholders);
+    $outranked = array_values(array_diff(array_keys($same), $kept));
+    if (count($kept) === 1) {
+        return ['status' => 'mapped', 'routes' => $kept, 'outranked' => $outranked, 'order' => null];
+    }
+    $shapes = [];
+    foreach ($kept as $k) {
+        $shapes[implode("\0", array_intersect_key($same[$k]['shape'], array_flip($placeholders)))] = true;
+    }
+    if (count($shapes) > 1) {
+        return ['status' => 'client-ambiguous', 'routes' => $kept, 'outranked' => $outranked, 'order' => null];
+    }
+    $order = impact_registration_order($endpoints, $same, $kept);
+    if ($order['first'] === null) {
+        return ['status' => 'client-order-dependent', 'routes' => $kept, 'outranked' => $outranked, 'order' => $order];
+    }
+    return ['status' => 'mapped', 'routes' => [$order['first']], 'outranked' => $outranked, 'order' => $order];
 }
 
 /**
@@ -598,8 +698,10 @@ function impact_fe_path(array $call, array $alt): array
  */
 function impact_link_clients(array $functions, array &$endpoints): array
 {
-    // A function is as resolved as its worst call: mapped < ambiguous < anything unresolved.
-    $rank = static fn (string $s): int => $s === 'mapped' ? 0 : ($s === 'client-ambiguous' ? 1 : 2);
+    // A function is as resolved as its worst call:
+    // mapped < ambiguous or order-dependent < anything unresolved.
+    $rank = static fn (string $s): int => $s === 'mapped' ? 0
+        : (in_array($s, ['client-ambiguous', 'client-order-dependent'], true) ? 1 : 2);
     foreach ($functions as &$fn) {
         $worst = 'mapped';
         foreach ($fn['calls'] as &$call) {
@@ -615,21 +717,25 @@ function impact_link_clients(array $functions, array &$endpoints): array
                     $seen[$sig] = true;
                     $res = $fp['status'] === 'ok'
                         ? impact_resolve($endpoints, $fp['segments'], $method)
-                        : ['status' => $fp['status'], 'routes' => []];
+                        : ['status' => $fp['status'], 'routes' => [], 'outranked' => [], 'order' => null];
                     $call['resolutions'][] = ['method' => $method, 'path' => $fp['path']] + $res;
                     if ($rank($res['status']) > $rank($worst)) {
                         $worst = $res['status'];
                     }
                     $ref = ['function' => $fn['name'], 'file' => $fn['file'], 'line' => $fn['line'],
-                        'call_line' => $call['line'], 'helper' => $call['helper'], 'path' => $fp['path']];
+                        'call_line' => $call['line'], 'helper' => $call['helper'], 'path' => $fp['path'],
+                        'status' => $res['status'], 'by_registration_order' => $res['order'] !== null];
                     if ($res['status'] === 'mapped') {
                         $endpoints[$res['routes'][0]]['clients'][] = $ref;
-                    } elseif ($res['status'] === 'client-ambiguous') {
+                    } elseif (in_array($res['status'], ['client-ambiguous', 'client-order-dependent'], true)) {
                         foreach ($res['routes'] as $k) {
-                            $endpoints[$k]['ambiguous_clients'][] = $ref;
+                            $endpoints[$k]['possible_clients'][] = $ref;
                         }
                     }
                 }
+            }
+            if ($call['truncated'] ?? false) {
+                $worst = 'client-truncated';
             }
         }
         unset($call);
@@ -673,7 +779,8 @@ function impact_hooks(array $plugins, string $root): array
     foreach (iterate_plugin_php_files($roots, true) as $path) {
         $files++;
         $src = (string) file_get_contents($path);
-        if (preg_match('/\b(?:do_action|apply_filters|add_action|add_filter)\b/', $src) !== 1) {
+        // No trailing \b: it would reject do_action_ref_array / apply_filters_ref_array.
+        if (preg_match('/\b(?:do_action|apply_filters|add_action|add_filter)/', $src) !== 1) {
             continue;
         }
         $tokens = token_get_all($src);
@@ -840,13 +947,21 @@ function impact_model(array $in, bool $withRoutes): array
     $u = $routes['unresolved'];
     foreach ($functions as $fn) {
         foreach ($fn['calls'] as $call) {
+            if ($call['truncated'] ?? false) {
+                $u[] = ['kind' => 'client-truncated', 'file' => $fn['file'], 'line' => $call['line'],
+                    'subject' => $fn['name'], 'detail' => "as written: {$call['written']}"];
+            }
             foreach ($call['resolutions'] as $res) {
                 if ($res['status'] === 'mapped') {
                     continue;
                 }
+                $detail = $res['routes'] === [] ? "as written: {$call['written']}" : 'routes: ' . implode(', ', $res['routes']);
+                if ($res['order'] !== null) {
+                    $detail .= '; registered at ' . implode(', ', array_map(
+                        static fn ($s) => "{$s['file']}:{$s['line']}", $res['order']['sites']));
+                }
                 $u[] = ['kind' => $res['status'], 'file' => $fn['file'], 'line' => $call['line'],
-                    'subject' => $fn['name'] . ': ' . ($res['method'] ?? '?') . ' ' . $res['path'],
-                    'detail' => $res['routes'] === [] ? "as written: {$call['written']}" : 'routes: ' . implode(', ', $res['routes'])];
+                    'subject' => $fn['name'] . ': ' . ($res['method'] ?? '?') . ' ' . $res['path'], 'detail' => $detail];
             }
         }
     }
@@ -893,7 +1008,7 @@ function impact_model(array $in, bool $withRoutes): array
 function impact_has_client(array $endpoints, string $key): bool
 {
     $ep = $endpoints[$key];
-    if ($ep['clients'] !== [] || $ep['ambiguous_clients'] !== []) {
+    if ($ep['clients'] !== [] || $ep['possible_clients'] !== []) {
         return true;
     }
     $triple = in_array($ep['method'], ['POST', 'PUT', 'PATCH'], true);
@@ -902,7 +1017,7 @@ function impact_has_client(array $endpoints, string $key): bool
     }
     foreach ($triple ? ['POST', 'PUT', 'PATCH'] : [] as $m) {
         $sib = $endpoints[$m . ' ' . $ep['path']] ?? null;
-        if ($sib !== null && ($sib['clients'] !== [] || $sib['ambiguous_clients'] !== [])) {
+        if ($sib !== null && ($sib['clients'] !== [] || $sib['possible_clients'] !== [])) {
             return true;
         }
     }
@@ -951,9 +1066,14 @@ function impact_hook_unresolved(array $model): array
  */
 function impact_cmd_summary(array $model): array
 {
-    $fnCounts = ['mapped' => 0, 'ambiguous' => 0, 'unresolved' => 0];
+    $fnCounts = ['mapped' => 0, 'ambiguous' => 0, 'order_dependent' => 0, 'unresolved' => 0];
     foreach ($model['functions'] as $fn) {
-        $fnCounts[$fn['status'] === 'mapped' ? 'mapped' : ($fn['status'] === 'client-ambiguous' ? 'ambiguous' : 'unresolved')]++;
+        $fnCounts[match ($fn['status']) {
+            'mapped' => 'mapped',
+            'client-ambiguous' => 'ambiguous',
+            'client-order-dependent' => 'order_dependent',
+            default => 'unresolved',
+        }]++;
     }
     $withClient = 0;
     foreach (array_keys($model['endpoints']) as $key) {
@@ -989,13 +1109,14 @@ function impact_cmd_summary(array $model): array
     $lines = [
         "bcc impact map, root {$data['root']}",
         "",
-        "Frontend client functions: {$c['total']} (in {$data['client_modules']} modules)",
-        "  mapped exactly (every call resolves to one route): {$c['mapped']}",
-        "  ambiguous (a call matches several routes):         {$c['ambiguous']}",
-        "  unresolved (a call has no route, see below):       {$c['unresolved']}",
+        "Frontend client functions in bcc-frontend/" . IMPACT_CLIENT_SCOPE . ": {$c['total']} (in {$data['client_modules']} modules)",
+        "  mapped exactly (every call resolves to one route):  {$c['mapped']}",
+        "  ambiguous (the route depends on a value):           {$c['ambiguous']}",
+        "  order-dependent (registered in different files):    {$c['order_dependent']}",
+        "  unresolved (a call has no route, see below):        {$c['unresolved']}",
         "REST endpoints registered (METHOD + path): {$e['total']} from {$e['register_rest_route_sites']} register_rest_route() sites",
-        "  with a frontend caller: {$e['with_client']}",
-        "  without:                {$e['without_client']} (informational)",
+        "  with a caller in " . IMPACT_CLIENT_SCOPE . ": {$e['with_client']}",
+        "  without:                {$e['without_client']} (informational; callers outside " . IMPACT_CLIENT_SCOPE . " are not seen)",
         "Contract §4 endpoints: {$data['contract_endpoints']}",
         "Hooks ({$data['php_files']} PHP files): {$h['fired']} fired ({$h['fire_sites']} sites), {$h['listened']} listened ({$h['listen_sites']} sites)",
         "  cross-plugin: {$h['cross_plugin']}   dynamic sites: {$h['dynamic_sites']}",
@@ -1045,6 +1166,7 @@ function impact_cmd_route(array $model, string $query): array
     [$method, $path] = impact_parse_route_query($query, $endpoints);
     $methodOk = static fn (array $ep): bool => $method === null || $ep['method'] === $method || $ep['method'] === '*';
     $how = 'exact';
+    $fits = [];
     $keys = array_keys(array_filter($endpoints, static fn ($ep) => $ep['path'] === $path && $methodOk($ep)));
     if ($keys === []) {
         $how = 'same path, different parameter names';
@@ -1060,9 +1182,19 @@ function impact_cmd_route(array $model, string $query): array
             }
             $pieces[] = $seg !== '' && $seg[0] === ':' ? ['par', substr($seg, 1)] : ['lit', $seg];
         }
+        // A query parameter fits only a route parameter (strict), so every fit
+        // matches the same requests: WordPress picks by registration order.
         $fits = array_filter(impact_fits($endpoints, impact_fe_segments($pieces), true),
             static fn ($k) => $methodOk($endpoints[$k]), ARRAY_FILTER_USE_KEY);
-        $keys = $fits === [] ? [] : impact_best($fits);
+        $keys = array_keys($fits);
+    }
+    $orderNote = [];
+    if ($how === 'pattern' && count($keys) > 1) {
+        $order = impact_registration_order($endpoints, $fits, $keys);
+        $sites = implode('; ', array_map(static fn ($s) => "{$s['route']} at {$s['file']}:{$s['line']}", $order['sites']));
+        $orderNote = [$order['first'] !== null
+            ? "Several routes match; WordPress serves the first registered (one file, read top to bottom): {$order['first']}. Sites: {$sites}"
+            : "Several routes match; WordPress serves whichever registers first, and they register in different files: {$sites}", ''];
     }
     $contractOnly = [];
     foreach ($model['contract_unregistered'] as $e) {
@@ -1090,7 +1222,8 @@ function impact_cmd_route(array $model, string $query): array
         $lines[] = "No route is registered exactly as {$label}; matched by {$how}:";
         $lines[] = '';
     }
-    $data = ['query' => $label, 'match' => $how, 'routes' => []];
+    $lines = array_merge($lines, $orderNote);
+    $data = ['query' => $label, 'match' => $how, 'order_note' => $orderNote[0] ?? null, 'routes' => []];
     foreach ($keys as $k) {
         $ep = $endpoints[$k];
         $data['routes'][] = impact_endpoint_view($ep);
@@ -1136,11 +1269,12 @@ function impact_endpoint_view(array $ep): array
         'contract' => array_map(static fn ($c) => ['file' => $c['file'], 'line' => $c['lineno'],
             'heading' => $c['method'] . ' ' . $c['raw'], 'via' => $c['via'] ?? null], $ep['contract']),
         'registrations' => array_map(static function ($r) {
-            unset($r['editable_triple']);
+            unset($r['editable_triple'], $r['segment_set']);
             return $r;
         }, $ep['registrations']),
+        'client_scope' => 'bcc-frontend/' . IMPACT_CLIENT_SCOPE,
         'clients' => $ep['clients'],
-        'ambiguous_clients' => $ep['ambiguous_clients'],
+        'possible_clients' => $ep['possible_clients'],
     ];
 }
 
@@ -1163,14 +1297,15 @@ function impact_endpoint_text(array $ep): array
         $lines[] = '    callback:            ' . ($r['callback'] ?? '(none)') . "  (config at :{$r['config_line']})";
         $lines[] = '    permission_callback: ' . ($r['permission_callback'] ?? '(none)');
     }
-    $lines[] = '  frontend callers: ' . count($ep['clients']);
+    $lines[] = '  frontend callers (' . IMPACT_CLIENT_SCOPE . ' only): ' . count($ep['clients']);
     foreach ($ep['clients'] as $c) {
-        $lines[] = "    {$c['function']}  {$c['file']}:{$c['line']}  (call :{$c['call_line']} {$c['helper']})";
+        $lines[] = "    {$c['function']}  {$c['file']}:{$c['line']}  (call :{$c['call_line']} {$c['helper']})"
+            . ($c['by_registration_order'] ? '  [by registration order]' : '');
     }
-    if ($ep['ambiguous_clients'] !== []) {
-        $lines[] = '  ambiguous frontend calls that may hit it: ' . count($ep['ambiguous_clients']);
-        foreach ($ep['ambiguous_clients'] as $c) {
-            $lines[] = "    {$c['function']}  {$c['file']}:{$c['call_line']}  {$c['path']}";
+    if ($ep['possible_clients'] !== []) {
+        $lines[] = '  frontend calls that may hit it (ambiguous or order-dependent): ' . count($ep['possible_clients']);
+        foreach ($ep['possible_clients'] as $c) {
+            $lines[] = "    {$c['function']}  {$c['file']}:{$c['call_line']}  {$c['path']}  [{$c['status']}]";
         }
     }
     return $lines;
@@ -1211,7 +1346,18 @@ function impact_cmd_client(array $model, string $name): array
                     . ($res['status'] === 'mapped' ? $res['routes'][0] : "[{$res['status']}]"
                         . ($res['routes'] === [] ? '' : ' ' . implode(', ', $res['routes'])));
                 if (($res['outranked'] ?? []) !== []) {
-                    $lines[] = '       outranked (also fit, less specific here): ' . implode(', ', $res['outranked']);
+                    $lines[] = '       outranked (a placeholder is taken as a parameter value, not this literal): '
+                        . implode(', ', $res['outranked']);
+                }
+                if (($res['order'] ?? null) !== null) {
+                    $sites = implode('; ', array_map(static fn ($s) => "{$s['route']} at {$s['file']}:{$s['line']}",
+                        $res['order']['sites']));
+                    $lines[] = $res['order']['first'] !== null
+                        ? "       registration order decides (one file, read top to bottom; WordPress serves the first match): {$sites}"
+                        : "       WordPress serves whichever registers first, and they register in different files: {$sites}";
+                }
+                if ($call['truncated'] ?? false) {
+                    $lines[] = '       [client-truncated] more than ' . TS_MAX_ALTERNATIVES . ' path alternatives; the rest were not matched';
                 }
                 if ($res['status'] === 'mapped') {
                     $ep = $model['endpoints'][$res['routes'][0]];

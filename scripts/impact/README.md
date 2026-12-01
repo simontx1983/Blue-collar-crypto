@@ -30,9 +30,11 @@ checkout that has them.
 **Exit codes.**
 - 0: answered.
 - 1: the route, client function or hook you asked for was not found.
-- 2: a usage error, a missing input tree, or a parse that found nothing.
+- 2: a usage error, a missing input tree, a plugin tree with no PHP files,
+  or a parse that found nothing.
 
-The tool never answers over nothing.
+The tool never answers over nothing. PHP notices go to stderr, never into
+the output or `--json`.
 
 ## What it reads
 
@@ -42,6 +44,10 @@ The tool never answers over nothing.
   `permission_callback` as written, the class around the call, and the
   contract §4 heading joined on METHOD + path, normalised as the guard does.
   `tests/`, `vendor/`, `node_modules/` and dot-directories are skipped.
+  A call with no third argument is read as every method, as the guard reads
+  it. WordPress itself registers no handler for such a call, and gives a
+  config without `methods` the default GET; the map lists that second case
+  as `route-unresolved`.
 - **Client functions:** the exported functions in
   `bcc-frontend/src/lib/api/*.ts`, excluding `*.test.ts`, that call a fetch
   helper (`TS_FETCH_HELPERS` in `ts-clients.php`; update it when a new helper
@@ -54,8 +60,10 @@ The tool never answers over nothing.
   - `const` bindings, parameters and module-level constants;
   - calls to functions in the same module.
 
-  The query string is dropped, and `/wp-json/<ns>/` is honoured. Anything it
-  cannot follow becomes a `{placeholder}` segment. The HTTP method comes
+  The query string is dropped, and `/wp-json/<ns>/` is honoured, so a bare
+  `fetch()` takes its namespace from the URL. Anything it cannot follow
+  becomes a `{placeholder}` segment. A path with more than 32 alternatives
+  is cut to 32 and reported as `client-truncated`. The HTTP method comes
   from `method:` in the options, including options objects chosen by a
   ternary. With no `method:`, it is GET.
 - **Hooks:** a token walk over `do_action`, `apply_filters`, their
@@ -66,20 +74,41 @@ The tool never answers over nothing.
 
 ## Matching a frontend path to a route
 
-The match is segment by segment, and the HTTP method is filtered first, as
-WordPress does. A frontend literal segment must satisfy the route segment,
-which means passing its regex when the route segment is a parameter. A
-placeholder fits any route segment. When several routes fit:
+WordPress serves the **first route, in registration order,** whose regex
+matches the path and that has a handler for the method. There is no "most
+specific route" rule. For example, bcc-trust registers
+`users/mention-search` before `users/(?P<handle>…)` precisely because the
+handle regex also accepts `mention-search`.
 
-- where the frontend has a literal, a literal route segment beats a
-  parameter. So `cards/search` never resolves to `cards/(?P<id>…)`.
-- where the frontend has a placeholder, a parameter beats a literal. So
-  `feed/${id}` resolves to `feed/(?P<id>…)`, not to `feed/hot`.
+The tool matches segment by segment. A frontend literal segment must
+satisfy the route segment, which means passing its regex when the route
+segment is a parameter. A placeholder fits any route segment. Then:
 
-The routes that lose are shown as `outranked`. When routes tie, the call is
-reported as **ambiguous**. It is never guessed. Parameters match by
-position, so renaming a route parameter does not break the match. The
-contract join still uses names, as the guard does.
+1. **Method.** Routes without a handler for the call's method drop out, as
+   in WordPress.
+2. **Placeholders (a heuristic).** Where the frontend has a placeholder, a
+   parameter route beats a literal one. The frontend builds that value, so
+   it is taken not to be the literal: `feed/${id}` is `feed/(?P<id>…)`, not
+   `feed/hot`. The routes set aside are shown as `outranked`.
+3. **Registration order.** Routes left that have the same segment at every
+   placeholder position all match the same request, so registration order
+   decides. When all of them are registered in one file, the earlier line
+   wins (a file is taken to register top to bottom). The output says so and
+   names every site. When they are registered in different files, the
+   order depends on plugin load order, so the call is reported as
+   **`client-order-dependent`** with every registration site.
+4. **Ambiguity.** Routes left that differ at a placeholder position depend
+   on the value, so the call is **ambiguous**. Examples are
+   `sitemap/${section}` against three literal routes, or two parameter
+   routes with different regexes.
+
+Nothing is guessed beyond step 2. Parameters match by position, so
+renaming a route parameter does not break the match. The contract join
+still uses names, as the guard does.
+
+The `route` command answers a concrete path (`route "GET /bcc/v1/widgets/42"`)
+the same way. When several routes match, it names the one registered first,
+or says they register in different files.
 
 ## Unresolved kinds
 
@@ -92,10 +121,12 @@ marked (info) are expected and are not defects by themselves.
 | `client-unmatched` | a frontend path that no registered route matches |
 | `client-method-mismatch` | the path matches a route, but not with the method the call sends |
 | `client-method-unknown` | the call's method is not a readable literal |
-| `client-ambiguous` | the path matches several routes equally well |
+| `client-ambiguous` | several routes match, depending on the value of a placeholder |
+| `client-order-dependent` | several routes match the same request and register in different files, so WordPress's choice depends on load order |
+| `client-truncated` | the path has more than 32 alternatives; only the first 32 were matched |
 | `client-external` (info) | a `fetch()` to a URL outside `/wp-json/` (e.g. Giphy) |
 | `route-unresolved` | a `register_rest_route()` whose namespace, path or methods could not be read |
-| `route-no-client` (info) | a route with no frontend caller: server-to-server, admin, cron, or simply unused |
+| `route-no-client` (info) | a route with no caller in `src/lib/api`: called from elsewhere (see Limits), server-to-server, admin, cron, or simply unused |
 | `route-undocumented` (info) | a route with no contract §4 heading; `contract-parity-guard.php` enforces this, with its allowlist |
 | `contract-unregistered` (info) | a contract heading with no registration; the guard enforces this |
 | `hook-dynamic` | a hook call whose name is built at run time |
@@ -103,8 +134,17 @@ marked (info) are expected and are not defects by themselves.
 
 ## Limits
 
-- Only `src/lib/api/*.ts` is scanned for client functions. A component that
-  calls a fetch helper directly is not seen.
+- **Frontend callers are looked for in `src/lib/api/*.ts` only.** The
+  output labels them "(src/lib/api only)", and a count of 0 does not mean
+  unused. On frontend `main`, these known callers are outside that scope:
+  - `src/lib/auth.ts`: `auth/session`, `auth/oauth` and `auth/wallet-login`,
+    through bare `fetch()`;
+  - `src/app/api/internal/cron/indexer-tick/route.ts`: `internal/indexer/tick`;
+  - `src/hooks/useGroupFeed.ts` and `src/hooks/useGroupMembers.ts`, through
+    `bccFetchAsClient`.
+- Same-file registration order assumes the file registers its routes top
+  to bottom. A file that registers from several methods, called in another
+  order, would break that assumption. Order across files is never assumed.
 - It does not follow imported functions, member expressions (`params.id`),
   or a `let` that is reassigned. These become placeholders, so they can
   widen a match but never invent a literal.
@@ -112,5 +152,6 @@ marked (info) are expected and are not defects by themselves.
   call site, so its listener shows as `hook-external`.
 
 Tests: `scripts/tests/impact-map.test.sh` runs the tool against the
-synthetic layout in `scripts/tests/fixtures/impact/`, including renamed,
-removed and newly ambiguous routes. CI runs it.
+synthetic layout in `scripts/tests/fixtures/impact/`. It includes renamed,
+removed, reordered, split-across-files and newly ambiguous routes. CI runs
+it.

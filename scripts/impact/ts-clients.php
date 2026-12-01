@@ -47,6 +47,12 @@ const TS_VALUE_WRAPPERS = ['encodeURIComponent', 'encodeURI', 'String', 'Number'
 const TS_MAX_ALTERNATIVES = 32;
 const TS_MAX_DEPTH = 6;
 
+/** Set when a value had more than TS_MAX_ALTERNATIVES alternatives and some were dropped. */
+final class TsLimit
+{
+    public static bool $hit = false;
+}
+
 /*
 |--------------------------------------------------------------------------
 | LEXER
@@ -496,7 +502,26 @@ function ts_dedupe(array $alts): array
         }
         $out[ts_render($merged) . "\0" . count($merged)] = $merged;
     }
+    if (count($out) > TS_MAX_ALTERNATIVES) {
+        TsLimit::$hit = true;
+    }
     return array_slice(array_values($out), 0, TS_MAX_ALTERNATIVES);
+}
+
+/**
+ * True once an alternative's query string or fragment has started: nothing
+ * appended after it can change the path.
+ *
+ * @param list<array{0: string, 1: string}> $alt
+ */
+function ts_query_started(array $alt): bool
+{
+    foreach ($alt as [$kind, $text]) {
+        if ($kind === 'lit' && strpbrk($text, '?#') !== false) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -509,16 +534,21 @@ function ts_concat(array $values): array
     foreach ($values as $alts) {
         $next = [];
         foreach ($acc as $prefix) {
+            if (ts_query_started($prefix)) {
+                $next[] = $prefix;
+                continue;
+            }
             foreach ($alts as $alt) {
-                $next[] = array_merge($prefix, $alt);
                 if (count($next) >= TS_MAX_ALTERNATIVES) {
+                    TsLimit::$hit = true;
                     break 2;
                 }
+                $next[] = array_merge($prefix, $alt);
             }
         }
-        $acc = $next;
+        $acc = ts_dedupe($next);
     }
-    return ts_dedupe($acc);
+    return $acc;
 }
 
 /*
@@ -1400,6 +1430,10 @@ function ts_function_calls(TsModule $mod, array $fn, array $ctx, array $via, arr
         }
         [$ns, $pathArg, $optArg, $fixed] = TS_FETCH_HELPERS[$name];
         $pathToks = $args[$pathArg] ?? [];
+        TsLimit::$hit = false;
+        $paths = $pathToks === [] ? ts_par('?') : $mod->evaluate($pathToks, $callCtx);
+        $methods = $fixed !== null ? [$fixed]
+            : $mod->methods($optArg === null ? null : ($args[$optArg] ?? null), $callCtx);
         $out[] = [
             'line'      => (int) $mod->tokens[$idx]['l'],
             'helper'    => $name,
@@ -1407,9 +1441,9 @@ function ts_function_calls(TsModule $mod, array $fn, array $ctx, array $via, arr
             'written'   => ts_text($pathToks),
             'namespace' => $ns,
             'raw'       => $ns === null,
-            'paths'     => $pathToks === [] ? ts_par('?') : $mod->evaluate($pathToks, $callCtx),
-            'methods'   => $fixed !== null ? [$fixed]
-                : $mod->methods($optArg === null ? null : ($args[$optArg] ?? null), $callCtx),
+            'paths'     => $paths,
+            'methods'   => $methods,
+            'truncated' => TsLimit::$hit,
         ];
     }
     return $out;

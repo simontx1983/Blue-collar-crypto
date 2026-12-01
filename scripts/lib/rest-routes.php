@@ -295,14 +295,33 @@ function extract_routes_from_file(string $fpath, array $crossFileConstants): arr
     $found = [];
     $n = count($tokens);
     $i = 0;
-    $class = null; // impact map: the class declared above the call site
+    // Impact map only (the guard never reads `class`): the named class whose
+    // body encloses the call site, or null outside any class body.
+    $class = null;
+    $pendingClass = null;
+    $classDepth = null;
+    $depth = 0;
     while ($i < $n) {
         $t = $tokens[$i];
         if (is_array($t) && $t[0] === T_CLASS) {
             $c = skip_ws($tokens, $i + 1, $n);
             if ($c < $n && is_array($tokens[$c]) && $tokens[$c][0] === T_STRING) {
-                $class = $tokens[$c][1];
+                $pendingClass = $tokens[$c][1];
             }
+        }
+        if ($t === '{' || (is_array($t) && in_array($t[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true))) {
+            $depth++;
+            if ($pendingClass !== null && $t === '{') {
+                $class = $pendingClass;
+                $classDepth = $depth;
+                $pendingClass = null;
+            }
+        } elseif ($t === '}') {
+            if ($classDepth !== null && $depth === $classDepth) {
+                $class = null;
+                $classDepth = null;
+            }
+            $depth--;
         }
         if (is_array($t) && $t[0] === T_STRING && $t[1] === 'register_rest_route') {
             $j = skip_ws($tokens, $i + 1, $n);
