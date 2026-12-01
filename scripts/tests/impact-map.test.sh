@@ -467,8 +467,17 @@ check "tests: a mock of a hop-2 module is indirect, a mock of a hop-1 module wor
 check "tests: references to the change are run-now, a source scan of a reached handler worth running" \
   'has "  run-now       tests/FxRepoTest.php  [composer test]" && has "  worth-running tests/Unit/FxTopEndpointWiringTest.php  [composer test]" \
    && has "  run-now       tests/Integration/FxTopIntegrationTest.php" \
-   && has "bcc-frontend (8 tests: 0 run-now, 5 worth-running, 3 indirect)" && has "bcc-core (5 tests: 5 run-now, 0 worth-running, 0 indirect)" \
-   && ! has "run run-now + worth-running (bcc-core root" && ! has "run all (bcc-core root"'
+   && has "bcc-frontend (8 tests: 0 run-now, 5 worth-running, 3 indirect)" && has "bcc-core (6 tests: 5 run-now, 1 worth-running, 0 indirect)" \
+   && ! has "run all (bcc-core root"'
+check "tests: a caller one class away is worth running, and its own callers are listed as not followed" \
+  'has "  worth-running tests/FxServiceTest.php  [composer test]" \
+   && has "[php-caller-not-followed] Fx\\Core\\FxService::build()  | reached as a caller of the change; 1 site(s) call it in turn, not followed (first: bcc-core:src/FxServiceUser.php:10)" \
+   && has "run run-now + worth-running (bcc-core root, test, 6): composer test -- --filter '"'"'FxConstTest|FxReflectionTest|FxRepoTest|FxStubbedTest|FxHookWiringTest|FxServiceTest'"'"'"'
+check "tests: a use line is not a text mention, and a later code line wins over a docblock" \
+  'has "[mention-text] mentions \"FxRepo\" (class Fx\\Core\\FxRepo): text mention  (bcc-core:tests/FxRepoTest.php:13)" \
+   && has "  worth-running tests/Unit/FxTopEndpointWiringTest.php" \
+   && has "[mention-path] mentions \"FxTopEndpoint\" (file bcc-trust:app/FxTopEndpoint.php): source scan, a quoted path to the file  (bcc-trust:tests/Unit/FxTopEndpointWiringTest.php:12)"'
+check "tests: a support file whose only match is a comment passes nothing to its loaders" '! has "FxCommentStubTest"'
 check "tests: a listener of a hook the change fires is worth running" \
   'has "  worth-running tests/Unit/FxSearchListenerTest.php  [composer test]"'
 check "tests: a test naming a changed hook in code is run-now" \
@@ -514,13 +523,64 @@ check "tests: a test calling the changed instance method by name is run-now" \
   'has "bcc-core (1 test: 1 run-now, 0 worth-running, 0 indirect)" && has "  run-now       tests/FxRepoTest.php"'
 
 # Changed lines narrow a file to the declarations they fall in.
-printf '%s\n' '--- a/src/FxRepo.php' '+++ b/src/FxRepo.php' '@@ -15,4 +15,5 @@ final class FxRepo' \
-  '     public function count(): int' '     {' '-        return 1;' '+        // the count' '+        return 0;' '     }' > "$T/count.diff"
+printf '%s\n' '--- a/src/FxRepo.php' '+++ b/src/FxRepo.php' '@@ -15,4 +15,4 @@ final class FxRepo' \
+  '     public function count(): int' '     {' '-        return 1;' '+        return 0;' '     }' > "$T/count.diff"
 run "$T" tests --diff bcc-core:count.diff
-check "tests: --diff reads the changed code lines (not comments) and narrows to their method" \
-  '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-core:src/FxRepo.php:17-18" \
+check "tests: --diff reads a changed line and a deletion (at the code lines around it) and narrows to their method" \
+  '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-core:src/FxRepo.php:15,17" \
    && has "note: bcc-core:src/FxRepo.php: narrowed by its changed lines to FxRepo::count(), and the methods of its class that call them: summary()" \
    && ! has "hook   fx_top_changed" && ! has "  run-now       tests/FxStubbedTest.php" && has "  run-now       tests/FxRepoTest.php"'
+
+# A deleted statement followed by a blank line still counts, in its method.
+printf '%s\n' '--- a/src/FxRepo.php' '+++ b/src/FxRepo.php' '@@ -32,7 +32,6 @@ final class FxRepo' \
+  '     public function total(): int' '     {' '         $n = 0;' '-        $n += $this->extra();' ' ' '         return $n;' '     }' > "$T/total.diff"
+run "$T" tests --diff bcc-core:total.diff
+check "tests: a deletion before a blank line is attributed to its method, not dropped" \
+  '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-core:src/FxRepo.php:34,36" \
+   && has "narrowed by its changed lines to FxRepo::total()" && has "  run-now       tests/FxRepoTest.php"'
+
+# Import lines that only moved are not a change.
+printf '%s\n' '--- a/app/FxTopEndpoint.php' '+++ b/app/FxTopEndpoint.php' '@@ -6,3 +6,3 @@' \
+  '-use Fx\Core\FxRepo;' ' ' '+use Fx\Core\FxRepo;' > "$T/moved.diff"
+run "$T" tests --diff bcc-trust:moved.diff
+check "tests: a moved import line is not a change" \
+  '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-trust:app/FxTopEndpoint.php:-" && has "no changed line is code"'
+
+run "$T" tests bcc-trust:app/FxTopEndpoint.php:7
+check "tests: a changed import reaches the methods that use the imported class" \
+  '[ "$RC" -eq 0 ] && has "narrowed by its changed lines to FxTopEndpoint::top(), and the methods of its class that call them: register()" \
+   && has "route  GET /bcc/v1/fx-top  <- registered at bcc-trust:app/FxTopEndpoint.php:13 [changed]"'
+
+run "$T" tests bcc-trust:app/FxTopEndpoint.php
+check "tests: a source scan of a changed file is run-now" \
+  '[ "$RC" -eq 0 ] && has "  run-now       tests/Unit/FxTopEndpointWiringTest.php"'
+
+run "$T" tests bcc-frontend:src/hooks/useTop.ts:2
+check "tests: a changed TS import reaches the exports that use the imported name" \
+  '[ "$RC" -eq 0 ] && has "narrowed by its changed lines to export(s) useTop" && has "  run-now       src/hooks/useTop.test.ts"'
+
+run "$T" tests bcc-core:src/FxCounting.php:10
+check "tests: a changed trait method reaches tests calling it through a class that uses the trait" \
+  '[ "$RC" -eq 0 ] && has "narrowed by its changed lines to FxCounting::tally()" \
+   && has "[map] references FxRepo::tally() (static call; trait FxCounting)  (bcc-core:tests/FxRepoTest.php:16)" \
+   && has "  run-now       tests/FxRepoTest.php"'
+
+run "$T" tests bcc-core:src/FxRepo.php:39
+check "tests: a changed trait use line reaches its class" \
+  '[ "$RC" -eq 0 ] && has "narrowed by its changed lines to FxRepo (class-level)" && has "  run-now       tests/FxConstTest.php"'
+
+run "$T" tests bcc-core:src/FxSorter.php:16
+check "tests: an in-class call through a callable [self::class, m] is followed" \
+  '[ "$RC" -eq 0 ] && has "narrowed by its changed lines to FxSorter::compareRows(), and the methods of its class that call them: sorted()" \
+   && has "  run-now       tests/FxSorterTest.php"'
+
+run_strict "$T" tests bcc-core:src/FxAnon.php:20
+check "tests: a method after an anonymous class stays a method of its class" \
+  '[ "$RC" -eq 0 ] && [ -z "$ERR" ] && has "narrowed by its changed lines to FxAnon::second()" && has "  run-now       tests/FxAnonTest.php"'
+
+run "$T" tests bcc-search:app/FxSearchListener.php:13
+check "tests: a changed listener reaches the hooks it is the callback of" \
+  '[ "$RC" -eq 0 ] && has "hook   fx_search_ready  <- add_action at bcc-search:app/FxSearchListener.php:18 [changed]"'
 
 run "$T" tests bcc-core:src/FxRepo.php:22
 check "tests: a changed private helper reaches the methods of its class that call it" \

@@ -14,3 +14,5 @@ final class FxSearchListener
     {
     }
 }
+
+add_action('fx_search_ready', [FxSearchListener::class, 'onTop']);

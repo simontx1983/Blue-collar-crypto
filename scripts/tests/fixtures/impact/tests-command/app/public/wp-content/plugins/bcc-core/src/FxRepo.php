@@ -9,7 +9,7 @@ final class FxRepo
     {
         do_action('fx_top_changed', $n);
         do_action('fx_' . $n . '_dynamic');
-        return array_fill(0, self::clampLimit($n), []);
+        return array_fill(0, static::clampLimit($n), []);
     }
 
     public function count(): int
@@ -28,4 +28,13 @@ final class FxRepo
     }
 
     public const TOP_MAX = 10;
+
+    public function total(): int
+    {
+        $n = 0;
+
+        return $n;
+    }
+
+    use FxCounting;
 }

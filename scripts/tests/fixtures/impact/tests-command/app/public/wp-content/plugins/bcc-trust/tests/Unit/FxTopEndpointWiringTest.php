@@ -1,5 +1,5 @@
 <?php
-// Fixture: a source scan that reads the handler's file.
+// Fixture: a source scan that reads FxTopEndpoint, the handler's file.
 
 namespace Fx\Trust\Tests\Unit;
 

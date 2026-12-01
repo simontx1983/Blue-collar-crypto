@@ -148,13 +148,18 @@ it reads the trees each time and writes nothing.
   A test file target is a candidate itself. A file of any other type is
   still searched for by name.
 - **A file with its changed lines**, `repo:path:12-40,55`. Only the code
-  lines count: blank lines, comments, lone brackets and imports do not. The
-  file narrows to the declarations those lines fall in:
+  lines count: blank lines, comments, lone brackets and type-only imports
+  do not. Imports and trait `use` lines are code. The file narrows to the
+  declarations those lines fall in:
   - a line in a method reaches that method, plus the routes it handles or
-    registers and the hooks it fires or listens to. It also reaches the
-    methods of its class that call it (`$this->m()`, `self::m()`),
+    registers, and the hooks it fires, listens to, or is the callback of.
+    It also reaches the methods of its class that call it (`$this->m()`,
+    `self::m()`, `static::m()`, `[self::class, 'm']`, `[$this, 'm']`),
     transitively: tests call the public entry point, not the private
     helper;
+  - a changed `use` import reaches the methods that use the imported
+    class. A changed TS import reaches the exports that use its names. A
+    trait `use` line reaches its class;
   - a line in a constant's declaration (one line or a multi-line value)
     reaches that constant: the methods of its class that read it
     (`self::NAME`, and their callers), and every `Class::NAME` reference;
@@ -169,8 +174,11 @@ it reads the trees each time and writes nothing.
 - **A diff:** `--diff <repo>:<file>` reads a unified diff of one repo
   (`git diff`, `gh pr diff`; `-` for stdin) as its changed files, each with
   its changed lines. Repeat it for several repos. This is the narrowest
-  input, and the one to use for a branch. A deleted file is reported as not
-  found.
+  input, and the one to use for a branch. A deleted line counts at the
+  nearest code lines before and after it in its hunk, so a statement
+  deleted before a blank line or a `}` still reaches its method. Import
+  lines that were only moved (a reorder) are not a change. A deleted file
+  is reported as not found.
 - **A symbol:** `Class::method`, a class, a function, or a TS export.
 - **A route:** `"METHOD /path"`.
 - **A hook name.**
@@ -183,11 +191,16 @@ it reads the trees each time and writes nothing.
      every plugin, tests included: `use` imports, static calls and `::class`,
      and `new`. An instance call `->m()` in a file that references the class
      is **`map-approximate`**, because the receiver's type is unknown.
-   - **References in source files** are followed one level. A reference
+   - **References in source files** are followed one level. The method
+     holding the reference is reached as a caller (with the methods of its
+     class that call it), so its tests are worth running. A reference
      inside a route handler reaches that route; one inside a method that
-     fires a hook reaches the hook. The handler file's name is then
-     searched as text too, which is how a test that reads the endpoint's
-     source is found.
+     fires a hook reaches the hook. The handler file's name is then searched
+     as text too, which is how a test that reads the endpoint's source is
+     found. Callers of those callers are not followed; the ones that have
+     any are listed as `php-caller-not-followed`.
+   - **Traits:** `C::m()` or `self::m()` in a class that uses a trait
+     declaring `m` counts as a call of the trait's method.
    - **Routes** reach their handler methods and their frontend client
      functions.
    - **Hooks** reach the other side: listener callbacks for a fired hook,
@@ -202,9 +215,11 @@ it reads the trees each time and writes nothing.
 2. **`mention-path`, `mention-text`, `mention-comment`: text in test
    files.** These are the class names, distinctive method names, file
    basenames, route paths and hook names reached above. A mention in a
-   quoted path means the test reads that file: a **source scan**. A test
-   that names the change only in a comment is shown apart, with no
-   command. Names that are too short or too generic are not searched, and
+   quoted path means the test reads that file: a **source scan**. Every
+   line of the test is read, and the strongest mention wins (a source scan,
+   then code, then a comment), so a docblock naming the file above the
+   scan does not hide it. A test that names the change only in a comment
+   is shown apart, with no command. Names that are too short or too generic are not searched, and
    are listed. PHP names are searched in PHP tests and TS names in frontend
    tests; route paths in both. A TS module's name is searched only within
    2 hops of the change. A PHP file's name is searched only when the file
@@ -265,6 +280,7 @@ the list; they never drop a test.
 - dynamic hooks in the reached code (`hook-dynamic`);
 - dynamic `import()`, `require()` or `vi.mock()` (`ts-dynamic`);
 - approximate instance calls (`php-instance-call`);
+- callers of the change's callers, not followed (`php-caller-not-followed`);
 - modules at the hop cap with importers not followed (`ts-hop-cap`);
 - modules whose importers take only types (`ts-type-only`);
 - reached routes with no client (`route-no-client`);
@@ -275,9 +291,12 @@ the list; they never drop a test.
 - targets not found (`target-not-found`).
 
 **Limits.**
-- PHP references are followed one level from the change, plus route handler
-  and hook hops. A test that reaches the change only through a longer call
-  chain is missed unless it names the code.
+- PHP references are followed one level from the change, plus route
+  handler, hook, trait and in-class hops. A test that reaches the change
+  only through a longer call chain is missed unless it names the code; the
+  callers where the chain stops are listed (`php-caller-not-followed`).
+- A deleted method has no new-side lines: its deletion counts at the code
+  around it (the neighbouring methods), not at the deleted method's callers.
 - Frontend importers stop at 3 hops; tests importing a hop-3 module are
   the last candidates (hop 4).
 - A change to a widely shared module (the API client, a response helper
