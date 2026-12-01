@@ -819,22 +819,26 @@ function it_support_files(array &$ctx): void
         // tests use without loading this particular file.
         // Stand-ins for real plugin classes (the same name in a source file)
         // do not count either: tests using the real class do not load this.
-        $declaredBy = [];
-        $inSource = [];
-        foreach ($ctx['php'] as $sf) {
-            foreach ($sf['classes'] as $cl) {
-                if ($cl['fqcn'] === null || strpos((string) $cl['fqcn'], '\\') === false) {
-                    continue;
-                }
-                if (!$sf['test']) {
-                    $inSource[strtolower((string) $cl['fqcn'])] = true;
-                } elseif ($sf['repo'] === $c['repo']) {
-                    $declaredBy[strtolower((string) $cl['fqcn'])][$sf['rel']] = true;
+        // Built once per run: namespaced classes by the test files that
+        // declare them, and the ones a source file declares.
+        if (!isset($ctx['support_classes'])) {
+            $ctx['support_classes'] = ['by' => [], 'src' => []];
+            foreach ($ctx['php'] as $sf) {
+                foreach ($sf['classes'] as $cl) {
+                    if ($cl['fqcn'] === null || strpos((string) $cl['fqcn'], '\\') === false) {
+                        continue;
+                    }
+                    if (!$sf['test']) {
+                        $ctx['support_classes']['src'][strtolower((string) $cl['fqcn'])] = true;
+                    } else {
+                        $ctx['support_classes']['by'][$sf['repo']][strtolower((string) $cl['fqcn'])][$sf['rel']] = true;
+                    }
                 }
             }
         }
+        $inSource = $ctx['support_classes']['src'];
         $declared = [];
-        foreach ($declaredBy as $fq => $files) {
+        foreach ($ctx['support_classes']['by'][$c['repo']] ?? [] as $fq => $files) {
             if (count($files) === 1 && isset($files[$c['rel']]) && !isset($inSource[$fq])) {
                 $declared[$fq] = true;
             }
