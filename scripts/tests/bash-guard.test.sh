@@ -205,6 +205,47 @@ api -X DELETE repos/a/b/environments/production
 EOF"
 expect block 'gh alias set ok -'
 expect allow "gh alias set co 'pr checkout'"
+
+# --- review round 3: regressions found against main, and the rest ---
+# PowerShell host parameters with values never hide the command
+expect block 'powershell -Exec Bypass -Command "gh api -X POST repos/a/b/actions/runs/9/pending_deployments -f state=approved"'
+expect block 'powershell -exec bypass -c "gh api -X DELETE repos/a/b/environments/production"'
+expect block 'powershell -WindowStyle Hidden -NoProfile -Command "gh api -X DELETE repos/a/b/environments/production"'
+expect allow 'powershell -Exec Bypass -Command "gh pr view 5 --json state"'
+expect allow 'pwsh -NoProfile -File ./scripts/x.ps1'
+# a real curl option cluster is not a PowerShell parameter, and never swallows the URL
+expect block 'curl -inf https://api.github.com/repos/a/b/environments/production -X DELETE'
+expect block 'curl -sSf https://api.github.com/repos/a/b/environments/production -X DELETE'
+expect allow 'curl -inf https://api.github.com/repos/a/b/environments'
+# single-quoted (and escaped) $ is not a shell expansion: gh's own --paginate idiom is a read
+expect allow "gh api graphql --paginate -f query='query(\$endCursor: String) { viewer { repositories(first: 100, after: \$endCursor) { nodes { name } pageInfo { hasNextPage endCursor } } } }'"
+expect allow "gh api graphql -F owner=x -f query='query(\$owner: String!) { repositoryOwner(login: \$owner) { login } }'"
+expect allow 'gh api graphql -f query="query(\$owner: String!) { repositoryOwner(login: \$owner) { login } }" -F owner=x'
+expect block 'gh api graphql -f query="$QUERY"'
+expect block "bash -c 'gh api -X DELETE repos/a/b/environments/production'"
+expect block "bash -c 'echo \$(gh api -X DELETE repos/a/b/environments/production)'"
+expect block "bash -c 'echo \`gh api -X DELETE repos/a/b/environments/production\`'"
+# a heredoc feeds only the command on the line that opened it
+expect block "cat > graphql-notes.md <<'EOF'
+notes about gh api graphql
+EOF
+cat approve.json | gh api graphql --input -"
+expect block "cat > graphql-notes.md <<'EOF'
+notes
+EOF
+gh api graphql --input - < approve.json"
+expect allow "cat <<'EOF' | gh api graphql --input -
+{\"query\":\"query { viewer { login } }\"}
+EOF"
+expect block "cat <<'EOF' | gh api graphql --input -
+{\"query\":\"mutation { approveDeployments(input:{}) { clientMutationId } }\"}
+EOF"
+# /dev/stdin and friends are stdin, not a readable empty file
+expect block 'gh api graphql --input /dev/stdin'
+expect block 'gh api graphql -F query=@/dev/fd/0'
+# PowerShell 7 -CustomMethod
+expect block 'Invoke-RestMethod -CustomMethod DELETE -Uri https://api.github.com/repos/a/b/environments/production'
+expect allow 'Invoke-RestMethod -CustomMethod GET -Uri https://api.github.com/repos/a/b/environments'
 expect block 'git push --mirr origin'
 expect block 'git config core.hooksPath /tmp/nohooks'
 expect block 'git config --local core.hookspath .nohooks'
