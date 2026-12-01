@@ -1432,6 +1432,8 @@ function ts_function_calls(TsModule $mod, array $fn, array $ctx, array $via, arr
         $pathToks = $args[$pathArg] ?? [];
         TsLimit::$hit = false;
         $paths = $pathToks === [] ? ts_par('?') : $mod->evaluate($pathToks, $callCtx);
+        // Read now: an overflowing method expression must not mark the path.
+        $truncated = TsLimit::$hit;
         $methods = $fixed !== null ? [$fixed]
             : $mod->methods($optArg === null ? null : ($args[$optArg] ?? null), $callCtx);
         $out[] = [
@@ -1443,7 +1445,7 @@ function ts_function_calls(TsModule $mod, array $fn, array $ctx, array $via, arr
             'raw'       => $ns === null,
             'paths'     => $paths,
             'methods'   => $methods,
-            'truncated' => TsLimit::$hit,
+            'truncated' => $truncated,
         ];
     }
     return $out;

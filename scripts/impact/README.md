@@ -92,9 +92,13 @@ segment is a parameter. A placeholder fits any route segment. Then:
    `feed/hot`. The routes set aside are shown as `outranked`.
 3. **Registration order.** Routes left that have the same segment at every
    placeholder position all match the same request, so registration order
-   decides. When all of them are registered in one file, the earlier line
-   wins (a file is taken to register top to bottom). The output says so and
-   names every site. When they are registered in different files, the
+   decides. WordPress keys routes by their exact path string, and a later
+   registration of the same string merges into the first one's place,
+   whatever its method. So a route's place is the first line that registers
+   its exact path. When all of them are registered in one file, the route
+   whose path is registered first wins (a file is taken to register top to
+   bottom). The output says so and names every site, adding "its path is
+   first registered at :N" when that line is earlier than the site. When they are registered in different files, the
    order depends on plugin load order, so the call is reported as
    **`client-order-dependent`** with every registration site.
 4. **Ambiguity.** Routes left that differ at a placeholder position depend
