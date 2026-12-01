@@ -128,6 +128,9 @@ Nothing checks `types.ts` automatically.
 | Never write a closing keyword (`fixes #N`, `closes #N`) in a **commit message**: GitHub closes the issue even when the sentence negates it. Write `Relates to #N`. Check `closingIssuesReferences` is empty before merging | Issues were closed by accident |
 | Never force-push a branch once it is pushed. Add commits; update by merging `origin/main` in | A force-push voids approvals and loses review context |
 | Never skip hooks (`--no-verify`, `core.hooksPath`), even on throwaway commits | Hooks are part of the guardrails |
+| Never merge with `gh pr merge --admin`, and never change branch protection or rulesets | Both bypass the required checks; protection is the owner's decision |
+
+For Claude Code, the Bash hook `.claude/hooks/bash-guard.mjs` blocks these bypasses mechanically: `--no-verify`, `commit -n`, `core.hooksPath` overrides, `--no-gpg-sign`, force pushes (`--force`, `-f`, `--force-with-lease`, `--mirror`, `+refspec`), `gh pr merge --admin`, and `gh api` writes to branch protection or rulesets. It matches shell-parsed flags, so a commit message that only *mentions* them is allowed. Codex has no hook system: it follows the same rules by convention, and CI branch protection is the shared backstop. If the hook blocks something you believe is needed, stop and ask the owner; never work around it.
 | **Security wording in public repos:** PR titles and bodies, commits, comments, docblocks, test names and contract entries for a security fix describe the *guarantee*, not the attack, until the fix is in production. Reference the private tracker as `F-NNN (private tracker)` | These repos are public; see [SECURITY.md](SECURITY.md) |
 | No production data in public artifacts: no counts, user or post ids, hosts or environment details in PRs, commits, fixtures or docblocks | The same disclosure rule applies |
 | Cite an `F-NNN` tracker number only if the coordinator or tracker keeper gave it to you | A wrong number in a commit can't be fixed without a force-push |
@@ -243,7 +246,7 @@ The umbrella repo provides these for Claude Code under `.claude/`. Codex and oth
 These are known pitfalls that cost real time. Each one is followed by its fix.
 
 **Shell and git**
-1. `cmd | tail` reports tail's exit code. Redirect to a file, capture `$?`, and read the verdict line; a missing verdict line means no result.
+1. `cmd | tail` reports tail's exit code. Use `bash scripts/run-logged.sh <label> -- <cmd>` from the umbrella: it keeps the complete output in `~/.agent-logs/<repo>/` (outside every repo; its own logs expire after 14 days; bearer tokens, JWTs, GitHub and `sk-` keys, AWS key ids and private keys are masked, best effort) and prints a `run-logged: exit=<code>` verdict line. A missing verdict line means no result. The Bash hook records, but doesn't block, test commands piped into `tail`/`head` (`~/.agent-logs/hook-reports/`).
 2. `gh pr checks --watch` can exit 0 on a network error. Re-read with plain `gh pr checks`.
 3. `git checkout -- <file>` restores from HEAD and silently wipes uncommitted work. Commit first; revert by naming a SHA.
 4. Inserting code anchored on a function *signature* steals that function's docblock. Anchor on `/**`, then run full PHPStan, because errors surface at the callers.
