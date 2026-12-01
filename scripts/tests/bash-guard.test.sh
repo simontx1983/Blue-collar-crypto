@@ -398,6 +398,53 @@ expect block 'curl -Met Delete -Uri https://api.github.com/repos/a/b/environment
 expect block 'git push --force "'
 expect allow 'echo "it'
 
+# --- review round 5 ---
+D='gh api -X DELETE repos/a/b/environments/production'
+# a case pattern's ) ends the pattern, not the $( ) around it
+expect block "echo \$(case a in a) $D;; esac)"
+expect block "echo \"\$(case a in a) $D;; esac)\""
+expect block "echo \$(case a in (a) $D;; esac)"
+expect block "echo \$(case a in a|b) $D;; esac)"
+expect block "echo \$(case a in a) echo x;; b) $D;; esac)"
+expect block "echo \$(case a
+in a) $D;; esac)"
+expect block "x=\$(case a in a) echo ok;; esac); $D"
+expect allow 'case "$1" in start) echo go;; stop|halt) echo stop;; *) echo other;; esac'
+expect allow 'r=$(case "$x" in a) echo 1;; *) echo 2;; esac); echo "$r"'
+expect allow 'r=$(case "$x" in a) echo 1;; esac); git commit -m "$r"'
+expect allow 'r=$(case "$x" in (a) echo 1;; esac); git commit -m "$r"'
+expect block 'case $x in a) echo 1;; esac; git push --force'
+# arithmetic in $[ ] and in for/if (( )): << is a shift there
+expect block "x=\$[1<<2]
+$D"
+expect block "for ((i=0; i<<2; i++)); do :; done
+$D"
+expect block "if ((1<<2)); then :; fi
+$D"
+expect allow 'echo $[1<<2]'
+# function bodies, and prefixes that run the rest as a command
+expect block "function f { $D; }; f"
+expect block 'sudo -u root git push -f origin b'
+expect allow 'sudo -u root git status'
+expect block 'watch -n 5 git push --force'
+expect block "watch -n 5 'git push --force'"
+expect block 'stdbuf -oL git push --force'
+expect block 'coproc git push -f'
+expect block 'caffeinate -i git push -f'
+# branch protection's parts, and positional parameters, in a write's endpoint
+expect block 'gh api -X PUT repos/o/$R/enforce_admins'
+expect block 'gh api -X DELETE repos/a/b/branches/main/protection/required_signatures'
+expect block 'gh api -X DELETE "$1"'
+expect block "bash -c 'gh api -X DELETE \"repos/a/b/\$1\"' _ environments/production"
+# "mutation" counts as an operation keyword only where one goes
+expect allow "gh api graphql -f query=\"query { search(query:\\\"mutation testing\\\", type:ISSUE, first:\$N) { issueCount } }\""
+expect block 'gh api graphql -f query="mutation { addComment(input:{subjectId:\"$ID\", body:\"x\"}) { clientMutationId } }"'
+# <<\WORD is a quoted delimiter; cmd's %NAME% is an expansion
+expect allow "cat > n.md <<\\EOF
+\$(git push --force)
+EOF"
+expect block 'cmd /c gh api -X DELETE repos/a/b/%EP%'
+
 # PowerShell tool commands, read with PowerShell's rules
 expectps() { # expectps <block|allow> <command>
   local want="$1" cmd="$2" rc

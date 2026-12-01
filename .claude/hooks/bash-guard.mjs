@@ -38,9 +38,12 @@
 //
 // NOT CHECKED (the rule still binds; agents never approve a deployment by any route):
 // python -c, node -e, xargs, find -exec, Start-Process, PowerShell splatting, a curl or
-// wget URL held in a variable, a signed-in browser. A `gh api` endpoint built from
-// variables is checked on its literal parts; a non-GET call whose endpoint starts or
-// ends with a variable is blocked. Windows PowerShell's `curl`/`wget` aliases are read
+// wget URL held in a variable, a signed-in browser; the OUTPUT of a substitution run as
+// a command (eval "$(…)", bash -c "$(… | base64 -d)", source <(…)); brace expansion
+// (environment{s,}); word splitting of a variable's value (X="DELETE …"; gh api -X $X);
+// the values of positional parameters. A `gh api` endpoint built from variables is checked
+// on its literal parts, and a non-GET call with a variable where a protected path could
+// go is blocked. Windows PowerShell's `curl`/`wget` aliases are read
 // as Invoke-WebRequest only in a PowerShell command or next to -Uri, so from Bash,
 // `curl -Me Delete <url>` is read as real curl (which it is there).
 //
@@ -104,10 +107,28 @@ function scan(src, start, syntax, stop, level) {
   let dropNext = false;           // the word after <<< is stdin text, not an argument
   let parens = 0;
   const pending = [];             // heredocs whose bodies start after the next newline
+  // case WORD in PATTERN) …;; esac: a pattern's `)` ends the pattern, not a $( ) or a group.
+  let caseLevel = 0;
+  let caseStage = 0;              // 1: saw `case`, the subject comes next; 2: `in` comes next
+  let inPattern = false;          // reading a pattern: its words are not a command
   const pushWord = () => {
     if (cur === null) return;
-    if (dropNext) dropNext = false; else words.push(cur);
+    const w = cur;
     cur = null;
+    if (dropNext) { dropNext = false; return; }
+    if (inPattern) {                                  // a case pattern, or the esac that closes the case
+      if (w === 'esac') { caseLevel -= 1; inPattern = false; }
+      return;
+    }
+    const lead = words.every((x) => PREFIX_WORDS.has(x));
+    words.push(w);
+    if (!syn.posix) return;
+    if (caseStage === 2) {
+      caseStage = 0;
+      if (w === 'in') { caseLevel += 1; endCmd(false); inPattern = true; }
+    } else if (caseStage === 1) caseStage = 2;
+    else if (lead && w === 'case') caseStage = 1;
+    else if (lead && w === 'esac' && caseLevel > 0) { caseLevel -= 1; words.pop(); }
   };
   const endCmd = (nextPiped) => {
     pushWord();
@@ -167,8 +188,15 @@ function scan(src, start, syntax, stop, level) {
       sub(scan(unescapeTick(src.slice(i + 1, e)), 0, syntax, null, level + 1));
       add(src.slice(i, e + 1));
       i = e + 1;
-    } else if (syn.posix && (c === '$' ? c1 === '(' && src[i + 2] === '(' : c === '(' && c1 === '(' && cur === null && words.length === 0)) {
-      // Arithmetic, $(( … )) or (( … )): read it with heredocs off.
+    } else if (c === '$' && c1 === '[' && syn.posix) {            // $[ … ]: old-style arithmetic
+      const e = closeBracket(src, i + 1);
+      if (e < 0) throw new ParseError('unclosed $[');
+      sub(scan(src.slice(i + 2, e), 0, 'arith', null, level + 1));
+      add(src.slice(i, e + 1));
+      i = e + 1;
+    } else if (syn.posix && (c === '$' ? c1 === '(' && src[i + 2] === '('
+      : c === '(' && c1 === '(' && cur === null && words.every((w) => w === 'for' || PREFIX_WORDS.has(w)))) {
+      // Arithmetic, $(( … )) or (( … )) (also `for ((…))`, `if ((…))`): read it with heredocs off.
       const open = c === '$' ? i + 1 : i;
       const e = closeArith(src, open);
       if (e < 0) throw new ParseError('unclosed arithmetic');
@@ -201,12 +229,17 @@ function scan(src, start, syntax, stop, level) {
       endCmd(false); i += 1;
       if (pending.length) i = readBodies(src, i, pending, sub, level);
     } else if (c === ';') {
-      endCmd(false); i += 1;
-    } else if (c === '(') {                                       // a subshell or group (bash, cmd)
-      endCmd(false); parens += 1; i += 1;
+      if (caseLevel > 0 && (c1 === ';' || c1 === '&')) {        // ;; ;& ;;& end a case item
+        endCmd(false); i += c1 === ';' && src[i + 2] === '&' ? 3 : 2; inPattern = true;
+      } else { endCmd(false); i += 1; }
+    } else if (c === '(') {
+      if (inPattern) i += 1;                                      // case's optional `(pattern)`
+      else { endCmd(false); parens += 1; i += 1; }                // a subshell or group (bash, cmd)
     } else if (c === ')') {
-      if (stop === ')' && parens === 0) { endCmd(false); return { cmds, subs, end: i, syntax }; }
-      endCmd(false); parens = Math.max(0, parens - 1); i += 1;
+      pushWord();                                                 // this may be the esac closing a case
+      if (inPattern) { inPattern = false; i += 1; }              // the end of a case pattern
+      else if (stop === ')' && parens === 0) { endCmd(false); return { cmds, subs, end: i, syntax }; }
+      else { endCmd(false); parens = Math.max(0, parens - 1); i += 1; }
     } else if (c === '|') {
       if (c1 === '|') { endCmd(false); i += 2; } else { endCmd(true); i += c1 === '&' ? 2 : 1; }
     } else if (c === '&') {
@@ -277,6 +310,14 @@ function closeTick(src, open) {                     // index of the backtick clo
   return -1;
 }
 function unescapeTick(s) { return s.replace(/\\([\\`$])/g, '$1'); }
+function closeBracket(src, open) {                  // index of the `]` closing the `[` at `open`
+  let depth = 0;
+  for (let j = open; j < src.length; j += 1) {
+    if (src[j] === '[') depth += 1;
+    else if (src[j] === ']') { depth -= 1; if (depth === 0) return j; }
+  }
+  return -1;
+}
 function closeArith(src, open) {                    // index of the `)` closing the `((` at `open`
   let depth = 0;
   for (let j = open; j < src.length; j += 1) {
@@ -371,8 +412,8 @@ function heredocInput(d) {
   const body = d.body.replace(/\\[\\$`]/g, '');
   return { body, expands: EXPANSION.test(body) };
 }
-// Text the shell fills in: $(…), `…`, $NAME, ${…}, or cmd's %NAME%.
-const EXPANSION = /\$\(|`|\$\{?[A-Za-z_]|%[A-Za-z_][A-Za-z0-9_]*%/;
+// Text the shell fills in: $(…), `…`, $NAME, ${…}, a positional $1 / $@ / $*, or cmd's %NAME%.
+const EXPANSION = /\$\(|`|\$\{?[A-Za-z_0-9@*#]|%[A-Za-z_][A-Za-z0-9_]*%/;
 
 // Can the hook still read a GraphQL query that has shell expansions in it? A command
 // substitution, or a variable before the first `{` (where the operation type goes),
@@ -387,12 +428,15 @@ function queryUnseen(text) {
   const q = field ? text.slice(field.index + field[0].length) : text;
   const brace = q.indexOf('{');
   if (brace < 0 || EXPANSION.test(q.slice(0, brace))) return 'a shell variable where the operation type goes';
-  if (/\bmutation\b/i.test(q)) return 'a mutation written with shell variables';
+  // `mutation` as an operation keyword: at the start, or after a closing brace (a second operation).
+  if (/(^|\})\s*mutation\b/i.test(q)) return 'a mutation written with shell variables';
   return null;
 }
 
 const PREFIX_WORDS = new Set(['{', '}', '!', 'then', 'do', 'else', 'elif', 'if', 'while', 'until',
-  'time', 'command', 'builtin', 'exec', 'nohup', 'sudo']);
+  'time', 'command', 'builtin', 'exec', 'nohup']);
+// Commands that run the rest of their arguments as a command, with their options that take a value.
+const RUNNERS = { sudo: 'ugCDhprtTU', doas: 'uC', watch: 'n', stdbuf: 'ioe', caffeinate: 'tw', coproc: '' };
 
 function normalize(words) {
   let k = 0;
@@ -400,6 +444,17 @@ function normalize(words) {
     const w = words[k];
     if (w === undefined) break;
     if (PREFIX_WORDS.has(w) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) { k += 1; continue; }
+    if (w === 'function') { k += 2; continue; }     // function NAME { …; }: the body is a command
+    if (Object.hasOwn(RUNNERS, w)) {
+      k += 1;
+      while (k < words.length && words[k].startsWith('-')) {
+        if (words[k] === '--') { k += 1; break; }
+        k += (words[k].length === 2 && RUNNERS[w].includes(words[k][1])) ? 2 : 1;
+      }
+      // `watch 'cmd args'` hands a single string to sh -c.
+      if (w === 'watch' && k === words.length - 1 && /\s/.test(words[k])) return { prog: 'sh', args: ['-c', words[k]], exe: false };
+      continue;
+    }
     if (w === 'env') {                              // env [-i] [-u NAME] [NAME=v]... cmd
       k += 1;
       while (k < words.length && (words[k].startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k]))) {
@@ -617,9 +672,14 @@ function ghViolations(allArgs, ctx) {
 // one (pulls/$n, git/refs/heads/$b) can't point a write at a protected endpoint.
 const SAFE_PARENTS = new Set(['pulls', 'issues', 'comments', 'reviews', 'requested_reviewers', 'labels', 'milestones',
   'releases', 'git', 'refs', 'heads', 'tags', 'statuses', 'check-runs', 'check-suites', 'assignees', 'contents', 'commits']);
-// What can follow environments/<name>: a variable repo followed by one of these could be
-// writing an environment's secrets, variables or branch rules.
-const ENV_CHILDREN = new Set(['secrets', 'variables', 'deployment-branch-policies', 'deployment_protection_rules']);
+// What can follow environments/<name> or branches/<b>/protection: a variable repo followed by
+// one of these could be writing an environment's secrets, variables or branch rules, or a
+// branch's protection.
+const BRANCH_PROTECTION_PARTS = ['required_status_checks', 'required_pull_request_reviews', 'required_signatures',
+  'enforce_admins', 'restrictions', 'required_linear_history', 'allow_force_pushes', 'allow_deletions',
+  'block_creations', 'required_conversation_resolution', 'lock_branch'];
+const ENV_CHILDREN = new Set(['secrets', 'variables', 'deployment-branch-policies', 'deployment_protection_rules',
+  ...BRANCH_PROTECTION_PARTS, 'contexts', 'apps', 'teams', 'users']);
 // A write whose endpoint has a shell variable where a protected path could go.
 function endpointUnchecked(endpoint) {
   const segs = endpoint.split('?')[0].split('/').filter((x) => x !== '');
@@ -696,12 +756,13 @@ function resolveCwd(cwd, p) {
 // Writes that are the owner's alone. All agents share the owner's GitHub
 // account, so the API would let an agent click "Approve" on a production
 // deploy, or loosen protection, for him. Reads stay allowed.
+const PROTECTION_SEGMENT = /(^|\/)(protection|rulesets)(\/|$|\?)/;
 const PROTECTED_MUTATIONS = /\b(approveDeployments|rejectDeployments|(create|update|delete)Environment|(create|update|delete)BranchProtectionRule|(create|update|delete)RepositoryRuleset)\b/;
 function protectedWrite(label, path, method) {
   const v = [];
   if (method === 'GET' || method === 'HEAD') return v;
   // Matched as path segments anywhere, so a variable earlier in the path can't hide them.
-  if (/(^|\/)(protection|rulesets)(\/|$|\?)/.test(path)) {
+  if (PROTECTION_SEGMENT.test(path)) {
     v.push(`\`${label}\` changes repository protection settings`);
   }
   // Production deploys wait for the owner's approval (the `production`
