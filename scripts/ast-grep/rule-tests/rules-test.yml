@@ -1,0 +1,113 @@
+# Rule tests: `invalid` snippets must be flagged, `valid` ones must not.
+# Run: ast-grep test -c scripts/ast-grep/sgconfig.yml --skip-snapshot-tests
+
+id: rest-route-missing-permission-callback
+valid:
+  - "<?php register_rest_route(self::NS, '/e', array_merge($defaults, ['methods' => 'GET', 'callback' => 'f']));"
+  - "<?php register_rest_route(self::NS, '/f', ['methods' => 'GET', 'callback' => function () { return ['callback' => 1]; }, 'permission_callback' => 'p']);"
+  - "<?php register_rest_route(self::NS, '/a', ['methods' => 'GET', 'callback' => [$this, 'a'], 'permission_callback' => [$this, 'can']]);"
+  - "<?php register_rest_route('bcc/v1', '/b', [['methods' => 'GET', 'callback' => 'f', 'permission_callback' => '__return_true'], ['methods' => 'POST', 'callback' => 'g', 'permission_callback' => 'h']]);"
+  - "<?php register_rest_route(self::NS, '/c', $this->routeArgs());"
+  - "<?php register_rest_route(self::NS, '/d', ['methods' => 'GET', 'callback' => 'f', 'permission_callback' => 'p', 'args' => ['id' => ['type' => 'integer']]]);"
+invalid:
+  - "<?php \\register_rest_route('bcc/v1', '/q', ['methods' => 'GET', 'callback' => 'f']);"
+  - "<?php register_rest_route(self::NS, '/a', ['methods' => 'GET', 'callback' => [$this, 'a']]);"
+  - "<?php register_rest_route('bcc/v1', '/b', [['methods' => 'GET', 'callback' => 'f']]);"
+  - "<?php register_rest_route('bcc/v1', '/m', [['methods' => 'GET', 'callback' => 'f', 'permission_callback' => 'p'], ['methods' => 'POST', 'callback' => 'g']]);"
+---
+id: rest-route-public
+valid:
+  - "<?php $x = ['permission_callback' => [$this, 'can']];"
+invalid:
+  - "<?php $x = ['permission_callback' => '__return_true'];"
+---
+id: wpdb-interpolated-sql
+valid:
+  - '<?php $wpdb->get_results($wpdb->prepare("SELECT id FROM {$table} WHERE id = %d", $id));'
+  - '<?php $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}bcc_x");'
+  - '<?php $wpdb->query($sql);'
+  - '<?php $wpdb->query("CREATE TABLE {$new} LIKE $table");'
+invalid:
+  - '<?php $wpdb->get_results("SELECT id FROM t WHERE id = $id");'
+  - '<?php $wpdb->get_row("SELECT id FROM t WHERE name = ''{$name}''");'
+  - "<?php $wpdb->query(\"DELETE FROM t WHERE id = '\" . $id . \"'\");"
+  - '<?php $wpdb->get_results("SELECT id FROM t WHERE title LIKE ''%{$q}%''");'
+  - "<?php $wpdb->get_col(\"SELECT id FROM t WHERE id IN (\" . implode(',', $ids) . \")\");"
+---
+id: db-query-in-loop
+valid:
+  - "<?php $rows = $wpdb->get_results($sql); foreach ($rows as $r) { echo_it($r); }"
+  - "<?php foreach ($ids as $id) { $m = get_post_meta($id, 'k', true); }"
+  - "<?php foreach (array_chunk($ids, 500) as $chunk) { $r = $wpdb->get_results($wpdb->prepare($sql, ...$chunk)); }"
+  - "<?php foreach ($ids as $id) { $wpdb->query($wpdb->prepare('DELETE FROM t WHERE id = %d', $id)); }"
+  - "<?php foreach ($ids as $id) { $cbs[] = function () use ($id, $wpdb) { return $wpdb->get_var('SELECT 1'); }; }"
+  - "<?php foreach ($wpdb->get_results($sql) as $row) { echo_it($row); }"
+invalid:
+  - "<?php foreach ($ids as $id) $r = $wpdb->get_var($sql);"
+  - "<?php foreach ($ids as $id): $p = get_posts(['p' => $id]); endforeach;"
+  - "<?php foreach ($ids as $id) { $p = \\get_posts(['p' => $id]); }"
+  - "<?php foreach ($ids as $id) { $r = $wpdb->get_row($wpdb->prepare('SELECT 1 FROM t WHERE id = %d', $id)); }"
+  - "<?php while ($i < 3) { $p = get_posts(['p' => $i]); $i++; }"
+---
+id: empty-catch-php
+valid:
+  - "<?php try { f(); } catch (\\Throwable $e) { log_it($e); }"
+  - "<?php try { f(); } catch (\\Throwable $e) { /* best effort: cache warm-up */ }"
+invalid:
+  - "<?php try { f(); } catch (\\Throwable $e) {}"
+  - "<?php try { f(); } catch (\\Throwable $e) {  }"
+---
+id: error-suppression
+valid:
+  - "<?php @\\unlink($tmp);"
+  - "<?php $v = file_get_contents($p);"
+  - "<?php if (@inet_pton($ip) === false) { return ''; }"
+  - "<?php $size = @getimagesize($tmp);"
+  - "<?php @unlink($tmp);"
+invalid:
+  - "<?php @file_put_contents($htaccess, $rules);"
+  - "<?php @rename($from, $to);"
+---
+id: deprecated-php-wp-functions
+valid:
+  - "<?php $u = wp_get_current_user();"
+invalid:
+  - "<?php $d = \\strftime('%Y');"
+  - "<?php $s = like_escape($x);"
+  - "<?php $f = create_function('$a', 'return $a;');"
+  - "<?php $d = strftime('%Y');"
+---
+id: request-data-in-logs
+valid:
+  - "<?php error_log('headers ' . wp_json_encode($response->get_headers()));"
+  - "<?php error_log('dispute created: ' . $id);"
+  - "<?php Logger::warning('proxy misconfigured', ['count' => $n]);"
+invalid:
+  - "<?php error_log('id ' . $request->get_param('id'));"
+  - "<?php \\error_log(print_r($_POST, true));"
+  - "<?php error_log('params ' . wp_json_encode($request->get_params()));"
+  - "<?php error_log(print_r($_POST, true));"
+  - "<?php error_log('body ' . wp_json_encode($_REQUEST));"
+  - "<?php Logger::warning('proxy misconfigured', ['remote_addr' => $_SERVER['REMOTE_ADDR'] ?? 'unknown']);"
+---
+id: fe-raw-fetch
+valid:
+  - "const s = await fetch(`/api/auth/session`);"
+  - "const r = await bccFetch<Card>('cards/1', { token: null });"
+  - "const csrf = await fetch('/api/auth/csrf');"
+invalid:
+  - "const r = await fetch('https://example.com/x');"
+  - "const r = await window.fetch(url);"
+---
+id: fe-empty-catch
+valid:
+  - "void load().catch(() => { /* fire-and-forget: errors are reported inside load() */ });"
+  - "try { f(); } catch (e) { report(e); }"
+  - "try { f(); } catch { /* optional: storage may be blocked */ }"
+invalid:
+  - "void load().catch(_ => {});"
+  - "void load().catch(function (e) {});"
+  - "void load().catch(async () => {});"
+  - "void load().catch(() => {});"
+  - "try { f(); } catch (e) {}"
+  - "try { f(); } catch {}"
