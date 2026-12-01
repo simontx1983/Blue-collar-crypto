@@ -200,8 +200,10 @@ it reads the trees each time and writes nothing.
      inside a route handler reaches that route; one inside a method that
      fires a hook reaches the hook. The handler file's name is then searched
      as text too, which is how a test that reads the endpoint's source is
-     found. Callers of those callers are not followed; the ones that have
-     any are listed as `php-caller-not-followed`.
+     found. A calling function is reached the same way. Callers of those
+     callers are not followed; the ones that have any are listed as
+     `php-caller-not-followed`, and so is top-level code that calls the
+     change (what runs it is unknown).
    - **Traits:** `C::m()` or `self::m()` in a class that uses a trait
      declaring `m` counts as a call of the trait's method.
    - **Routes** reach their handler methods and their frontend client

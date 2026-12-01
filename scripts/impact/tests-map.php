@@ -1748,6 +1748,19 @@ function it_expand_php(array &$ctx): void
                     it_reach_firm($ctx, 'methods', $k2, "calls {$callee}() at {$f['repo']}:{$f['rel']}:{$l2}", $hit['approximate'], ['leaf' => true]);
                     it_reach_file_routes_hooks($ctx, $f, $m2, true, $hit['approximate']);
                 }
+            } elseif ($c['class'] === null && $c['function'] !== null) {
+                // A calling function: a worth-running caller too.
+                $fk = strtolower($c['function']);
+                if (!isset($ctx['reach']['functions'][$fk])) {
+                    $callers["fn:{$fk}"] = true;
+                }
+                it_reach_firm($ctx, 'functions', $fk, "calls {$hit['what']} at {$where}", $hit['approximate'], ['leaf' => true]);
+                it_reach_file_routes_hooks($ctx, $f, $c['function'], true, $hit['approximate']);
+            } elseif ($c['class'] === null) {
+                // Top-level code: what runs it (an include, a bootstrap) is
+                // not followed.
+                $ctx['unresolved'][] = ['kind' => 'php-caller-not-followed', 'subject' => "top-level code at {$where}",
+                    'detail' => "calls {$hit['what']} outside any function or method: what runs it is not followed"];
             }
             if ($c['method'] !== null) {
                 $before = it_reach_sig($ctx);
@@ -1771,12 +1784,18 @@ function it_expand_php(array &$ctx): void
         return;
     }
     $next = array_intersect_key($ctx['reach']['methods'], $callers);
+    $nextFn = [];
+    foreach (array_keys($callers) as $ck) {
+        if (strncmp((string) $ck, 'fn:', 3) === 0) {
+            $nextFn[substr((string) $ck, 3)] = $ctx['reach']['functions'][substr((string) $ck, 3)] ?? [];
+        }
+    }
     $sites = [];
     foreach ($ctx['php'] as $f) {
         if ($f['test']) {
             continue;
         }
-        foreach (it_php_hits($f, [], $next, [], [], $ctx['traits_of']) as $hit) {
+        foreach (it_php_hits($f, [], $next, $nextFn, [], $ctx['traits_of']) as $hit) {
             $at = it_php_context($f, (int) $hit['line']);
             $key = (string) $hit['item'][1];
             if ($at['class'] !== null && strcasecmp((string) $at['class'], (string) strstr($key, '::', true)) === 0) {
