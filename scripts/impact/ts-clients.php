@@ -1360,7 +1360,8 @@ function ts_scan_clients(string $apiDir, callable $rel): array
     $unreached = [];
     $count = 0;
     foreach ($files as $path) {
-        if (substr($path, -8) === '.test.ts' || substr($path, -5) === '.d.ts') {
+        // glob() also returns directories named like a module.
+        if (!is_file($path) || substr($path, -8) === '.test.ts' || substr($path, -5) === '.d.ts') {
             continue;
         }
         $count++;

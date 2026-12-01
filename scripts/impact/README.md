@@ -95,12 +95,15 @@ segment is a parameter. A placeholder fits any route segment. Then:
    decides. WordPress keys routes by their exact path string, and a later
    registration of the same string merges into the first one's place,
    whatever its method. So a route's place is the first line that registers
-   its exact path. When all of them are registered in one file, the route
+   its exact path. When all of them are registered in one file, and no
+   other file registers any of their paths (for any method), the route
    whose path is registered first wins (a file is taken to register top to
    bottom). The output says so and names every site, adding "its path is
-   first registered at :N" when that line is earlier than the site. When they are registered in different files, the
-   order depends on plugin load order, so the call is reported as
-   **`client-order-dependent`** with every registration site.
+   first registered at :N" when that line is earlier than the site.
+   When they are registered in different files, or another file registers
+   one of their paths for another method (which can take that path's slot
+   first), the order depends on plugin load order. The call is then
+   reported as **`client-order-dependent`**, with every registration site.
 4. **Ambiguity.** Routes left that differ at a placeholder position depend
    on the value, so the call is **ambiguous**. Examples are
    `sitemap/${section}` against three literal routes, or two parameter
@@ -126,7 +129,7 @@ marked (info) are expected and are not defects by themselves.
 | `client-method-mismatch` | the path matches a route, but not with the method the call sends |
 | `client-method-unknown` | the call's method is not a readable literal |
 | `client-ambiguous` | several routes match, depending on the value of a placeholder |
-| `client-order-dependent` | several routes match the same request and register in different files, so WordPress's choice depends on load order |
+| `client-order-dependent` | several routes match the same request, and they (or another registration of one of their paths, for any method) are in different files, so WordPress's choice depends on load order |
 | `client-truncated` | the path has more than 32 alternatives; only the first 32 were matched |
 | `client-external` (info) | a `fetch()` to a URL outside `/wp-json/` (e.g. Giphy) |
 | `route-unresolved` | a `register_rest_route()` whose namespace, path or methods could not be read |

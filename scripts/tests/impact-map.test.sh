@@ -276,6 +276,14 @@ check "a route's order is set by the first registration of its exact path, whate
   '[ "$RC" -eq 0 ] && has "GET /bcc/v1/things/search  ->  GET /bcc/v1/things/:id" \
    && has "GET /bcc/v1/things/:id at app/public/wp-content/plugins/bcc-trust/routes.php:27 (its path is first registered at :25); GET /bcc/v1/things/search at app/public/wp-content/plugins/bcc-trust/routes.php:26"'
 
+# WordPress's order is global: another file registering the same route
+# string (here for POST) may hold its slot first, depending on load order.
+R="$(new_root order-string-in-other-file)"
+printf '<?php\n%s\n' "$ORDER_ID_POST" > "$R/$PLUGINS/bcc-core/things-post.php"
+run "$R" unresolved --kind client-order-dependent
+check "a route string also registered in another file makes the call order-dependent, with all sites" \
+  '[ "$RC" -eq 0 ] && has "getThingSearch: GET /bcc/v1/things/search  | routes: GET /bcc/v1/things/:id, GET /bcc/v1/things/search; registered at app/public/wp-content/plugins/bcc-core/things-post.php:2, app/public/wp-content/plugins/bcc-trust/routes.php:25, app/public/wp-content/plugins/bcc-trust/routes.php:26"'
+
 # A key registered under two regexes: only the one that fits takes part.
 # Lines: 25 things/(?P<id>\d+) GET (does not fit "search"), 26 search, 27 things/:id GET.
 R="$(new_root order-unfit-regex)"
@@ -381,12 +389,26 @@ check "... and that path still resolves" '[ "$RC" -eq 0 ] && has "[mapped]" && h
 run "$R" unresolved --kind client-method-unknown
 check "... while the unreadable method itself is reported" '[ "$RC" -eq 0 ] && has "getThingOddMethod: ? /bcc/v1/things/search"'
 
-# A directory named like a module makes PHP raise a notice when it is read.
+# A notice raised while the tool runs must reach stderr, never stdout. It is
+# raised from an auto_prepend_file's shutdown function, which runs after the
+# tool's own ini_set(): the same on every OS, with a fixed marker, and no
+# test hook in the tool itself.
 R="$(new_root notice)"
-mkdir -p "$R/bcc-frontend/src/lib/api/weird.ts"
-run_strict "$R" summary --json
+printf '<?php\nregister_shutdown_function(static function (): void { trigger_error("impact-test-notice", E_USER_NOTICE); });\n' \
+  > "$R/notice-prepend.php"
+OUT="$(cd "$R" && php -d error_reporting=-1 -d display_errors=1 -d auto_prepend_file=notice-prepend.php \
+  "$IMPACT" summary --json --root . 2>"$TMP/stderr")"
+RC=$?
+ERR="$(cat "$TMP/stderr")"
 check "a PHP notice goes to stderr and --json stays valid" \
-  '[ "$RC" -eq 0 ] && json_ok && printf "%s" "$ERR" | grep -qF "weird.ts"'
+  '[ "$RC" -eq 0 ] && json_ok && printf "%s" "$ERR" | grep -qF "impact-test-notice"'
+
+# glob('*.ts') also returns a directory named like a module.
+R="$(new_root dir-named-ts)"
+mkdir -p "$R/bcc-frontend/src/lib/api/weird.ts"
+run_strict "$R" summary
+check "a directory named *.ts is not read as a client module" \
+  '[ "$RC" -eq 0 ] && [ -z "$ERR" ] && has "(in 5 modules)"'
 
 echo "impact map: fails closed"
 
