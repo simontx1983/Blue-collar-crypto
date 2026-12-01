@@ -141,6 +141,70 @@ expect allow 'powershell -Command "gh pr view 5 --json state"'
 expect allow 'cmd /c echo hello'
 expect allow 'git commit -m "docs: agents never call approveDeployments"'
 expect allow 'gh run cancel 9'
+
+# --- review round 2 of the deploy gate ---
+# only the query a GraphQL call actually sends counts; text that merely mentions one does not
+expect allow 'git commit -m "test: gh api graphql with approveDeployments is blocked"'
+expect allow 'gh pr comment 5 -b "the hook now blocks gh api graphql approveDeployments"'
+expect allow 'rg -n "approveDeployments|api graphql" .claude/hooks'
+expect allow "node .claude/hooks/bash-guard.mjs --check 'gh api graphql -f query=\"mutation { approveDeployments(input:{}) { clientMutationId } }\"'"
+expect allow "git commit -F - <<'EOF'
+test: cover gh api graphql approveDeployments shapes
+EOF"
+# a query on stdin: checked when a heredoc feeds it, blocked when the hook can't see it
+expect block "gh api --input - graphql <<'EOF'
+{\"query\":\"mutation { approveDeployments(input:{}) { clientMutationId } }\"}
+EOF"
+expect block "gh api -H 'Accept: application/json' graphql --input - <<'EOF'
+{\"query\":\"mutation { deleteEnvironment(input:{}) { clientMutationId } }\"}
+EOF"
+expect allow "gh api graphql --input - <<'EOF'
+{\"query\":\"query { viewer { login } }\"}
+EOF"
+expect allow "gh api graphql -F query=@- <<'EOF'
+query { viewer { login } }
+EOF"
+expect block 'cat body.json | gh api graphql --input -'
+expect block 'gh api graphql --input - < body.json'
+expect block 'gh api graphql -f query="$(cat body.graphql)"'
+expect allow 'gh api graphql -f query="query { viewer { login } }" -F owner=$OWNER -F name="$REPO"'
+# relative query files resolve against the command's working directory (and an earlier cd)
+rdir="$(mktemp -d)"; printf 'query { viewer { login } }' > "$rdir/read.graphql"; printf 'mutation { rejectDeployments(input:{}) { clientMutationId } }' > "$rdir/write.graphql"
+expect allow "cd $rdir && gh api graphql -F query=@read.graphql"
+expect block "cd $rdir && gh api graphql -F query=@write.graphql"
+expect block "cd $rdir && gh api graphql -F query=@missing.graphql"
+rm -rf "$rdir"
+# a Git Bash /c/... path (Windows) or a plain absolute path (Linux) to a readable query file
+printf 'query { viewer { login } }' > "$PWD/.bash-guard-read.graphql"
+expect allow "gh api graphql -F \"query=@$PWD/.bash-guard-read.graphql\""
+rm -f "$PWD/.bash-guard-read.graphql"
+# curl clusters, curl to the GraphQL endpoint, wget with a separate value
+expect block 'curl -sSX DELETE https://api.github.com/repos/a/b/environments/production'
+expect block 'curl -sX PUT https://api.github.com/repos/a/b/environments/production'
+expect block 'curl -sd @x.json https://api.github.com/repos/a/b/actions/runs/9/pending_deployments'
+expect block "curl -sS https://api.github.com/graphql -d '{\"query\":\"mutation { approveDeployments(input:{}) { clientMutationId } }\"}'"
+expect block 'curl -sS https://api.github.com/graphql -d @-'
+expect block 'wget --method DELETE https://api.github.com/repos/a/b/environments/production'
+expect allow 'curl -sS https://api.github.com/repos/a/b/environments'
+expect allow 'curl -sSG -d per_page=100 https://api.github.com/repos/a/b/environments'
+expect allow 'curl -in https://api.github.com/repos/a/b/environments'
+expect allow "curl -sS https://api.github.com/graphql -d '{\"query\":\"query { viewer { login } }\"}'"
+# PowerShell spellings, and Windows PowerShell's curl/wget aliases of Invoke-WebRequest
+expect block 'Invoke-RestMethod -Method:Delete -Uri https://api.github.com/repos/a/b/environments/production'
+expect block 'iwr -Me Delete -Ur https://api.github.com/repos/a/b/environments/production'
+expect block 'curl -Method Delete -Uri https://api.github.com/repos/a/b/environments/production'
+expect block 'powershell "gh api -X POST repos/a/b/actions/runs/9/pending_deployments -f state=approved"'
+expect block 'powershell -Com "gh api -X DELETE repos/a/b/environments/production"'
+expect block 'powershell -NoProfile -ExecutionPolicy Bypass -Command "gh api -X DELETE repos/a/b/environments/production"'
+expect allow 'Invoke-RestMethod -Uri https://api.github.com/repos/a/b/environments'
+expect allow 'powershell "Get-ChildItem"'
+expect allow 'pwsh ./scripts/x.ps1'
+# gh alias set NAME - (expansion on stdin)
+expect block "gh alias set ok - <<'EOF'
+api -X DELETE repos/a/b/environments/production
+EOF"
+expect block 'gh alias set ok -'
+expect allow "gh alias set co 'pr checkout'"
 expect block 'git push --mirr origin'
 expect block 'git config core.hooksPath /tmp/nohooks'
 expect block 'git config --local core.hookspath .nohooks'

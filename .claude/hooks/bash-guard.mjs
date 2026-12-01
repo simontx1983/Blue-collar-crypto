@@ -38,7 +38,7 @@
 
 import { readFileSync, mkdirSync, appendFileSync, statSync, renameSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve, isAbsolute } from 'node:path';
 
 // ---------- parsing ----------
 
@@ -61,6 +61,28 @@ export function stripHeredocs(src) {
     }
   }
   return out.join('\n');
+}
+
+// The heredoc bodies, each with the line that opened it, so a body can be
+// checked as the stdin of the command on that line (e.g. `gh api graphql --input -`).
+export function collectHeredocs(src) {
+  const docs = [];
+  const pending = [];
+  for (const line of src.split(/\r?\n/)) {
+    if (pending.length) {
+      const d = pending[0];
+      if ((d.dash ? line.replace(/^\t+/, '') : line) === d.word) { docs.push({ opener: d.opener, body: d.body.join('\n') }); pending.shift(); continue; }
+      d.body.push(line);
+      continue;
+    }
+    const re = /<<(-?)\s*\\?(['"]?)([A-Za-z_][A-Za-z0-9_-]*)\2/g;
+    let m;
+    while ((m = re.exec(line))) {
+      if (m.index > 0 && line[m.index - 1] === '<') continue; // here-string <<<
+      pending.push({ dash: m[1] === '-', word: m[3], opener: line, body: [] });
+    }
+  }
+  return docs;
 }
 
 export function splitCommands(src) {
@@ -253,7 +275,7 @@ function gitViolations(args) {
 const GH_API_WITH_VALUE = new Set(['-X', '--method', '-f', '--raw-field', '-F', '--field', '-H', '--header', '--input',
   '-q', '--jq', '-t', '--template', '--hostname', '--cache', '-p', '--preview']);
 
-function ghViolations(allArgs) {
+function ghViolations(allArgs, ctx = { cwd: process.cwd(), heredocs: [] }) {
   const v = [];
   // gh accepts -R/--repo before the subcommand: `gh -R owner/repo pr merge ...`.
   let s = 0;
@@ -265,9 +287,15 @@ function ghViolations(allArgs) {
   }
   if (args[0] === 'alias' && args[1] === 'set') {
     // `gh alias set NAME 'api -X POST …'` (or a `!shell` expansion) hides the call behind a name.
-    const expansion = args.slice(2).filter((a) => !a.startsWith('-'))[1];
+    const positional = args.slice(2).filter((a) => a === '-' || !a.startsWith('-'));
+    let expansion = positional[1];
+    if (expansion === '-') {                          // `gh alias set NAME -` reads the expansion from stdin
+      const docs = stdinFor(ctx, /\balias\b/);
+      if (docs === null) { v.push('`gh alias set NAME -` reads its expansion from stdin, which this hook cannot see; pass it as an argument instead'); expansion = undefined; }
+      else expansion = docs.trim();
+    }
     if (typeof expansion === 'string') {
-      const inner = expansion.startsWith('!') ? evaluate(expansion.slice(1)) : evaluate(`gh ${expansion}`);
+      const inner = expansion.startsWith('!') ? evaluate(expansion.slice(1), { cwd: ctx.cwd }) : evaluate(`gh ${expansion}`, { cwd: ctx.cwd });
       for (const iv of inner.violations) v.push(`\`gh alias set\` hides: ${iv}`);
     }
   }
@@ -275,10 +303,22 @@ function ghViolations(allArgs) {
     let method = null;
     let hasBody = false;
     let endpoint = null;
-    const values = [];                                // -f/-F/--input values, for the GraphQL check
+    const sources = [];                               // where a GraphQL query comes from
     const take = (flag, val) => {
-      if (['-X', '--method'].includes(flag)) method = String(val ?? '').replace(/^=/, '').toUpperCase();
-      if (['-f', '--raw-field', '-F', '--field', '--input'].includes(flag)) { hasBody = true; values.push(String(val ?? '')); }
+      const s = String(val ?? '');
+      if (['-X', '--method'].includes(flag)) method = s.replace(/^=/, '').toUpperCase();
+      if (['-f', '--raw-field', '-F', '--field'].includes(flag)) {
+        hasBody = true;
+        const eq = s.indexOf('=');
+        if (eq > 0 && s.slice(0, eq) === 'query') {  // other fields are GraphQL variables, not the operation
+          const q = s.slice(eq + 1);
+          const typed = flag === '-F' || flag === '--field';
+          if (typed && q === '@-') sources.push({ src: 'stdin' });
+          else if (typed && q.startsWith('@')) sources.push({ src: 'file', val: q.slice(1) });
+          else sources.push({ src: 'text', val: q });
+        }
+      }
+      if (flag === '--input') { hasBody = true; sources.push(s === '-' ? { src: 'stdin' } : { src: 'file', val: s }); }
     };
     for (let k = 1; k < args.length; k += 1) {
       const a = args[k];
@@ -312,40 +352,69 @@ function ghViolations(allArgs) {
     const effective = method ?? (hasBody ? 'POST' : 'GET');
     if (endpoint) v.push(...protectedWrite(`gh api ${effective} ${endpoint}`, endpoint, effective));
     if (endpoint === 'graphql' || /\/graphql(\?|$)/.test(endpoint ?? '')) {
-      // GraphQL mutations do the same writes; check the query text, including
-      // query=@file and --input files when they can be read.
-      let unreadable = null;
-      const texts = values.map((x) => {
-        const m = x.match(/^(?:[A-Za-z_][A-Za-z0-9_]*=)?@(.+)$/) || (x !== '-' && x.match(/^([^=]*[\\/.][^=]*)$/));
-        if (!m) return x;
-        const text = readMaybeMsysPath(m[1]);
-        if (text === null) { unreadable = m[1]; return x; }
-        return text;
-      });
-      if (texts.some((t) => PROTECTED_MUTATIONS.test(t))) {
-        v.push('`gh api graphql` mutation approves a deployment or changes environment, branch or ruleset protection, which is the owner\'s alone');
-      } else if (unreadable !== null) {
-        // Fail closed: a query we can't read could be any mutation.
-        v.push(`\`gh api graphql\` reads its query from ${unreadable}, which this hook cannot read to check it; pass the query inline instead`);
-      }
+      v.push(...graphqlViolations('gh api graphql', sources, ctx));
     }
   }
   return v;
 }
 
-// Read a file named on the command line. On Windows a Git Bash path
-// (/c/Users/..., /tmp/...) is not a path Node can open, so try its Windows forms.
-function readMaybeMsysPath(p) {
-  const candidates = [p];
-  if (process.platform === 'win32') {
-    const drive = p.match(/^\/([A-Za-z])\/(.*)$/);
-    if (drive) candidates.push(`${drive[1]}:/${drive[2]}`);
-    if (p.startsWith('/tmp/')) candidates.push(join(tmpdir(), p.slice(5)));
+// The heredoc bodies that feed a command on this line (matched by `re` on the
+// line that opened them), joined; null when there are none.
+function stdinFor(ctx, re) {
+  const bodies = (ctx.heredocs ?? []).filter((d) => re.test(d.opener)).map((d) => d.body);
+  return bodies.length ? bodies.join('\n') : null;
+}
+
+// GraphQL mutations do the same writes as the REST paths. Check the query
+// text wherever it comes from; fail closed when the hook can't see it
+// (a pipe or redirect, an unreadable file, a shell expansion).
+function graphqlViolations(label, sources, ctx) {
+  const texts = [];
+  let unseen = null;
+  for (const s of sources) {
+    if (s.src === 'stdin') {
+      const body = stdinFor(ctx, /graphql/i);
+      if (body === null) unseen = 'stdin (a pipe or redirect)'; else texts.push(body);
+    } else if (s.src === 'file') {
+      const text = readMaybeMsysPath(s.val, ctx.cwd);
+      if (text === null) unseen = s.val; else texts.push(text);
+    } else {
+      if (/\$\(|`|\$\{?[A-Za-z_]/.test(s.val)) unseen = 'a shell expansion';
+      texts.push(s.val);
+    }
   }
+  if (texts.some((t) => PROTECTED_MUTATIONS.test(t))) {
+    return [`\`${label}\` mutation approves a deployment or changes environment, branch or ruleset protection, which is the owner's alone`];
+  }
+  if (unseen !== null) {
+    return [`\`${label}\` sends a query from ${unseen}, which this hook cannot read to check it; pass the query inline instead`];
+  }
+  return [];
+}
+
+// Resolve a `cd` target or a file argument. On Windows a Git Bash path
+// (/c/Users/..., /tmp/...) is not a path Node can open, so try its Windows forms;
+// a relative path is relative to the command's working directory.
+function msysForms(p) {
+  const forms = [p];
+  if (process.platform === 'win32') {
+    const drive = p.match(/^\/([A-Za-z])(\/(.*))?$/);
+    if (drive) forms.push(`${drive[1]}:/${drive[3] ?? ''}`);
+    if (p === '/tmp' || p.startsWith('/tmp/')) forms.push(join(tmpdir(), p.slice(5)));
+  }
+  return forms;
+}
+function readMaybeMsysPath(p, cwd = process.cwd()) {
+  const candidates = isAbsolute(p) || /^\/[A-Za-z](\/|$)/.test(p) || p.startsWith('/') ? msysForms(p) : [resolve(cwd, p)];
   for (const c of candidates) {
     try { return readFileSync(c, 'utf8'); } catch { /* try the next form */ }
   }
   return null;
+}
+function resolveCwd(cwd, p) {
+  if (!(isAbsolute(p) || p.startsWith('/'))) return resolve(cwd, p);
+  const forms = msysForms(p);
+  return forms[forms.length - 1];
 }
 
 // Writes that are the owner's alone. All agents share the owner's GitHub
@@ -368,54 +437,114 @@ function protectedWrite(label, path, method) {
 
 // curl / wget / Invoke-RestMethod / Invoke-WebRequest against the GitHub API.
 const HTTP_CLIENTS = new Set(['curl', 'wget', 'invoke-restmethod', 'irm', 'invoke-webrequest', 'iwr']);
-function httpViolations(prog, args) {
+// curl short options that take a value (the rest of the token, or the next word).
+const CURL_SHORT_WITH_VALUE = new Set('HuoAbcCeEKmrwxyYzDQU'.split(''));
+const prefixOf = (name, full, min) => name.length >= min && full.startsWith(name);
+function bodySource(val) {                          // curl/wget/PowerShell body: @- stdin, @file, or text
+  const s = String(val ?? '');
+  if (s === '@-' || s === '-') return { src: 'stdin' };
+  if (s.startsWith('@')) return { src: 'file', val: s.slice(1) };
+  return { src: 'text', val: s };
+}
+function httpViolations(prog, args, ctx = { cwd: process.cwd(), heredocs: [] }) {
   let method = null;
   let hasBody = false;
   const urls = [];
+  const bodies = [];
+  const isPs = prog !== 'curl' && prog !== 'wget';
   for (let k = 0; k < args.length; k += 1) {
     const a = args[k];
-    const lower = a.toLowerCase();
-    if (prog === 'curl' && (a === '-X' || a === '--request')) { method = String(args[k + 1] ?? '').toUpperCase(); k += 1; continue; }
-    if (prog === 'curl' && /^-X./.test(a)) { method = a.slice(2).toUpperCase(); continue; }
-    if (prog === 'curl' && /^--request=/.test(a)) { method = a.slice(10).toUpperCase(); continue; }
-    if (prog === 'curl' && /^(-d|--data(-raw|-binary|-urlencode)?|-F|--form|--json|-T|--upload-file)(=|$)/.test(a)) { hasBody = true; if (!a.includes('=') && !/^-[dFT].+/.test(a)) k += 1; continue; }
-    if (prog === 'curl' && /^-[dFT]./.test(a)) { hasBody = true; continue; }
-    if (prog === 'wget' && /^--method=/.test(a)) { method = a.slice(9).toUpperCase(); continue; }
-    if (prog === 'wget' && /^--(post-data|post-file|body-data|body-file)/.test(a)) { hasBody = true; continue; }
-    if (prog !== 'curl' && prog !== 'wget' && lower === '-method') { method = String(args[k + 1] ?? '').toUpperCase(); k += 1; continue; }
-    if (prog !== 'curl' && prog !== 'wget' && (lower === '-body' || lower === '-infile')) { hasBody = true; k += 1; continue; }
-    if (prog !== 'curl' && prog !== 'wget' && lower === '-uri') { urls.push(String(args[k + 1] ?? '')); k += 1; continue; }
+    // PowerShell parameters, abbreviated or with ":" (-Me Delete, -Method:Delete). They apply to
+    // Invoke-RestMethod/-WebRequest and to Windows PowerShell's curl/wget aliases of Invoke-WebRequest.
+    const ps = a.match(/^-([A-Za-z]{2,})(?::(.*))?$/);
+    // For real curl/wget a 2-letter word is a short-option cluster (-in, -sS), not -InFile.
+    if (ps && (isPs || ps[1].length >= 3 || ps[2] !== undefined)) {
+      const name = ps[1].toLowerCase();
+      const val = () => (ps[2] !== undefined ? ps[2] : args[++k]);
+      if (prefixOf(name, 'method', 2)) { method = String(val() ?? '').toUpperCase(); continue; }
+      if (prefixOf(name, 'body', 2)) { hasBody = true; bodies.push(bodySource(val())); continue; }
+      if (prefixOf(name, 'infile', 2)) { hasBody = true; bodies.push({ src: 'file', val: String(val() ?? '') }); continue; }
+      if (prefixOf(name, 'uri', 2)) { urls.push(String(val() ?? '')); continue; }
+      if (isPs) continue;
+    }
+    if (prog === 'curl' && a.startsWith('--')) {
+      const eq = a.indexOf('=');
+      const flag = eq > 0 ? a.slice(0, eq) : a;
+      const val = () => (eq > 0 ? a.slice(eq + 1) : args[++k]);
+      if (flag === '--request') { method = String(val() ?? '').toUpperCase(); continue; }
+      if (flag === '--get') { method = 'GET'; continue; }
+      if (flag === '--head') { method = 'HEAD'; continue; }
+      if (/^--(data(-raw|-binary|-urlencode|-ascii)?|json|form|form-string|upload-file)$/.test(flag)) { hasBody = true; bodies.push(bodySource(val())); continue; }
+      if (flag === '--url') { urls.push(String(val() ?? '')); continue; }
+      if (/^--(header|user|output|user-agent|cookie|cookie-jar|referer|config|max-time|retry|connect-timeout|cert|key|proxy|write-out|resolve|cacert)$/.test(flag) && eq < 0) k += 1;
+      continue;
+    }
+    if (prog === 'curl' && /^-[A-Za-z]/.test(a)) {
+      // Clusters: -sSX DELETE, -sXPUT, -sd @body.
+      for (let q = 1; q < a.length; q += 1) {
+        const ch = a[q];
+        const rest = a.slice(q + 1);
+        const val = () => (rest !== '' ? rest : args[++k]);
+        if (ch === 'X') { method = String(val() ?? '').toUpperCase(); break; }
+        if (ch === 'd' || ch === 'F' || ch === 'T') { hasBody = true; bodies.push(bodySource(val())); break; }
+        if (ch === 'G') { method = 'GET'; continue; }
+        if (ch === 'I') { method = 'HEAD'; continue; }
+        if (CURL_SHORT_WITH_VALUE.has(ch)) { val(); break; }
+      }
+      continue;
+    }
+    if (prog === 'wget') {
+      if (a === '--method') { method = String(args[++k] ?? '').toUpperCase(); continue; }
+      if (/^--method=/.test(a)) { method = a.slice(9).toUpperCase(); continue; }
+      const wb = a.match(/^--(post|body)-(data|file)(?:=(.*))?$/);
+      if (wb) {
+        hasBody = true;
+        const v0 = wb[3] !== undefined ? wb[3] : args[++k];
+        bodies.push(wb[2] === 'file' ? { src: 'file', val: String(v0 ?? '') } : { src: 'text', val: String(v0 ?? '') });
+        continue;
+      }
+    }
     if (/api\.github\.com/i.test(a)) urls.push(a);
   }
   const effective = method ?? (hasBody ? 'POST' : 'GET');
   const v = [];
   for (const u of urls) {
-    const path = u.replace(/^['"]|['"]$/g, '').replace(/^https?:\/\/api\.github\.com/i, '');
-    if (!/api\.github\.com/i.test(u)) continue;
+    const clean = u.replace(/^['"]|['"]$/g, '');
+    if (!/^(https?:\/\/)?api\.github\.com/i.test(clean)) continue;
+    const path = clean.replace(/^(https?:\/\/)?api\.github\.com/i, '');
     v.push(...protectedWrite(`${prog} ${effective} ${u}`, path, effective));
+    if (/^\/graphql(\?|$)/.test(path) && effective !== 'GET' && effective !== 'HEAD') {
+      v.push(...graphqlViolations(`${prog} ${u}`, bodies, ctx));
+    }
   }
   return v;
 }
 
 const TESTISH = /\b(phpunit|vitest|jest|phpstan|pytest|tsc|eslint|next (build|lint)|npm (run )?test|npm run (lint|typecheck|build)|composer (run )?(test|phpstan)|run-tests?|arch-guardrails|phpstan-local)\b/;
 
-export function evaluate(command) {
+// powershell.exe / pwsh parameters that take a value (skipped when looking for the command).
+const PS_HOST_WITH_VALUE = /^(executionpolicy|ex|ep|windowstyle|w|version|v|outputformat|o|of|inputformat|i|if|configurationname|config|workingdirectory|wd|settingsfile|psconsolefile)$/;
+
+export function evaluate(command, opts = {}) {
   let cmds;
   try { cmds = splitCommands(stripHeredocs(command)); } catch { return { violations: [], reports: [] }; }
   const violations = [];
   const reports = [];
-  // A GraphQL mutation can arrive on stdin (a heredoc, which the splitter
-  // strips): look at the raw text whenever it calls the GraphQL API.
-  if (/(\bapi\s+graphql\b|api\.github\.com\/graphql)/i.test(command) && PROTECTED_MUTATIONS.test(command)) {
-    violations.push('a GitHub GraphQL mutation that approves a deployment or changes environment, branch or ruleset protection is the owner\'s alone');
-  }
+  // Heredoc bodies are checked only as the stdin of the command that reads
+  // them (see stdinFor), never as part of the command line: a commit message
+  // or a grep that merely mentions a mutation is not a mutation.
+  const heredocs = collectHeredocs(command);
+  let cwd = opts.cwd ?? process.cwd();
   cmds.forEach((c, idx) => {
     const nc = normalize(c.words);
     if (!nc) return;
+    if (nc.prog === 'cd' && typeof nc.args[0] === 'string' && !nc.args[0].startsWith('-')) { cwd = resolveCwd(cwd, nc.args[0]); return; }
+    const ctx = { cwd, heredocs };
     if (nc.prog === 'git') violations.push(...gitViolations(nc.args));
-    if (nc.prog === 'gh') violations.push(...ghViolations(nc.args));
-    if (HTTP_CLIENTS.has(nc.prog)) violations.push(...httpViolations(nc.prog, nc.args));
-    // cmd /c "…", powershell/pwsh -Command "…" | -c "…" | -EncodedCommand <base64 UTF-16LE>
+    if (nc.prog === 'gh') violations.push(...ghViolations(nc.args, ctx));
+    if (HTTP_CLIENTS.has(nc.prog)) violations.push(...httpViolations(nc.prog, nc.args, ctx));
+    // cmd /c "…", powershell/pwsh -Command|-c|-Com… "…", -EncodedCommand <base64 UTF-16LE>,
+    // and Windows PowerShell's bare string (powershell "…" means -Command).
     const wrapped = [];
     if (nc.prog === 'cmd') {
       const ci = nc.args.findIndex((a) => /^\/[ck]$/i.test(a));
@@ -423,16 +552,23 @@ export function evaluate(command) {
     }
     if (nc.prog === 'powershell' || nc.prog === 'pwsh') {
       for (let k = 0; k < nc.args.length; k += 1) {
-        const a = nc.args[k].toLowerCase();
-        if (['-command', '-c'].includes(a)) { wrapped.push(nc.args.slice(k + 1).join(' ')); break; }
-        if (['-encodedcommand', '-enc', '-e', '-ec'].includes(a) && nc.args[k + 1]) {
-          try { wrapped.push(Buffer.from(nc.args[k + 1], 'base64').toString('utf16le')); } catch { /* not base64 */ }
+        const raw = nc.args[k];
+        if (!raw.startsWith('-')) {
+          if (nc.prog === 'powershell') wrapped.push(nc.args.slice(k).join(' ')); // pwsh's bare argument is -File
           break;
         }
+        const name = raw.slice(1).split(':')[0].toLowerCase();
+        if (name !== '' && 'command'.startsWith(name)) { wrapped.push(nc.args.slice(k + 1).join(' ')); break; }
+        if (name === 'e' || name === 'ec' || (name.length >= 2 && 'encodedcommand'.startsWith(name))) {
+          if (nc.args[k + 1]) { try { wrapped.push(Buffer.from(nc.args[k + 1], 'base64').toString('utf16le')); } catch { /* not base64 */ } }
+          break;
+        }
+        if (name !== '' && 'file'.startsWith(name)) break;    // a script file is not inspected
+        if (PS_HOST_WITH_VALUE.test(name)) k += 1;
       }
     }
     for (const w of wrapped) {
-      const inner = evaluate(w);
+      const inner = evaluate(w, { cwd });
       violations.push(...inner.violations);
       reports.push(...inner.reports);
     }
@@ -443,13 +579,14 @@ export function evaluate(command) {
       const dd = nc.args.indexOf('--');
       const inner = dd >= 0 ? normalize(nc.args.slice(dd + 1)) : null;
       if (inner?.prog === 'git') violations.push(...gitViolations(inner.args));
-      if (inner?.prog === 'gh') violations.push(...ghViolations(inner.args));
+      if (inner?.prog === 'gh') violations.push(...ghViolations(inner.args, ctx));
+      if (inner && HTTP_CLIENTS.has(inner.prog)) violations.push(...httpViolations(inner.prog, inner.args, ctx));
     }
     if (['bash', 'sh', 'zsh'].includes(nc.prog)) {
       // -c, or a combined short-flag cluster containing c (-lc, -ec, -xc).
       const ci = nc.args.findIndex((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a));
       if (ci >= 0 && typeof nc.args[ci + 1] === 'string') {
-        const inner = evaluate(nc.args[ci + 1]);
+        const inner = evaluate(nc.args[ci + 1], { cwd });
         violations.push(...inner.violations);
         reports.push(...inner.reports);
       }
@@ -480,17 +617,19 @@ function record(reports) {
 
 function main() {
   let command = '';
+  let cwd = process.cwd();
   if (process.argv[2] === '--check') {
     command = process.argv[3] ?? '';
   } else {
     try {
       const input = JSON.parse(readFileSync(0, 'utf8') || '{}');
       command = String(input?.tool_input?.command ?? '');
+      if (typeof input?.cwd === 'string' && input.cwd !== '') cwd = input.cwd;  // the session's working directory
     } catch {
       process.exit(0); // unreadable hook input: never block every command
     }
   }
-  const { violations, reports } = evaluate(command);
+  const { violations, reports } = evaluate(command, { cwd });
   if (process.argv[2] !== '--check') record(reports);
   if (violations.length) {
     process.stderr.write(
