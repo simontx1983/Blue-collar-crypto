@@ -187,6 +187,53 @@ function read_lines(string $path): array
     return preg_split("/\r\n|\n|\r/", $raw) ?: [];
 }
 
+/**
+ * One line's effect on fenced-code state, per CommonMark.
+ *
+ * ⚠⚠ THE OLD TEST WAS `^\s*(```|~~~)`, WHICH SKIPPED 9,787 LINES. Any
+ * leading whitespace counted, so a fence indented four or more spaces --
+ * which CommonMark treats as INDENTED CODE and not a fence at all --
+ * toggled the state, and one such line inverts everything after it. In
+ * `docs/api-contract-v1.md` that meant 11,752 of 14,540 lines were treated
+ * as code and never checked: 490 symbol citations, 44 links and 19 paths.
+ *
+ * ⛔ A guard reporting CLEAN over four fifths of the file it most needs to
+ * read is the precise failure this script exists to prevent, and nothing
+ * in its output said so. Hence the skipped-line count in the summary.
+ *
+ * The rules that matter here:
+ *   - an opener is 3+ backticks or 3+ tildes, indented at most 3 spaces;
+ *   - it is closed only by the SAME character, a run at least as long, and
+ *     no info string;
+ *   - any other fence-looking line inside the block is content.
+ *
+ * @param array{0: string, 1: int}|null $state the open fence, or null
+ * @return array{state: array{0: string, 1: int}|null, fence: bool}
+ */
+function fence_step(string $line, ?array $state): array
+{
+    if (preg_match('/^ {0,3}(`{3,}|~{3,})(.*)$/', $line, $m) !== 1) {
+        return ['state' => $state, 'fence' => false];
+    }
+
+    $char = $m[1][0];
+    $len  = strlen($m[1]);
+    $info = trim($m[2]);
+
+    if ($state === null) {
+        // An opener may carry an info string (```json); a closer may not.
+        return ['state' => [$char, $len], 'fence' => true];
+    }
+
+    [$openChar, $openLen] = $state;
+    if ($char === $openChar && $len >= $openLen && $info === '') {
+        return ['state' => null, 'fence' => true];
+    }
+
+    // A different character, a shorter run, or an info string: content.
+    return ['state' => $state, 'fence' => false];
+}
+
 /** GitHub-style heading slug: lowercase, drop punctuation, spaces to dashes. */
 function slugify(string $heading): string
 {
@@ -207,13 +254,11 @@ function slugify(string $heading): string
 function anchors_of(array $lines): array
 {
     $out   = [];
-    $fence = false;
+    $fence = null;
     foreach ($lines as $line) {
-        if (preg_match('/^\s*(```|~~~)/', $line) === 1) {
-            $fence = !$fence;
-            continue;
-        }
-        if ($fence) {
+        $step  = fence_step($line, $fence);
+        $fence = $step['state'];
+        if ($step['fence'] || $fence !== null) {
             continue;
         }
         if (preg_match('/^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/', $line, $m) === 1) {
@@ -256,6 +301,8 @@ $counts = [
     'sym_no_class'     => 0,
     'sym_no_file'      => 0,
     'sym_ambiguous'    => 0,
+    'sym_no_trees'     => 0,
+    'lines_in_fence'   => 0,
 ];
 
 /**
@@ -350,17 +397,23 @@ foreach ($docFiles as $rel) {
     $abs   = $REPO_ROOT . '/' . $rel;
     $lines = read_lines($abs);
     $counts['files']++;
-    $fence = false;
+    $fence     = null;
+    $openedAt  = 0;
 
     foreach ($lines as $i => $line) {
         $lineNo = $i + 1;
 
         // Skip fenced code: a sample command is not a citation.
-        if (preg_match('/^\s*(```|~~~)/', $line) === 1) {
-            $fence = !$fence;
+        $step  = fence_step($line, $fence);
+        if ($step['state'] !== null && $fence === null) {
+            $openedAt = $lineNo;
+        }
+        $fence = $step['state'];
+        if ($step['fence']) {
             continue;
         }
-        if ($fence) {
+        if ($fence !== null) {
+            $counts['lines_in_fence']++;
             continue;
         }
 
@@ -542,7 +595,11 @@ foreach ($docFiles as $rel) {
                 continue;
             }
             if (!$treesPresent) {
+                // ⚠ Counted WITH a reason. This branch used to increment the
+                // total and no bucket, so the breakdown below did not sum and
+                // the largest share of "not checked" had no stated cause.
                 $counts['symbols_unchecked']++;
+                $counts['sym_no_trees']++;
                 continue;
             }
 
@@ -571,6 +628,19 @@ foreach ($docFiles as $rel) {
                 ));
             }
         }
+    }
+
+    // ⚠ An UNCLOSED fence is REPORTED, not merely tolerated. It silences
+    // every citation after it in the file, and nothing else in the output
+    // would say so: the file simply stops producing findings, which reads
+    // exactly like a clean file. That is the shape of the bug this fence
+    // handling fixes, so the guard now names it.
+    if ($fence !== null) {
+        finding($rel, $openedAt, 'unclosed-fence', sprintf(
+            'a %s fence opened here is never closed, so %d later line(s) were not checked',
+            $fence[0] === '`' ? 'backtick' : 'tilde',
+            count($lines) - $openedAt
+        ));
     }
 }
 
@@ -676,11 +746,34 @@ printf(
 // quoted "792 checked, 0 ambiguous" from a side measurement while the guard
 // on the same trees reports a different split — a number nobody could have
 // contradicted, because the guard did not print it.
+$symReasons = $counts['sym_no_class'] + $counts['sym_no_file']
+    + $counts['sym_ambiguous'] + $counts['sym_no_trees'];
 printf(
-    "  symbols not checked: %d no class in the citation, %d no file of that name, %d ambiguous name.\n",
+    "  symbols not checked: %d no class in the citation, %d no file of that name, %d ambiguous name, %d sibling tree absent.\n",
     $counts['sym_no_class'],
     $counts['sym_no_file'],
-    $counts['sym_ambiguous']
+    $counts['sym_ambiguous'],
+    $counts['sym_no_trees']
+);
+
+// ⚠⚠ THE BREAKDOWN MUST SUM, and says so when it does not. Every bucket
+// above is incremented beside the total, so a remainder means a `continue`
+// was added without one -- exactly the omission that left 880 of 1231 with
+// no stated reason. Printing it is cheaper than trusting the next edit.
+if ($symReasons !== $counts['symbols_unchecked']) {
+    printf(
+        "  ⚠ %d not-checked symbol(s) UNATTRIBUTED: a skip was added without a reason bucket.\n",
+        $counts['symbols_unchecked'] - $symReasons
+    );
+}
+
+// ⚠⚠ THE SKIPPED-LINE COUNT IS PART OF THE ANSWER. A fence bug made this
+// script skip 9,787 lines -- 11,752 of the contract's 14,540 -- and report
+// CLEAN over them with nothing in its output to show it. A reader can now
+// see how much of the corpus was treated as code.
+printf(
+    "  %d line(s) inside fenced code, not checked (sample commands are not citations).\n",
+    $counts['lines_in_fence']
 );
 
 if ($counts['paths_in_sibling'] > 0 || $counts['branch_names'] > 0 || $counts['foreign_plugin'] > 0) {

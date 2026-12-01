@@ -277,6 +277,100 @@ else
   fail "the control path was not reported"
 fi
 
+# ── 8c. fences, per CommonMark ───────────────────────────────────────────
+CASES=$((CASES + 1))
+echo 'case 8c: an over-indented fence is not a fence, and an unclosed one is reported'
+R="$TMP/fence"; make_root "$R" trees
+# ⚠⚠ THE REAL MECHANISM. A fence indented 4+ spaces is INDENTED CODE in
+# CommonMark, not a fence. The old test was `^\s*(```|~~~)` -- any leading
+# whitespace -- so a line like this one inverted the state and every
+# citation after it in the file went unchecked. In the contract that was
+# 11,752 of 14,540 lines, reported as CLEAN.
+{
+  printf '# F\n\n'
+  printf 'Inside a real block:\n\n'
+  printf '```text\n'
+  printf 'a sample that itself shows a fence, indented:\n'
+  printf '    ```\n'
+  printf 'still inside the block\n'
+  printf '```\n\n'
+  printf 'After the block: `scripts/nope-after-fence.php`.\n'
+} > "$R/docs/f.md"
+OUT="$(run_guard "$R")"
+if echo "$OUT" | grep -q "scripts/nope-after-fence.php"; then
+  ok "a citation after an over-indented fence is still checked"
+else
+  fail "the over-indented fence swallowed the rest of the file"
+fi
+# ...and the block's own contents are still skipped.
+if echo "$OUT" | grep -qE "[1-9][0-9]* line\(s\) inside fenced code"; then
+  ok "the real block's lines are counted as skipped"
+else
+  fail "no fenced-line count"
+fi
+
+# ⚠⚠ A CLOSER MUST MATCH the opener's character AND at least its length.
+# Each citation below sits on the line DIRECTLY AFTER a mismatched fence --
+# the only place a wrong closer rule is visible. An earlier version of this
+# case put it further down, where the next fence-looking line re-opened the
+# block and the citation was skipped either way; the mutant survived.
+R3="$TMP/fence-closer"; make_root "$R3" trees
+{
+  printf '# C\n\n'
+  printf 'A, character mismatch:\n\n'
+  printf '````text\n'
+  printf '~~~\n'
+  printf 'inside A: `scripts/nope-inside-a.php`\n'
+  printf '````\n\n'
+  printf 'B, length mismatch:\n\n'
+  printf '````text\n'
+  printf '```\n'
+  printf 'inside B: `scripts/nope-inside-b.php`\n'
+  printf '````\n\n'
+  printf 'After both: `scripts/nope-after-closer.php`.\n'
+} > "$R3/docs/c.md"
+OUT3="$(run_guard "$R3")"
+if echo "$OUT3" | grep -q "scripts/nope-inside-a.php"; then
+  fail "a tilde fence closed a backtick block"
+else
+  ok "a tilde fence is content inside a backtick block"
+fi
+if echo "$OUT3" | grep -q "scripts/nope-inside-b.php"; then
+  fail "a shorter backtick run closed a longer block"
+else
+  ok "a run shorter than the opener is content"
+fi
+if echo "$OUT3" | grep -q "scripts/nope-after-closer.php"; then
+  ok "a closer of the same character and length does end the block"
+else
+  fail "the matching closer did not end the block"
+fi
+
+# ⚠ An UNCLOSED fence is reported. Without this a file that opens a
+# fence and never closes it simply stops producing findings, which is
+# indistinguishable from a clean file.
+R2="$TMP/fence-open"; make_root "$R2" trees
+{
+  printf '# U\n\n'
+  printf '```text\n'
+  printf 'opened and never closed\n'
+  printf 'Gone: `scripts/nope-unreachable.php`.\n'
+} > "$R2/docs/u.md"
+OUT2="$(run_guard "$R2")"
+if echo "$OUT2" | grep -q "unclosed-fence"; then
+  ok "an unclosed fence is reported"
+else
+  fail "an unclosed fence was silently tolerated"
+fi
+# ⭐ CONTROL: the citation inside the unclosed block is NOT reported,
+# which is correct -- it is inside a fence - so the finding above is the
+# only way a reader learns the rest of the file went unchecked.
+if echo "$OUT2" | grep -q "scripts/nope-unreachable.php"; then
+  fail "a citation inside the unclosed block was reported"
+else
+  ok "the unreachable citation is not reported, so the fence finding is the signal"
+fi
+
 # ── 9. snapshot age, with an injected clock ──────────────────────────────
 CASES=$((CASES + 1))
 echo "case 9: a stale snapshot is reported, a fresh one is not (clock injected)"
