@@ -563,6 +563,23 @@ run "$T" tests --diff bcc-core:edited-sig.diff
 check "tests: an edited signature is not a deleted declaration" \
   '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-core:src/FxSorter.php:14" && ! has "~compareRows" && ! has "deleted declaration"'
 
+# A deleted file: its classes (PHP) or its path (TS) are still reached.
+printf '%s\n' 'diff --git a/src/FxGone.php b/src/FxGone.php' 'deleted file mode 100644' '--- a/src/FxGone.php' '+++ /dev/null' \
+  '@@ -1,11 +0,0 @@' '-<?php' '-' '-namespace Fx\Core;' '-' '-final class FxGone' '-{' \
+  '-    public static function make(): int' '-    {' '-        return 1;' '-    }' '-}' > "$T/gone.diff"
+run "$T" tests --diff bcc-core:gone.diff
+check "tests: a deleted PHP file reaches its classes, so the test using them is run-now" \
+  '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-core:src/FxGone.php~*@0,Fx\\Core\\FxGone@0" \
+   && has "deleted; still reached so the tests that use them run: FxGone" && has "  run-now       tests/FxGoneTest.php" \
+   && ! has "target-not-found"'
+printf '%s\n' 'diff --git a/src/lib/api/gone-endpoints.ts b/src/lib/api/gone-endpoints.ts' 'deleted file mode 100644' \
+  '--- a/src/lib/api/gone-endpoints.ts' '+++ /dev/null' '@@ -1,3 +0,0 @@' '-export function getGone(): number {' '-  return 1;' '-}' > "$T/gone-ts.diff"
+run "$T" tests --diff bcc-frontend:gone-ts.diff
+check "tests: a deleted TS module reaches its importers and mocks by path" \
+  '[ "$RC" -eq 0 ] && has "  run-now       src/lib/api/gone.test.ts" && has "  run-now       src/hooks/gone-mock.test.ts" \
+   && has "[map] imports src/lib/api/gone-endpoints.ts (hop 1; deleted module)  (bcc-frontend:src/lib/api/gone.test.ts:1)" \
+   && ! has "target-not-found"'
+
 # Import lines that only moved are not a change.
 printf '%s\n' '--- a/app/FxTopEndpoint.php' '+++ b/app/FxTopEndpoint.php' '@@ -6,3 +6,3 @@' \
   '-use Fx\Core\FxRepo;' ' ' '+use Fx\Core\FxRepo;' > "$T/moved.diff"

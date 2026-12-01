@@ -884,7 +884,7 @@ function it_target(array &$ctx, string $target): bool
     // when none of them is code), as --diff writes them.
     // `~name@line,...`: declarations the change deleted (from --diff), and
     // where they were.
-    if (preg_match('/^(bcc-core|bcc-search|bcc-trust|bcc-frontend):(.+?)(?::(-|\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*))?(?:~([A-Za-z_$][\w$]*@\d+(?:,[A-Za-z_$][\w$]*@\d+)*))?$/', $target, $m) === 1) {
+    if (preg_match('/^(bcc-core|bcc-search|bcc-trust|bcc-frontend):(.+?)(?::(-|\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*))?(?:~((?:\*|[A-Za-z_$\\\\][\w$\\\\]*)@\d+(?:,(?:\*|[A-Za-z_$\\\\][\w$\\\\]*)@\d+)*))?$/', $target, $m) === 1) {
         $deleted = [];
         foreach (isset($m[4]) && $m[4] !== '' ? explode(',', $m[4]) : [] as $d) {
             [$name, $at] = explode('@', $d, 2);
@@ -980,7 +980,7 @@ function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges =
 {
     $abs = $ctx['repos'][$repo]['abs'] . '/' . $rel;
     if (!is_file($abs)) {
-        return false;
+        return in_array('*', array_column($deleted, 0), true) ? it_target_deleted_file($ctx, $repo, $rel, $deleted) : false;
     }
     it_reach_add($ctx, 'files', "{$repo}:{$rel}", 'target');
     if (it_is_test($repo, $rel)) {
@@ -1120,6 +1120,42 @@ function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges =
         return true;
     }
     return true; // another file type: still searched for by name in tests
+}
+
+/**
+ * A file the change deleted (`--diff`, `+++ /dev/null`): it is gone from the
+ * tree, but the tests that use it are certain to break. Its classes and
+ * functions (harvested from its `-` lines) are reached as changed; a deleted
+ * TS module is reached by its path, so its importers and mocks match.
+ *
+ * @param array<string, mixed> $ctx
+ * @param list<array{string, int}> $deleted
+ */
+function it_target_deleted_file(array &$ctx, string $repo, string $rel, array $deleted): bool
+{
+    it_reach_add($ctx, 'files', "{$repo}:{$rel}", 'target');
+    $names = array_values(array_filter(array_column($deleted, 0), static fn ($n) => $n !== '*'));
+    if ($repo === 'bcc-frontend') {
+        $ctx['deleted_ts'][$rel] = true;
+        $ctx['reach']['ts'][$rel] = ['why' => 'deleted module', 'hop' => 0, 'symbols' => null, 'via' => null,
+            'approx' => false, 'change' => true];
+        $ctx['target_notes'][] = "{$repo}:{$rel}: deleted; its importers and mocks are matched by path";
+        return true;
+    }
+    $what = [];
+    foreach ($names as $name) {
+        $short = (string) substr((string) strrchr('\\' . $name, '\\'), 1);
+        if (preg_match('/^[A-Z]/', $short) === 1) {
+            it_reach_add($ctx, 'classes', ltrim($name, '\\'), "deleted with {$repo}:{$rel}");
+            $what[] = $short;
+        } else {
+            it_reach_add($ctx, 'functions', strtolower($short), "deleted with {$repo}:{$rel}");
+            $what[] = "{$short}()";
+        }
+    }
+    $ctx['target_notes'][] = "{$repo}:{$rel}: deleted" . ($what === [] ? '; no class or function found on its - lines'
+        : '; still reached so the tests that use them run: ' . implode(', ', $what));
+    return true;
 }
 
 /**
@@ -1613,6 +1649,17 @@ function it_diff_targets(string $repo, string $diff): array
         if ($l === '' || $l[0] === '\\') {
             continue;
         }
+        if ($l[0] === '-' && $files[$cur]['deleted']) {
+            // A deleted file: its namespace, classes and top-level functions.
+            $t = substr($l, 1);
+            if (preg_match('/^\s*namespace\s+([\w\\\\]+)\s*[;{]/', $t, $m) === 1) {
+                $files[$cur]['ns'] = $m[1];
+            } elseif (preg_match('/^\s*(?:(?:final|abstract|readonly)\s+)*(?:class|interface|trait|enum)\s+([A-Za-z_]\w*)/', $t, $m) === 1) {
+                $files[$cur]['gone'][] = (($files[$cur]['ns'] ?? '') !== '' ? $files[$cur]['ns'] . '\\' : '') . $m[1];
+            } elseif (preg_match('/^function\s+&?\s*([A-Za-z_]\w*)\s*\(/', $t, $m) === 1) {
+                $files[$cur]['gone'][] = $m[1];
+            }
+        }
         if (($l[0] === '+' || $l[0] === '-') && ($decl = it_decl_name((string) $cur, substr($l, 1))) !== null) {
             $files[$cur][$l[0] === '+' ? 'added_decl' : 'deleted_decl'][$decl] ??= $line;
         }
@@ -1638,7 +1685,8 @@ function it_diff_targets(string $repo, string $diff): array
     $out = [];
     foreach ($files as $path => $f) {
         if ($f['deleted']) {
-            $out[] = "{$repo}:{$path}";
+            // `*@0`: the whole file is gone; its declarations follow.
+            $out[] = "{$repo}:{$path}~" . implode(',', array_map(static fn ($n) => "{$n}@0", array_merge(['*'], $f['gone'] ?? [])));
             continue;
         }
         $ls = array_keys($f['lines']);
@@ -2058,10 +2106,13 @@ function it_ts_seed(array &$ctx, string $rel, ?array $symbols, string $why, bool
 function it_expand_ts(array &$ctx): void
 {
     $importers = [];
+    $gone = $ctx['deleted_ts'] ?? [];
     foreach ($ctx['ts'] as $rel => $m) {
         foreach ($m['imports'] as $imp) {
-            if ($imp['target'] !== null) {
-                $importers[$imp['target']][] = ['from' => $rel, 'names' => $imp['names'], 'line' => $imp['line'],
+            // An import of a deleted module no longer resolves: match its path.
+            $target = $imp['target'] ?? ($gone !== [] ? it_ts_resolve($rel, (string) $imp['spec'], $gone) : null);
+            if ($target !== null) {
+                $importers[$target][] = ['from' => $rel, 'names' => $imp['names'], 'line' => $imp['line'],
                     'type_only' => $imp['type_only'] ?? false];
             }
         }
@@ -2249,6 +2300,7 @@ function it_candidates_ts(array &$ctx): void
             continue;
         }
         foreach ($m['mocks'] as $mock) {
+            $mock['target'] ??= ($ctx['deleted_ts'] ?? []) !== [] ? it_ts_resolve($rel, (string) $mock['spec'], $ctx['deleted_ts']) : null;
             if ($mock['target'] !== null && isset($ctx['reach']['ts'][$mock['target']])) {
                 $node = $ctx['reach']['ts'][$mock['target']];
                 it_candidate($ctx, 'bcc-frontend', $rel, 'mock',

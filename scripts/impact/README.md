@@ -180,8 +180,10 @@ it reads the trees each time and writes nothing.
   method, function, class constant or export is still reached (written
   `~name@line` after the lines). The tests that call or import it are
   run-now: they are the ones certain to break. Import lines that were only
-  moved (a reorder) are not a change. A deleted file is reported as not
-  found.
+  moved (a reorder) are not a change. A deleted file (written
+  `~*@0,…`) is still reached. For PHP, the classes and top-level functions
+  on its `-` lines are reached. For TS, the module is reached by its path,
+  so the importers and `vi.mock`s that no longer resolve still match.
 - **A symbol:** `Class::method`, a class, a function, or a TS export.
 - **A route:** `"METHOD /path"`.
 - **A hook name.**
