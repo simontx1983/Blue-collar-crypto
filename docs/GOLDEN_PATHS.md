@@ -33,14 +33,15 @@ If a procedure in this document fails on the current branch and you cannot expla
   PHPINI="<Local-run-conf>/conf/php/php.ini"
   WPCLI="<Studio/server-files>/wp-cli.phar"
   # The port is per-site (Local's Database tab); docs/dev-setup.md has you
-  # set it once as BCC_LOCAL_MYSQL_PORT.
-  "$PHP" -c "$PHPINI" -d mysqli.default_port="$BCC_LOCAL_MYSQL_PORT" "$WPCLI" eval 'echo "ok\n";'
+  # set it once as BCC_LOCAL_MYSQL_PORT. Unset, this stops with that reason
+  # instead of letting PHP fall back to 3306.
+  "$PHP" -c "$PHPINI" -d mysqli.default_port="${BCC_LOCAL_MYSQL_PORT:?set BCC_LOCAL_MYSQL_PORT, see docs/dev-setup.md}" "$WPCLI" eval 'echo "ok\n";'
   ```
 
   If running into "No such file or directory," the Local paths have changed (Local rotates the conf-dir hash). Use:
   - `find "$HOME/AppData/Roaming/Local" -name "wp-cli.phar"` (Windows)
   - `find "$HOME/Library/Application Support/Local" -name "wp-cli.phar"` (macOS)
-  - The MySQL port is per-site and lives in Local's site UI. Pass via `-d mysqli.default_port=<port>`.
+  - The MySQL port is per-site and lives in Local's site UI (Database tab). Keep `BCC_LOCAL_MYSQL_PORT` set to it (docs/dev-setup.md); the example passes it as `-d mysqli.default_port=…`.
 
   Throughout this document, commands are written as `wp eval '...'` for brevity. Substitute the full PHP+phar invocation if running on Windows.
 
