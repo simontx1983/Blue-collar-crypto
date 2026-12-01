@@ -111,13 +111,16 @@ function scan(src, start, syntax, stop, level) {
   let caseLevel = 0;
   let caseStage = 0;              // 1: saw `case`, the subject comes next; 2: `in` comes next
   let inPattern = false;          // reading a pattern: its words are not a command
+  let curQuoted = false;          // the current word has quoted or escaped parts: never a keyword
   const pushWord = () => {
     if (cur === null) return;
     const w = cur;
+    const keyword = !curQuoted;   // "esac", 'esac' and \esac are plain words to the shell
     cur = null;
+    curQuoted = false;
     if (dropNext) { dropNext = false; return; }
     if (inPattern) {                                  // a case pattern, or the esac that closes the case
-      if (w === 'esac') { caseLevel -= 1; inPattern = false; }
+      if (keyword && w === 'esac') { caseLevel -= 1; inPattern = false; }
       return;
     }
     const lead = words.every((x) => PREFIX_WORDS.has(x));
@@ -125,10 +128,10 @@ function scan(src, start, syntax, stop, level) {
     if (!syn.posix) return;
     if (caseStage === 2) {
       caseStage = 0;
-      if (w === 'in') { caseLevel += 1; endCmd(false); inPattern = true; }
+      if (keyword && w === 'in') { caseLevel += 1; endCmd(false); inPattern = true; }
     } else if (caseStage === 1) caseStage = 2;
-    else if (lead && w === 'case') caseStage = 1;
-    else if (lead && w === 'esac' && caseLevel > 0) { caseLevel -= 1; words.pop(); }
+    else if (keyword && lead && w === 'case') caseStage = 1;
+    else if (keyword && lead && w === 'esac' && caseLevel > 0) { caseLevel -= 1; words.pop(); }
   };
   const endCmd = (nextPiped) => {
     pushWord();
@@ -137,6 +140,7 @@ function scan(src, start, syntax, stop, level) {
     piped = nextPiped;
   };
   const add = (s) => { cur = (cur ?? '') + s; };
+  const addQuoted = (s) => { add(s); curQuoted = true; };
   const sub = (parsed) => subs.push({ at: cmds.length, parsed });
   const n = src.length;
   let i = start;
@@ -146,7 +150,7 @@ function scan(src, start, syntax, stop, level) {
     if (c === "'" && syn.squote) {
       const j = src.indexOf("'", i + 1);
       if (j < 0) throw new ParseError('unbalanced single quote');
-      add(literalMarks(src.slice(i + 1, j)));    // single quotes: nothing expands
+      addQuoted(literalMarks(src.slice(i + 1, j)));    // single quotes: nothing expands
       i = j + 1;
     } else if (c === '$' && c1 === "'" && syn.posix) {           // $'…': backslash escapes, no expansion
       let j = i + 2;
@@ -155,11 +159,11 @@ function scan(src, start, syntax, stop, level) {
         if (src[j] === '\\') { s += src[j + 1] ?? ''; j += 2; } else { s += src[j]; j += 1; }
       }
       if (j >= n) throw new ParseError("unbalanced $' quote");
-      add(literalMarks(s));
+      addQuoted(literalMarks(s));
       i = j + 1;
     } else if (c === '"') {
       const r = dquote(src, i + 1, syntax, '"', sub, level);
-      add(r.text);
+      addQuoted(r.text);
       i = r.end + 1;
     } else if (c === '@' && syn.ps && (c1 === "'" || c1 === '"') && /^[ \t]*\r?\n/.test(src.slice(i + 2, i + 66))) {
       // A PowerShell here-string: @' (literal) or @" (expanding), closed by '@ / "@ at a line start.
@@ -167,7 +171,7 @@ function scan(src, start, syntax, stop, level) {
       const close = src.indexOf(`\n${c1}@`, nl);
       if (close < 0) throw new ParseError('unterminated here-string');
       const body = src.slice(nl + 1, close).replace(/\r$/, '');
-      add(c1 === '"' ? dquote(body, 0, syntax, null, sub, level).text : literalMarks(body));
+      addQuoted(c1 === '"' ? dquote(body, 0, syntax, null, sub, level).text : literalMarks(body));
       i = close + 3;
     } else if (c === '<' && c1 === '#' && syn.ps) {               // <# block comment #>
       const e = src.indexOf('#>', i + 2);
@@ -175,13 +179,13 @@ function scan(src, start, syntax, stop, level) {
       i = e + 2;
     } else if (c === '\\' && syn.backslash) {
       if (c1 === '\r' && src[i + 2] === '\n') i += 3;             // line continuation
-      else { if (c1 !== undefined && c1 !== '\n') add(literalMarks(c1)); i += 2; }
+      else { if (c1 !== undefined && c1 !== '\n') addQuoted(literalMarks(c1)); i += 2; }
     } else if (c === '`' && syn.tick === 'escape') {              // PowerShell's escape character
       if (c1 === '\r' && src[i + 2] === '\n') i += 3;
-      else { if (c1 !== undefined && c1 !== '\n') add(literalMarks(c1)); i += 2; }
+      else { if (c1 !== undefined && c1 !== '\n') addQuoted(literalMarks(c1)); i += 2; }
     } else if (c === '^' && syn.caret) {                          // cmd's escape character
       if (c1 === '\r' && src[i + 2] === '\n') i += 3;
-      else { if (c1 !== undefined && c1 !== '\n') add(c1); i += 2; }
+      else { if (c1 !== undefined && c1 !== '\n') addQuoted(c1); i += 2; }
     } else if (c === '`' && syn.tick === 'subst') {               // `…` runs its command
       const e = closeTick(src, i);
       if (e < 0) throw new ParseError('unbalanced backtick');
@@ -229,10 +233,12 @@ function scan(src, start, syntax, stop, level) {
       endCmd(false); i += 1;
       if (pending.length) i = readBodies(src, i, pending, sub, level);
     } else if (c === ';') {
+      pushWord();                                                 // the word before decides whether a case is open
       if (caseLevel > 0 && (c1 === ';' || c1 === '&')) {        // ;; ;& ;;& end a case item
         endCmd(false); i += c1 === ';' && src[i + 2] === '&' ? 3 : 2; inPattern = true;
       } else { endCmd(false); i += 1; }
     } else if (c === '(') {
+      pushWord();                                                 // `in(a)`: the `in` comes first
       if (inPattern) i += 1;                                      // case's optional `(pattern)`
       else { endCmd(false); parens += 1; i += 1; }                // a subshell or group (bash, cmd)
     } else if (c === ')') {
@@ -435,8 +441,16 @@ function queryUnseen(text) {
 
 const PREFIX_WORDS = new Set(['{', '}', '!', 'then', 'do', 'else', 'elif', 'if', 'while', 'until',
   'time', 'command', 'builtin', 'exec', 'nohup']);
-// Commands that run the rest of their arguments as a command, with their options that take a value.
-const RUNNERS = { sudo: 'ugCDhprtTU', doas: 'uC', watch: 'n', stdbuf: 'ioe', caffeinate: 'tw', coproc: '' };
+// Commands that run the rest of their arguments as a command, with their options that take a
+// value: short letters, and long options when the value is the next word (not `--opt=value`).
+const RUNNERS = {
+  sudo: { short: 'ugCDhprtTU', long: ['--user', '--group', '--chdir', '--prompt', '--host', '--role', '--type', '--other-user', '--close-from', '--command-timeout'] },
+  doas: { short: 'uC', long: [] },
+  watch: { short: 'n', long: ['--interval'] },
+  stdbuf: { short: 'ioe', long: ['--input', '--output', '--error'] },
+  caffeinate: { short: 'tw', long: [] },
+  coproc: { short: '', long: [] },
+};
 
 function normalize(words) {
   let k = 0;
@@ -449,7 +463,9 @@ function normalize(words) {
       k += 1;
       while (k < words.length && words[k].startsWith('-')) {
         if (words[k] === '--') { k += 1; break; }
-        k += (words[k].length === 2 && RUNNERS[w].includes(words[k][1])) ? 2 : 1;
+        const opt = words[k];
+        const takesValue = (opt.length === 2 && RUNNERS[w].short.includes(opt[1])) || RUNNERS[w].long.includes(opt);
+        k += takesValue ? 2 : 1;
       }
       // `watch 'cmd args'` hands a single string to sh -c.
       if (w === 'watch' && k === words.length - 1 && /\s/.test(words[k])) return { prog: 'sh', args: ['-c', words[k]], exe: false };
@@ -671,7 +687,8 @@ function ghViolations(allArgs, ctx) {
 // Collections whose items are never protected settings: a variable naming an item in
 // one (pulls/$n, git/refs/heads/$b) can't point a write at a protected endpoint.
 const SAFE_PARENTS = new Set(['pulls', 'issues', 'comments', 'reviews', 'requested_reviewers', 'labels', 'milestones',
-  'releases', 'git', 'refs', 'heads', 'tags', 'statuses', 'check-runs', 'check-suites', 'assignees', 'contents', 'commits']);
+  'releases', 'git', 'refs', 'heads', 'tags', 'statuses', 'check-runs', 'check-suites', 'assignees', 'contents', 'commits',
+  'runs', 'jobs', 'artifacts', 'caches', 'workflows']);           // a run's pending_deployments is matched literally
 // What can follow environments/<name> or branches/<b>/protection: a variable repo followed by
 // one of these could be writing an environment's secrets, variables or branch rules, or a
 // branch's protection.

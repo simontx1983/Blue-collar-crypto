@@ -414,6 +414,27 @@ expect allow 'r=$(case "$x" in a) echo 1;; *) echo 2;; esac); echo "$r"'
 expect allow 'r=$(case "$x" in a) echo 1;; esac); git commit -m "$r"'
 expect allow 'r=$(case "$x" in (a) echo 1;; esac); git commit -m "$r"'
 expect block 'case $x in a) echo 1;; esac; git push --force'
+# --- review round 6 ---
+# a quoted or escaped esac is a plain pattern word, not the keyword that closes the case
+expect block "echo \$(case a in \"esac\") $D;; esac)"
+expect block "echo \$(case a in 'esac') $D;; esac)"
+expect block "echo \$(case a in \\esac) $D;; esac)"
+expect allow "x=\$(case esac in \"esac\") echo quoted;; esac); git commit -m \"\$x\""
+# esac closes a case only where a command starts, not as an argument
+expect block "echo \$(case a in a) echo esac;; b) $D;; esac)"
+expect block "echo \$(case a in a) echo esac ;; b) $D;; esac)"
+# in(a) with no space before the pattern's paren
+expect block "echo \$(case a in(a) $D;; esac)"
+expect allow 'r=$(case "$x" in(a) echo 1;; esac); git commit -m "$r"'
+# re-running a workflow run or job is not a protected write
+expect allow 'gh api -X POST "repos/o/r/actions/runs/$RUN/rerun-failed-jobs"'
+expect allow 'gh api -X POST "repos/o/r/actions/jobs/$JOB/rerun"'
+expect block 'gh api -X POST "repos/o/r/actions/runs/$RUN/pending_deployments" -f state=approved'
+# runner long options that take the next word as their value
+expect block "sudo --user root $D"
+expect block 'watch --interval 5 git push --force'
+expect block 'stdbuf --output L git push --force'
+expect allow 'sudo --user root git status'
 # arithmetic in $[ ] and in for/if (( )): << is a shift there
 expect block "x=\$[1<<2]
 $D"
