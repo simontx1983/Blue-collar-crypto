@@ -12,6 +12,9 @@
 //                                                       voids reviews at that head)
 //   - gh pr merge --admin                              (skips branch protection)
 //   - gh api writes to branch protection or rulesets   (changes repo protection)
+//   - gh api writes to pending_deployments or to       (approves a production
+//     environments                                      deploy for the owner, or
+//                                                       changes its protection)
 //
 // REPORTS ONLY (never blocks): a test/lint/type-check command piped into
 // `tail`/`head` without `pipefail`. That pipeline reports tail's exit status,
@@ -275,6 +278,14 @@ function ghViolations(allArgs) {
     const effective = method ?? (hasBody ? 'POST' : 'GET');
     if (endpoint && effective !== 'GET' && /(branches\/[^?\s]+\/protection|\/rulesets(\/|$|\?))/.test(endpoint)) {
       v.push(`\`gh api ${effective} ${endpoint}\` changes repository protection settings`);
+    }
+    // Production deploys wait for the owner's approval (the `production`
+    // environment's required reviewer). All agents share the owner's GitHub
+    // account, so the API would let an agent click "Approve" for him: block
+    // approving/rejecting pending deployments and any change to an
+    // environment's protection. Reads stay allowed.
+    if (endpoint && effective !== 'GET' && /(actions\/runs\/[^/?\s]+\/pending_deployments|(^|\/)environments(\/|$|\?))/.test(endpoint)) {
+      v.push(`\`gh api ${effective} ${endpoint}\` approves a deployment or changes environment protection, which is the owner's alone`);
     }
   }
   return v;

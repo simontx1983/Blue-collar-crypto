@@ -48,7 +48,9 @@ As of 2026-11-25, every agent works through the **same GitHub account**, and Git
 | Rule | Enforced by |
 |---|---|
 | Required CI checks must pass on `main`; no force-push or deletion of `main`, admins included | **GitHub (mechanical)**, via branch protection |
-| PR before merge; independent review; two reviews for bcc-frontend; reviewer ≠ implementer; merge order; contract numbering; owner approval before production; high-risk approval | **This procedure.** Binding on every agent, but not mechanically enforced |
+| A plugin production deploy waits for the owner's approval; only `main` may deploy to production | **GitHub (mechanical)**, via the `production` environment's required reviewer and branch policy, plus a hook that stops agents approving for the owner ([DEPLOYMENT.md](DEPLOYMENT.md)) |
+| Secrets in pushes are blocked | **GitHub (mechanical)**, via secret scanning push protection on all five repos. Never bypass a block: change the content instead |
+| PR before merge; independent review; two reviews for bcc-frontend; reviewer ≠ implementer; merge order; contract numbering; the owner's go-ahead for a release; high-risk approval | **This procedure**, with `scripts/review-record-check.php` as the coordinator's pre-merge check. Binding on every agent |
 
 The project owner may introduce separate identities for agents, after which GitHub could enforce some of these too. Until then, a formal GitHub "Approve" isn't possible from the shared account. Reviews are recorded as PR comments in the format below, and the coordinator checks them before merging.
 
@@ -56,7 +58,7 @@ The project owner may introduce separate identities for agents, after which GitH
 
 You **must** have the project owner's explicit approval, for the specific action, at the time, before any of these:
 
-1. **Deploying plugins to production:** any production dispatch.
+1. **Deploying plugins to production:** any production dispatch. GitHub also holds each dispatch until the owner approves it ("Review deployments"); agents never approve it for him.
 2. **Merging a high-risk `bcc-frontend` change.** A frontend merge deploys to production immediately, so it needs the owner's approval when it touches any of:
    - authentication or sessions;
    - authorisation or permissions;

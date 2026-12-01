@@ -62,6 +62,11 @@ Merging to a plugin's `main` triggers CI. On success, the `Deploy` workflow rsyn
 ### Production (manual) [VERIFIED]
 
 `Deploy` is run with `workflow_dispatch`, `environment=production`, from `main`, with an `expected_sha` input.
+- **GitHub holds every production deploy for the owner** (since 2026-12-01). Each plugin's `production` environment has the owner as its required reviewer, and only protected branches (`main`) may deploy to it.
+  - A dispatch waits at "Review deployments" until the owner approves it on the run page or in the GitHub mobile app.
+  - All agents share the owner's GitHub account, so agents never approve a pending deployment or change environment rules. The Bash/PowerShell hook blocks both through `gh api`. When a deploy is waiting, post the run URL to the owner and wait.
+  - `prevent_self_review` is deliberately off: with one shared account it would make every deploy unapprovable.
+  - Staging is unchanged and still deploys automatically after green CI on `main`.
 - The workflow refuses unless `expected_sha` equals the checked-out `main` tip. It is an assertion, not a selector: **a release is always `main`'s tip**, and you cannot deploy an older SHA.
 - Consequence: **anything merged to a plugin's `main` ships with the next production dispatch**, whatever that dispatch was meant for. Merge with that in mind, and freeze plugin merges while a release is being cut.
 
@@ -79,7 +84,7 @@ The specific gates for each release are tracked privately by the maintainers. Th
 2. **Staging is green.** The same SHAs are on staging, and staging checks pass. For releases touching wallets, disputes or sign-in, a human runs the relevant end-to-end smoke test on staging with test accounts.
 3. **Back up.** A pre-deploy database dump is mandatory and is the rollback point. The deploy workflow takes no backup.
 4. **Get the owner's approval** for this release.
-5. **Dispatch** core, then search, then trust. Each dispatch passes its `expected_sha`, and each health probe must pass before the next plugin.
+5. **Dispatch** core, then search, then trust. Each dispatch passes its `expected_sha`, then waits for the owner to approve it in GitHub ("Review deployments"). Each health probe must pass before the next plugin.
 6. **Schema.** If any trust schema file's normalised hash changed, `dbDelta` runs on the first request ([DATABASE.md](DATABASE.md)). Watch for the version being stamped.
 7. **Caches.** Purge where the release notes say to: an object-cache group or tag, or the LiteSpeed cache on `cms.`. A stale persistent object cache can make the schema installer re-run on every request, so flush it on upgrade ([`testnet-deploy-checklist.md`](../testnet-deploy-checklist.md), caching section).
 8. **Read-only post-checks.** Health endpoint, probes, and the specific checks named in the release notes.
