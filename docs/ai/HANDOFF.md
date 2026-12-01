@@ -146,6 +146,9 @@ All agents share one GitHub account, so a review is a PR comment (`gh pr comment
 The comment then lists the findings (`file:line | severity | problem | fix`), what was verified and how, and what was NOT verified.
 - An APPROVE counts only for the SHA it names. A new push needs a new review of the delta.
 - The coordinator checks before merging that the required reviews exist, at the merge SHA, from agents other than the implementer.
+  - **Before every merge,** run `php scripts/review-record-check.php <repo> <pr>` from the umbrella. Merge only on PASS, with the `gh pr merge … --match-head-commit <sha>` command it prints. Exit 1 or 2 means don't merge.
+  - **Only reviews posted on the PR count.** A review passed between sessions, in chat or in a handoff note counts once its author, or the coordinator quoting it in full, posts it on the PR in this format.
+  - **The check needs the PR's `**Implementer:**` line** (Handoff section) to test independence. It can't tell whether a change is high-risk; the owner's approval for those is still checked by hand ("Approval gates").
 
 ## Handing off (either direction)
 

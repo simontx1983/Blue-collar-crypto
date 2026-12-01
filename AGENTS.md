@@ -36,7 +36,7 @@ These docs are canonical on GitHub at <https://github.com/simontx1983/Blue-colla
    - Never commit to `main`.
    - Never switch branches in the shared checkouts: the plugin directories, `bcc-frontend/` and the umbrella root.
 3. **Review and approval** ([HANDOFF.md](docs/ai/HANDOFF.md)).
-   - Every PR gets an independent review from an agent that didn't write it (two for bcc-frontend), recorded as a PR comment in the standard format. The coordinator merges.
+   - Every PR gets an independent review from an agent that didn't write it (two for bcc-frontend), recorded as a PR comment in the standard format. A review passed between sessions doesn't count until it is posted on the PR. The coordinator merges only after `php scripts/review-record-check.php <repo> <pr>` passes.
    - **The project owner's explicit approval for that specific action is required for:**
      - plugin production deploys;
      - high-risk frontend merges (auth, permissions, wallets, financial, sensitive member data, security);

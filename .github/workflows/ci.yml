@@ -138,6 +138,13 @@ jobs:
       - name: bash-guard hook regressions
         run: bash scripts/tests/bash-guard.test.sh
 
+      # scripts/review-record-check.php is the coordinator's pre-merge check
+      # that the required reviews are posted on the PR at its head, from an
+      # agent other than the implementer. These are its decision rules, fed
+      # from local PR snapshots (--from-json): no network, no GitHub token.
+      - name: review-record check regressions
+        run: bash scripts/tests/review-record-check.test.sh
+
       # Rule tests for the ast-grep rule pack (scripts/ast-grep, reporting mode).
       # Synthetic snippets only: each rule must flag its `invalid` cases and
       # leave its look-alike `valid` cases alone. CI deliberately does NOT scan
