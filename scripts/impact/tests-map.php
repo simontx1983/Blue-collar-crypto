@@ -769,7 +769,7 @@ function it_support_files(array &$ctx): void
         foreach ($loaders as [$rel, $line]) {
             it_candidate($ctx, $c['repo'], $rel, $first['source'],
                 "loads support file {$c['rel']}, which matched: {$first['text']}", "{$c['repo']}:{$rel}:{$line}",
-                ['hop' => $first['hop'], 'approx' => $first['approx'], 'change' => $first['change'], 'hook' => $first['hook']]);
+                ['hop' => $first['hop'], 'approx' => $first['approx'], 'change' => $first['change'], 'named' => $first['named']]);
         }
         if ($loaders === []) {
             $ctx['unresolved'][] = ['kind' => 'support-file-unloaded', 'subject' => "{$c['repo']}:{$c['rel']}",
@@ -918,6 +918,18 @@ function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges =
                 it_reach_file_routes_hooks($ctx, $f, $meth, false, false, true);
                 $what[] = it_short($key) . '()';
             }
+            // A changed method also changes the methods of its class that
+            // call it (`$this->m()`, `self::m()`), transitively: tests call
+            // the public entry point, not the private helper.
+            $callers = [];
+            foreach (it_php_inclass_callers($f, array_keys($sel['methods'])) as $key => [$meth, $line, $callee]) {
+                it_reach_add($ctx, 'methods', $key, "calls changed {$callee}() at {$repo}:{$rel}:{$line}");
+                it_reach_file_routes_hooks($ctx, $f, $meth);
+                $callers[] = "{$meth}()";
+            }
+            if ($callers !== []) {
+                $what[] = 'and the methods of its class that call them: ' . implode(', ', $callers);
+            }
             foreach ($sel['functions'] as $name => $line) {
                 it_reach_add($ctx, 'functions', strtolower($name), "changed at {$repo}:{$rel}:{$line}");
                 it_reach_file_routes_hooks($ctx, $f, $name, false, false, true);
@@ -1044,6 +1056,55 @@ function it_php_narrow(array $f, array $lines): array
         } elseif (!$out['whole']) {
             $out['whole'] = true;
             $out['whole_line'] = $l;
+        }
+    }
+    return $out;
+}
+
+/**
+ * Methods of the same class that call any of $changed (`Fqcn::m` keys)
+ * through `$this->m()`/`->m()` or `self::`/`static::`/`Class::m()`,
+ * transitively: key => [method, line of the call, the method it calls].
+ *
+ * @param array<string, mixed> $f
+ * @param list<string> $changed
+ * @return array<string, array{string, int, string}>
+ */
+function it_php_inclass_callers(array $f, array $changed): array
+{
+    $classes = [];
+    foreach ($f['classes'] as $c) {
+        if ($c['fqcn'] !== null) {
+            $classes[strtolower($c['fqcn'])] = $c;
+        }
+    }
+    $seen = array_fill_keys(array_map('strtolower', $changed), true);
+    $queue = $changed;
+    $out = [];
+    while ($queue !== []) {
+        [$cls, $m] = explode('::', (string) array_shift($queue), 2);
+        $c = $classes[strtolower($cls)] ?? null;
+        if ($c === null) {
+            continue;
+        }
+        $lines = $f['icalls'][strtolower($m)] ?? [];
+        foreach ($f['refs'] as $r) {
+            if ($r['kind'] === 'static' && $r['member'] !== null && strcasecmp($r['member'], $m) === 0 && strcasecmp($r['fqcn'], $cls) === 0) {
+                $lines[] = $r['line'];
+            }
+        }
+        foreach ($lines as $line) {
+            $at = it_php_context($f, (int) $line);
+            if ($at['method'] === null || $at['class'] === null || strcasecmp($at['class'], $cls) !== 0) {
+                continue;
+            }
+            $key = "{$at['class']}::{$at['method']}";
+            if (isset($seen[strtolower($key)])) {
+                continue;
+            }
+            $seen[strtolower($key)] = true;
+            $out[$key] = [$at['method'], (int) $line, $m];
+            $queue[] = $key;
         }
     }
     return $out;
@@ -1605,17 +1666,18 @@ function it_expand_ts(array &$ctx): void
  * $ev, the evidence behind the reason: `hop` (TS import or mock distance),
  * `approx` (reached through an approximate instance call), `change` (the
  * matched item is the change itself, not something reached from it),
- * `hook` (the matched text is a hook name).
+ * `named` (the matched text is a hook or method name, so its use in code
+ * is a reference: `do_action('x')`, `new ReflectionMethod(C::class, 'm')`).
  *
  * @param array<string, mixed> $ctx
- * @param array{hop?: ?int, approx?: bool, change?: bool, hook?: bool} $ev
+ * @param array{hop?: ?int, approx?: bool, change?: bool, named?: bool} $ev
  */
 function it_candidate(array &$ctx, string $repo, string $rel, string $source, string $text, string $at, array $ev = []): void
 {
     $key = "{$repo}:{$rel}";
     $ctx['candidates'][$key] ??= ['repo' => $repo, 'rel' => $rel, 'reasons' => []];
     $ev = ['hop' => $ev['hop'] ?? null, 'approx' => (bool) ($ev['approx'] ?? false),
-        'change' => (bool) ($ev['change'] ?? false), 'hook' => (bool) ($ev['hook'] ?? false)];
+        'change' => (bool) ($ev['change'] ?? false), 'named' => (bool) ($ev['named'] ?? false)];
     foreach ($ctx['candidates'][$key]['reasons'] as $i => $r) {
         if ($r['text'] === $text && $r['at'] === $at) {
             $ctx['candidates'][$key]['reasons'][$i]['approx'] = $r['approx'] && $ev['approx'];
@@ -1634,7 +1696,8 @@ const IT_TIERS = ['run-now', 'worth-running', 'indirect'];
  *   class, method or function (an instance call by the method's name counts,
  *   in a test that references its class), imports or mocks a changed module,
  *   loads a copied contract fixture of a changed route, source-scans a
- *   changed file, or names a changed hook in code; or it is a changed test.
+ *   changed file, or names a changed hook or method in code (a reflection
+ *   string, a callable); or it is a changed test.
  * - 'worth-running': first-hop importers and callers: references a handler
  *   or listener the change reaches, imports a module within 2 hops, mocks a
  *   direct importer, loads a fixture of a reached route, source-scans a
@@ -1643,7 +1706,7 @@ const IT_TIERS = ['run-now', 'worth-running', 'indirect'];
  *   out, a text-only mention, an approximate instance call, or anything
  *   reached through one.
  *
- * @param array{source: string, hop: ?int, approx: bool, change: bool, hook: bool} $reason
+ * @param array{source: string, hop: ?int, approx: bool, change: bool, named: bool} $reason
  */
 function it_tier(array $reason): string
 {
@@ -1663,7 +1726,7 @@ function it_tier(array $reason): string
         case 'mention-path':
             return $reason['change'] ? 'run-now' : 'worth-running';
         case 'mention-text':
-            return $reason['change'] && $reason['hook'] ? 'run-now' : 'indirect';
+            return $reason['change'] && $reason['named'] ? 'run-now' : 'indirect';
         case 'map-approximate':
             // `->m()` of a changed method, in a test that references its
             // class: the usual way an instance method is called.
@@ -1741,7 +1804,8 @@ function it_candidates_mentions(array &$ctx): void
 {
     $terms = [];
     $skipped = [];
-    $add = static function (string $term, string $why, bool $word, string $scope, bool $approx = false, bool $change = false, bool $hook = false)
+    // $named: 'hook' or 'method' when the term is a name whose use in code is a reference.
+    $add = static function (string $term, string $why, bool $word, string $scope, bool $approx = false, bool $change = false, string $named = '')
         use (&$terms, &$skipped): void {
         $base = strtolower(preg_replace('/\.[A-Za-z0-9]+$/', '', $term) ?? $term);
         $distinctive = preg_match('/[A-Z]/', substr($term, 1)) === 1 || preg_match('/[-_\/.0-9]/', $term) === 1;
@@ -1762,9 +1826,9 @@ function it_candidates_mentions(array &$ctx): void
             $terms[$term]['why'] = $why;
         }
         if (isset($terms[$term])) {
-            $terms[$term]['hook'] = $terms[$term]['hook'] || $hook;
+            $terms[$term]['named'] = $terms[$term]['named'] !== '' ? $terms[$term]['named'] : $named;
         }
-        $terms[$term] ??= ['why' => $why, 'word' => $word, 'scope' => $scope, 'approx' => $approx, 'change' => $change, 'hook' => $hook];
+        $terms[$term] ??= ['why' => $why, 'word' => $word, 'scope' => $scope, 'approx' => $approx, 'change' => $change, 'named' => $named];
     };
     foreach ($ctx['reach']['classes'] as $fqcn => $r) {
         $add(it_short($fqcn), "class {$fqcn}", true, 'php', false, (bool) ($r['change'] ?? false));
@@ -1772,7 +1836,7 @@ function it_candidates_mentions(array &$ctx): void
     foreach ($ctx['reach']['methods'] as $mk => $r) {
         [, $meth] = explode('::', (string) $mk, 2);
         if (($r['leaf'] ?? false) === false && preg_match('/[A-Z]/', $meth) === 1) {
-            $add($meth, "method {$mk}", true, 'php', false, (bool) ($r['change'] ?? false));
+            $add($meth, "method {$mk}", true, 'php', false, (bool) ($r['change'] ?? false), 'method');
         }
     }
     // A code file by its stem when that is distinctive (`RightSidebar`),
@@ -1818,7 +1882,7 @@ function it_candidates_mentions(array &$ctx): void
     }
     foreach ($ctx['reach']['hooks'] as $hook => $hnode) {
         if (($ctx['model']['hooks'][$hook]['fires'] ?? []) !== []) {
-            $add((string) $hook, "hook {$hook}", true, 'php', (bool) ($hnode['approx'] ?? false), (bool) ($hnode['change'] ?? false), true);
+            $add((string) $hook, "hook {$hook}", true, 'php', (bool) ($hnode['approx'] ?? false), (bool) ($hnode['change'] ?? false), 'hook');
         } else {
             $skipped[(string) $hook] = "hook {$hook} (no bcc plugin fires it: a WordPress or PeepSo hook)";
         }
@@ -1859,8 +1923,8 @@ function it_candidates_mentions(array &$ctx): void
                 it_candidate($ctx, $repo, $rel, "mention-{$label}", "mentions \"{$term}\" ({$t['why']}): " . [
                     'path' => 'source scan, a quoted path to the file',
                     'comment' => 'in a comment only',
-                    'text' => $t['hook'] ? 'names the hook in code' : 'text mention',
-                ][$label], "{$repo}:{$rel}:" . ($idx + 1), ['approx' => $t['approx'], 'change' => $t['change'], 'hook' => $t['hook']]);
+                    'text' => $t['named'] !== '' ? "names the {$t['named']} in code" : 'text mention',
+                ][$label], "{$repo}:{$rel}:" . ($idx + 1), ['approx' => $t['approx'], 'change' => $t['change'], 'named' => $t['named'] !== '']);
                 break;
             }
         }
