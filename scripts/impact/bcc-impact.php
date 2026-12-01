@@ -84,13 +84,17 @@ commands:
                               (--all: every hook with a literal name)
   hook <name>                 every fire and listen site of one hook
   unresolved [--kind <kind>]  every link that could not be resolved, by kind
-  tests <target>... [--files-from <file>]
-                              candidate tests for a change, grouped by repo, with reasons
-                              and commands. A target is a file (repo:path, e.g.
-                              bcc-core:src/Repositories/X.php), Class::method, a class,
-                              function, TS export, "METHOD /path" or a hook name.
-                              --files-from: one repo:path per line. Suggestions only:
-                              CI runs every suite in full; nothing is skipped.
+  tests <target>... [--files-from <file>] [--diff <repo>:<file>]...
+                              candidate tests for a change, grouped by repo and tier
+                              (run-now, worth-running, indirect), with reasons and
+                              commands. A target is a file (repo:path, e.g.
+                              bcc-core:src/Repositories/X.php, or repo:path:12-40,55 for
+                              its changed lines), Class::method, a class, function, TS
+                              export, "METHOD /path" or a hook name.
+                              --files-from: one target per line. --diff: a unified diff
+                              of one repo (git diff, gh pr diff; - for stdin), read as
+                              its changed files and lines. Suggestions only: CI runs
+                              every suite in full; nothing is skipped.
 
 options:
   --json                      machine-readable output
@@ -104,7 +108,7 @@ TXT;
 
 /**
  * @param list<string> $argv
- * @return array{cmd: string, args: list<string>, opts: array<string, string|bool>}
+ * @return array{cmd: string, args: list<string>, opts: array<string, string|bool|list<string>>}
  */
 function impact_parse_argv(array $argv): array
 {
@@ -128,6 +132,12 @@ function impact_parse_argv(array $argv): array
         }
         if (in_array($name, $flags, true) && $value === null) {
             $opts[$name] = true;
+        } elseif ($name === 'diff') {
+            $value ??= $argv[++$i] ?? null;
+            if ($value === null || $value === '') {
+                impact_fail('--diff needs a value');
+            }
+            $opts['diff'] = array_merge((array) ($opts['diff'] ?? []), [$value]);
         } elseif (in_array($name, $valued, true)) {
             $value ??= $argv[++$i] ?? null;
             if ($value === null || $value === '') {
@@ -1565,8 +1575,18 @@ function impact_main(array $argv): int
         }
         $targets = array_merge($targets, array_values(array_filter(array_map('trim', $list), static fn ($l) => $l !== '' && $l[0] !== '#')));
     }
+    foreach ((array) ($p['opts']['diff'] ?? []) as $spec) {
+        if (preg_match('/^(bcc-core|bcc-search|bcc-trust|bcc-frontend):(.+)$/', (string) $spec, $m) !== 1) {
+            impact_fail("--diff needs <repo>:<file>, repo one of bcc-core, bcc-search, bcc-trust, bcc-frontend (got {$spec})");
+        }
+        $text = $m[2] === '-' ? stream_get_contents(STDIN) : @file_get_contents($m[2]);
+        if ($text === false) {
+            impact_fail("cannot read --diff {$m[2]}", false);
+        }
+        $targets = array_merge($targets, it_diff_targets($m[1], (string) $text));
+    }
     if ($cmd === 'tests' && $targets === []) {
-        impact_fail('tests needs at least one target (or --files-from)');
+        impact_fail('tests needs at least one target (or --files-from, or a --diff with changed files)');
     }
     $hooksOnly = in_array($cmd, ['hooks', 'hook'], true);
     $model = impact_model(impact_inputs($p['opts'], !$hooksOnly), !$hooksOnly);
