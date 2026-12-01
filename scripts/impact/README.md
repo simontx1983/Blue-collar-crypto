@@ -178,8 +178,10 @@ it reads the trees each time and writes nothing.
   nearest code lines before and after it in its hunk, so a statement
   deleted before a blank line or a `}` still reaches its method. A deleted
   method, function, class constant or export is still reached (written
-  `~name@line` after the lines). The tests that call or import it are
-  run-now: they are the ones certain to break. Import lines that were only
+  `~name@line` after the lines), and its neighbours are not. The tests that
+  call or import it are run-now: they are the ones certain to break. A
+  deleted type export (`~!Name@line`) is named and reaches no test, since
+  no test runs types. Import lines that were only
   moved (a reorder) are not a change. A deleted file (written
   `~*@0,…`) is still reached. For PHP, the classes and top-level functions
   on its `-` lines are reached. For TS, the module is reached by its path,
