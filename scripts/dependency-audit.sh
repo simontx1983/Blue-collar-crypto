@@ -2,9 +2,10 @@
 # dependency-audit.sh — report-only dependency audit for the BCC repos.
 #
 # Runs `composer audit` for each plugin and `npm audit` for bcc-frontend
-# against a git ref (default origin/main, so a stale local checkout is never
-# what is audited) and prints COUNTS BY SEVERITY only. The full reports go
-# outside every repo, to $BCC_AUDIT_OUT (default ~/.agent-metrics/dependency-audit/).
+# against the lock files at a git ref (default origin/main, fetched first;
+# each repo's line names the SHA audited and says when the fetch failed or was
+# skipped) and prints COUNTS BY SEVERITY only. The full reports go outside
+# every repo, to $BCC_AUDIT_OUT (default ~/.agent-metrics/dependency-audit/).
 #
 # Local on purpose: the repos are public, and so are their CI logs. It refuses
 # to run under CI, never fails (always exits 0), and never prints a package
@@ -22,7 +23,12 @@
 
 set -u
 
-if [ -n "${GITHUB_ACTIONS:-}" ] || [ "${CI:-}" = "true" ]; then
+# Git Bash: php, composer and git need /c/... paths converted, so path
+# conversion stays on for the whole script. show() turns it off for its one
+# `git show ref:path` call.
+unset MSYS_NO_PATHCONV
+
+if [ -n "${GITHUB_ACTIONS:-}" ] || [ -n "${CI:-}" ]; then
   echo "dependency-audit: local only (CI logs on these repos are public); skipped."
   exit 0
 fi
@@ -30,7 +36,10 @@ fi
 REF="origin/main"; FETCH=1; GH=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --ref) REF="${2:-origin/main}"; shift 2 ;;
+    --ref)
+      if [ $# -ge 2 ]; then REF="$2"; shift 2
+      else echo "dependency-audit: --ref needs a value; auditing origin/main"; shift
+      fi ;;
     --no-fetch) FETCH=0; shift ;;
     --gh) GH=1; shift ;;
     *) echo "dependency-audit: unknown option $1 (ignored)"; shift ;;
@@ -40,7 +49,12 @@ done
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLUGINS_DIR="${BCC_PLUGINS_DIR:-$ROOT/app/public/wp-content/plugins}"
 FRONTEND_DIR="${BCC_FRONTEND_DIR:-$ROOT/bcc-frontend}"
-OUT="${BCC_AUDIT_OUT:-$HOME/.agent-metrics/dependency-audit}/$(date +%Y-%m-%d)"
+OUT_BASE="${BCC_AUDIT_OUT:-${HOME:+$HOME/.agent-metrics/dependency-audit}}"
+if [ -z "$OUT_BASE" ]; then
+  echo "dependency-audit: no report directory (HOME is unset); set BCC_AUDIT_OUT. Nothing run."
+  exit 0
+fi
+OUT="$OUT_BASE/$(date +%Y-%m-%d)"
 mkdir -p "$OUT" 2>/dev/null || { echo "dependency-audit: cannot create $OUT; nothing run."; exit 0; }
 WORK="$(mktemp -d 2>/dev/null || echo "$OUT/.work")"; mkdir -p "$WORK"
 trap 'rm -rf "$WORK"' EXIT
@@ -49,7 +63,18 @@ trap 'rm -rf "$WORK"' EXIT
 # so path conversion is off for this one git call (composer needs it ON). With
 # conversion off a /c/... path means nothing to git, hence the cd.
 show() { ( cd "$1" && MSYS_NO_PATHCONV=1 git show "$REF:$2" 2>/dev/null ); }
-fetch() { [ "$FETCH" = 1 ] && git -C "$1" fetch -q origin 2>/dev/null; return 0; }
+
+# Fetch, then name what will be audited: the ref's SHA, and whether it is
+# known to be fresh.
+fresh() {
+  local how="fetched"
+  if [ "$FETCH" != 1 ]; then
+    how="not fetched (--no-fetch): audited a possibly stale $REF"
+  elif ! git -C "$1" fetch -q origin 2>/dev/null; then
+    how="FETCH FAILED: audited a possibly stale $REF"
+  fi
+  echo "$(git -C "$1" rev-parse --short=8 "$REF" 2>/dev/null || echo '?') ($how)"
+}
 
 # Counts by severity from a composer or npm JSON report: one line, no names.
 count() { php -r '
@@ -79,13 +104,13 @@ echo "dependency-audit @ $REF  (full reports: $OUT)"
 for p in bcc-core bcc-search bcc-trust; do
   repo="$PLUGINS_DIR/$p"; d="$WORK/$p"; mkdir -p "$d"
   if [ ! -d "$repo/.git" ] && [ ! -f "$repo/.git" ]; then echo "  $p composer: unavailable (no checkout at $repo)"; continue; fi
-  fetch "$repo"
+  echo "  $p @ $(fresh "$repo")"
   if ! show "$repo" composer.json > "$d/composer.json" || ! show "$repo" composer.lock > "$d/composer.lock"; then
     echo "  $p composer: unavailable (no composer.json/lock at $REF)"; continue
   fi
   for mode in prod all; do
     flag=""; [ "$mode" = prod ] && flag="--no-dev"
-    ( cd "$d" && unset MSYS_NO_PATHCONV && composer audit --locked $flag --format=json --no-interaction > "$OUT/$p-composer-$mode.json" 2> "$OUT/$p-composer-$mode.err" )
+    ( cd "$d" && composer audit --locked $flag --format=json --no-interaction > "$OUT/$p-composer-$mode.json" 2> "$OUT/$p-composer-$mode.err" )
     if [ ! -s "$OUT/$p-composer-$mode.json" ] && grep -q "No packages" "$OUT/$p-composer-$mode.err" 2>/dev/null; then
       echo "  $p composer ($mode): no packages to audit"
     else
@@ -96,7 +121,7 @@ done
 
 repo="$FRONTEND_DIR"; d="$WORK/bcc-frontend"; mkdir -p "$d"
 if [ -d "$repo/.git" ] || [ -f "$repo/.git" ]; then
-  fetch "$repo"
+  echo "  bcc-frontend @ $(fresh "$repo")"
   if show "$repo" package.json > "$d/package.json" && show "$repo" package-lock.json > "$d/package-lock.json"; then
     for mode in prod all; do
       flag=""; [ "$mode" = prod ] && flag="--omit=dev"
