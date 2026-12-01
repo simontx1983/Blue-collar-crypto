@@ -26,6 +26,7 @@ All five repos are **public**. Every commit, PR, comment, docblock, test name, f
 - **Never in chat or agent messages.** Agents never ask the project owner to paste a password, key, token or session cookie into chat. They never pass credentials to each other, not even a throwaway local DB password. If an agent needs a signed-in browser, the owner signs in through a browser tool.
 - **Admin shows secret status only.** wp-admin shows status, rotation date and a masked value, never the raw secret (`bcc-core` `ApiKeysPage`).
 - **Hooks block edits to `.env*` files** and lock files (`.claude/hooks/block-protected-files.sh`). Don't work around this.
+- **Push protection is on in all five repos** (GitHub secret scanning, since 2026-12-01). It catches the secret formats GitHub recognises, not arbitrary passwords or custom keys, so the "never in a file" rule above still matters. If a push is blocked, remove the secret, or change the test fixture that looks like one; never use the bypass. Alerts go to the owner privately, so don't copy them into public text.
 - **Internal endpoints authenticate with shared secrets compared in constant time:**
   - the Vercel cron relay;
   - the Polkadot signature-verification route;

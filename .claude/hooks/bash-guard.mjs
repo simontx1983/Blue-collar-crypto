@@ -12,6 +12,14 @@
 //                                                       voids reviews at that head)
 //   - gh pr merge --admin                              (skips branch protection)
 //   - gh api writes to branch protection or rulesets   (changes repo protection)
+//   - gh api writes to pending_deployments or to       (approves a production
+//     environments, the matching GraphQL mutations,     deploy for the owner, or
+//     and the same writes through curl, wget,           changes its protection,
+//     Invoke-RestMethod/-WebRequest, cmd /c,            secrets or variables)
+//     powershell/pwsh -Command|-EncodedCommand and
+//     gh alias set
+//     (python -c / node -e and a signed-in browser stay procedural:
+//      agents never approve a deployment by any route)
 //
 // REPORTS ONLY (never blocks): a test/lint/type-check command piped into
 // `tail`/`head` without `pipefail`. That pipeline reports tail's exit status,
@@ -29,7 +37,7 @@
 // branch protection is the shared backstop.
 
 import { readFileSync, mkdirSync, appendFileSync, statSync, renameSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 // ---------- parsing ----------
@@ -255,27 +263,136 @@ function ghViolations(allArgs) {
   if (args[0] === 'pr' && args[1] === 'merge' && admin) {
     v.push('`gh pr merge --admin` skips branch protection (required checks and reviews)');
   }
+  if (args[0] === 'alias' && args[1] === 'set') {
+    // `gh alias set NAME 'api -X POST …'` (or a `!shell` expansion) hides the call behind a name.
+    const expansion = args.slice(2).filter((a) => !a.startsWith('-'))[1];
+    if (typeof expansion === 'string') {
+      const inner = expansion.startsWith('!') ? evaluate(expansion.slice(1)) : evaluate(`gh ${expansion}`);
+      for (const iv of inner.violations) v.push(`\`gh alias set\` hides: ${iv}`);
+    }
+  }
   if (args[0] === 'api') {
     let method = null;
     let hasBody = false;
     let endpoint = null;
+    const values = [];                                // -f/-F/--input values, for the GraphQL check
+    const take = (flag, val) => {
+      if (['-X', '--method'].includes(flag)) method = String(val ?? '').replace(/^=/, '').toUpperCase();
+      if (['-f', '--raw-field', '-F', '--field', '--input'].includes(flag)) { hasBody = true; values.push(String(val ?? '')); }
+    };
     for (let k = 1; k < args.length; k += 1) {
       const a = args[k];
-      const [flag, attached] = a.startsWith('--') && a.includes('=') ? [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)] : [a, null];
-      if (GH_API_WITH_VALUE.has(flag)) {
-        const val = attached ?? args[k + 1];
-        if (attached === null) k += 1;
-        if (flag === '-X' || flag === '--method') method = String(val ?? '').toUpperCase();
-        if (['-f', '--raw-field', '-F', '--field', '--input'].includes(flag)) hasBody = true;
+      if (a.startsWith('--')) {
+        const [flag, attached] = a.includes('=') ? [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)] : [a, null];
+        if (GH_API_WITH_VALUE.has(flag)) {
+          const val = attached ?? args[k + 1];
+          if (attached === null) k += 1;
+          take(flag, val);
+        }
         continue;
       }
-      if (/^-X[A-Za-z]+$/.test(a)) { method = a.slice(2).toUpperCase(); continue; }
-      if (!a.startsWith('-') && endpoint === null) endpoint = a;
+      if (a.startsWith('-') && a.length > 1) {
+        // Short flags as gh's parser (pflag) reads them: boolean flags may be
+        // clustered (-iX POST, -iXPOST) and a value-taking flag takes the rest
+        // of the token, with or without "=" (-fstate=approved, -X=PUT).
+        for (let p = 1; p < a.length; p += 1) {
+          const flag = `-${a[p]}`;
+          if (GH_API_WITH_VALUE.has(flag)) {
+            const restOfToken = a.slice(p + 1);
+            const val = restOfToken !== '' ? restOfToken.replace(/^=/, '') : args[k + 1];
+            if (restOfToken === '') k += 1;
+            take(flag, val);
+            break;
+          }
+        }
+        continue;
+      }
+      if (endpoint === null) endpoint = a;
     }
     const effective = method ?? (hasBody ? 'POST' : 'GET');
-    if (endpoint && effective !== 'GET' && /(branches\/[^?\s]+\/protection|\/rulesets(\/|$|\?))/.test(endpoint)) {
-      v.push(`\`gh api ${effective} ${endpoint}\` changes repository protection settings`);
+    if (endpoint) v.push(...protectedWrite(`gh api ${effective} ${endpoint}`, endpoint, effective));
+    if (endpoint === 'graphql' || /\/graphql(\?|$)/.test(endpoint ?? '')) {
+      // GraphQL mutations do the same writes; check the query text, including
+      // query=@file and --input files when they can be read.
+      let unreadable = null;
+      const texts = values.map((x) => {
+        const m = x.match(/^(?:[A-Za-z_][A-Za-z0-9_]*=)?@(.+)$/) || (x !== '-' && x.match(/^([^=]*[\\/.][^=]*)$/));
+        if (!m) return x;
+        const text = readMaybeMsysPath(m[1]);
+        if (text === null) { unreadable = m[1]; return x; }
+        return text;
+      });
+      if (texts.some((t) => PROTECTED_MUTATIONS.test(t))) {
+        v.push('`gh api graphql` mutation approves a deployment or changes environment, branch or ruleset protection, which is the owner\'s alone');
+      } else if (unreadable !== null) {
+        // Fail closed: a query we can't read could be any mutation.
+        v.push(`\`gh api graphql\` reads its query from ${unreadable}, which this hook cannot read to check it; pass the query inline instead`);
+      }
     }
+  }
+  return v;
+}
+
+// Read a file named on the command line. On Windows a Git Bash path
+// (/c/Users/..., /tmp/...) is not a path Node can open, so try its Windows forms.
+function readMaybeMsysPath(p) {
+  const candidates = [p];
+  if (process.platform === 'win32') {
+    const drive = p.match(/^\/([A-Za-z])\/(.*)$/);
+    if (drive) candidates.push(`${drive[1]}:/${drive[2]}`);
+    if (p.startsWith('/tmp/')) candidates.push(join(tmpdir(), p.slice(5)));
+  }
+  for (const c of candidates) {
+    try { return readFileSync(c, 'utf8'); } catch { /* try the next form */ }
+  }
+  return null;
+}
+
+// Writes that are the owner's alone. All agents share the owner's GitHub
+// account, so the API would let an agent click "Approve" on a production
+// deploy, or loosen protection, for him. Reads stay allowed.
+const PROTECTED_MUTATIONS = /\b(approveDeployments|rejectDeployments|(create|update|delete)Environment|(create|update|delete)BranchProtectionRule|(create|update|delete)RepositoryRuleset)\b/;
+function protectedWrite(label, path, method) {
+  const v = [];
+  if (method === 'GET' || method === 'HEAD') return v;
+  if (/(branches\/[^?\s]+\/protection|\/rulesets(\/|$|\?))/.test(path)) {
+    v.push(`\`${label}\` changes repository protection settings`);
+  }
+  // Production deploys wait for the owner's approval (the `production`
+  // environment's required reviewer).
+  if (/(actions\/runs\/[^/?\s]+\/pending_deployments|(^|\/)environments(\/|$|\?))/.test(path)) {
+    v.push(`\`${label}\` approves a deployment or changes an environment's protection, secrets or variables, which is the owner's alone`);
+  }
+  return v;
+}
+
+// curl / wget / Invoke-RestMethod / Invoke-WebRequest against the GitHub API.
+const HTTP_CLIENTS = new Set(['curl', 'wget', 'invoke-restmethod', 'irm', 'invoke-webrequest', 'iwr']);
+function httpViolations(prog, args) {
+  let method = null;
+  let hasBody = false;
+  const urls = [];
+  for (let k = 0; k < args.length; k += 1) {
+    const a = args[k];
+    const lower = a.toLowerCase();
+    if (prog === 'curl' && (a === '-X' || a === '--request')) { method = String(args[k + 1] ?? '').toUpperCase(); k += 1; continue; }
+    if (prog === 'curl' && /^-X./.test(a)) { method = a.slice(2).toUpperCase(); continue; }
+    if (prog === 'curl' && /^--request=/.test(a)) { method = a.slice(10).toUpperCase(); continue; }
+    if (prog === 'curl' && /^(-d|--data(-raw|-binary|-urlencode)?|-F|--form|--json|-T|--upload-file)(=|$)/.test(a)) { hasBody = true; if (!a.includes('=') && !/^-[dFT].+/.test(a)) k += 1; continue; }
+    if (prog === 'curl' && /^-[dFT]./.test(a)) { hasBody = true; continue; }
+    if (prog === 'wget' && /^--method=/.test(a)) { method = a.slice(9).toUpperCase(); continue; }
+    if (prog === 'wget' && /^--(post-data|post-file|body-data|body-file)/.test(a)) { hasBody = true; continue; }
+    if (prog !== 'curl' && prog !== 'wget' && lower === '-method') { method = String(args[k + 1] ?? '').toUpperCase(); k += 1; continue; }
+    if (prog !== 'curl' && prog !== 'wget' && (lower === '-body' || lower === '-infile')) { hasBody = true; k += 1; continue; }
+    if (prog !== 'curl' && prog !== 'wget' && lower === '-uri') { urls.push(String(args[k + 1] ?? '')); k += 1; continue; }
+    if (/api\.github\.com/i.test(a)) urls.push(a);
+  }
+  const effective = method ?? (hasBody ? 'POST' : 'GET');
+  const v = [];
+  for (const u of urls) {
+    const path = u.replace(/^['"]|['"]$/g, '').replace(/^https?:\/\/api\.github\.com/i, '');
+    if (!/api\.github\.com/i.test(u)) continue;
+    v.push(...protectedWrite(`${prog} ${effective} ${u}`, path, effective));
   }
   return v;
 }
@@ -287,11 +404,38 @@ export function evaluate(command) {
   try { cmds = splitCommands(stripHeredocs(command)); } catch { return { violations: [], reports: [] }; }
   const violations = [];
   const reports = [];
+  // A GraphQL mutation can arrive on stdin (a heredoc, which the splitter
+  // strips): look at the raw text whenever it calls the GraphQL API.
+  if (/(\bapi\s+graphql\b|api\.github\.com\/graphql)/i.test(command) && PROTECTED_MUTATIONS.test(command)) {
+    violations.push('a GitHub GraphQL mutation that approves a deployment or changes environment, branch or ruleset protection is the owner\'s alone');
+  }
   cmds.forEach((c, idx) => {
     const nc = normalize(c.words);
     if (!nc) return;
     if (nc.prog === 'git') violations.push(...gitViolations(nc.args));
     if (nc.prog === 'gh') violations.push(...ghViolations(nc.args));
+    if (HTTP_CLIENTS.has(nc.prog)) violations.push(...httpViolations(nc.prog, nc.args));
+    // cmd /c "…", powershell/pwsh -Command "…" | -c "…" | -EncodedCommand <base64 UTF-16LE>
+    const wrapped = [];
+    if (nc.prog === 'cmd') {
+      const ci = nc.args.findIndex((a) => /^\/[ck]$/i.test(a));
+      if (ci >= 0) wrapped.push(nc.args.slice(ci + 1).join(' '));
+    }
+    if (nc.prog === 'powershell' || nc.prog === 'pwsh') {
+      for (let k = 0; k < nc.args.length; k += 1) {
+        const a = nc.args[k].toLowerCase();
+        if (['-command', '-c'].includes(a)) { wrapped.push(nc.args.slice(k + 1).join(' ')); break; }
+        if (['-encodedcommand', '-enc', '-e', '-ec'].includes(a) && nc.args[k + 1]) {
+          try { wrapped.push(Buffer.from(nc.args[k + 1], 'base64').toString('utf16le')); } catch { /* not base64 */ }
+          break;
+        }
+      }
+    }
+    for (const w of wrapped) {
+      const inner = evaluate(w);
+      violations.push(...inner.violations);
+      reports.push(...inner.reports);
+    }
     // A command wrapped by scripts/run-logged.sh (`bash scripts/run-logged.sh <label> -- <cmd...>`).
     const viaRunner = nc.prog === 'run-logged.sh'
       || (['bash', 'sh'].includes(nc.prog) && /(^|[\\/])run-logged\.sh$/.test(nc.args[0] ?? ''));
