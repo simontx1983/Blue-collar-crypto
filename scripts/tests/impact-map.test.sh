@@ -581,6 +581,9 @@ check "tests: a method after an anonymous class stays a method of its class" \
 run "$T" tests bcc-search:app/FxSearchListener.php:13
 check "tests: a changed listener reaches the hooks it is the callback of" \
   '[ "$RC" -eq 0 ] && has "hook   fx_search_ready  <- add_action at bcc-search:app/FxSearchListener.php:18 [changed]"'
+check "tests: a support file passes its strongest match to its loader, not its first" \
+  'has "  run-now       tests/Unit/FxHookStubTest.php" \
+   && has "loads support file tests/Stubs/fx-hook-stub.php, which matched: mentions \"fx_top_changed\""'
 
 run "$T" tests bcc-core:src/FxRepo.php:22
 check "tests: a changed private helper reaches the methods of its class that call it" \
