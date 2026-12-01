@@ -55,7 +55,7 @@ These docs are canonical on GitHub at <https://github.com/simontx1983/Blue-colla
 7. **Contract changes.**
    - A REST response change updates the PHP builder, the contract (as `v1.NEXT`) and `bcc-frontend/src/lib/api/types.ts` together.
    - A PR that adds a route merges immediately before its contract PR.
-8. **Git.** Never force-push a pushed branch; never skip hooks; no closing keywords in commit messages (write "Relates to #N"); never delete `*/dev-*` branches; quote SHAs only from printed output.
+8. **Git.** Never force-push a pushed branch; never skip hooks; never `gh pr merge --admin` or change branch protection; no closing keywords in commit messages (write "Relates to #N"); never delete `*/dev-*` branches; quote SHAs only from printed output. Claude Code enforces the bypass rules with a hook; Codex follows them by convention.
 9. **Product principles.** Never about price. No streak or nudge copy. No public verification, claim or join dates. Never show wallet addresses to other users. See [PROJECT.md](docs/ai/PROJECT.md) and [DECISIONS.md](docs/ai/DECISIONS.md), and don't reverse a decision without the owner.
 
 ## Checks to run before pushing
@@ -69,6 +69,8 @@ The development PC is shared, so run only the checks that touch your change, **o
 | bcc-frontend | `npm run typecheck`; `npm run lint` (this is `next lint`, not `npx eslint`); `npm test -- <touching test files>` |
 | Operator-facing copy (frontend or PHP strings) | `bash scripts/cadence-pressure-guard.sh` from the umbrella root, before merging |
 | Umbrella docs or contract | `php scripts/contract-parity-guard.php`, `php scripts/schema-drift-guard.php`, `php scripts/subsystem-count-guard.php`. They need the plugin trees under `app/public/wp-content/plugins/`, and exit 2 without them |
+
+**Keep the whole test output and the real exit code.** Run tests, lint and type checks through the umbrella's `scripts/run-logged.sh`: `bash <umbrella>/scripts/run-logged.sh <label> -- <command>`. It saves the complete output to `~/.agent-logs/<repo>/` (outside every repo), prints the last lines and a `run-logged: exit=<code> … log=<path>` verdict line, and exits with the command's own status. Read or grep the log for failures. Never pipe test output into `tail` or `head`: the pipeline reports tail's exit status, not the test's.
 
 The plugins commit `vendor/` built without dev tools, so a local `composer install` for tests dirties tracked `vendor/composer/*` files. Restore them before committing with `git checkout -- vendor && git clean -fd vendor`, and never run `composer dump-autoload` ([CONVENTIONS.md §7](docs/ai/CONVENTIONS.md#7-testing)).
 
