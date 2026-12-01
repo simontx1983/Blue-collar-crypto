@@ -237,7 +237,11 @@ it reads the trees each time and writes nothing.
    unresolved.
 
 A PHP file under `tests/` that is not a `*Test.php` (a stub or a fake) is not
-a test: its matches go to the tests that load it by name.
+a test. Its strongest match goes to the tests that load it: by `require` or
+`include`, by a quoted path to it, or by using a class it declares. The
+name alone, in prose, is not enough. A suite's phpunit `bootstrap=` file
+loads for every test in that suite, so a match there is listed as
+`suite-bootstrap` rather than naming every test.
 
 **Commands.** These come from each plugin's `composer.json` scripts and the
 `<directory>` entries of the phpunit config each script uses:
@@ -290,6 +294,7 @@ the list; they never drop a test.
 - fixtures that are unreadable, match no route, or are loaded by no test
   (`fixture-unreadable`, `fixture-no-route`, `fixture-unloaded`);
 - support files no test loads (`support-file-unloaded`);
+- a suite bootstrap that matches: it loads for every test in the suite (`suite-bootstrap`);
 - names not searched as text (`mention-not-searched`);
 - targets not found (`target-not-found`).
 

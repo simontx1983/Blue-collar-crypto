@@ -478,6 +478,7 @@ check "tests: a use line is not a text mention, and a later code line wins over 
    && has "  worth-running tests/Unit/FxTopEndpointWiringTest.php" \
    && has "[mention-path] mentions \"FxTopEndpoint\" (file bcc-trust:app/FxTopEndpoint.php): source scan, a quoted path to the file  (bcc-trust:tests/Unit/FxTopEndpointWiringTest.php:12)"'
 check "tests: a support file whose only match is a comment passes nothing to its loaders" '! has "FxCommentStubTest"'
+check "tests: naming a support file in prose is not loading it" '! has "FxStubsWordTest"'
 check "tests: a listener of a hook the change fires is worth running" \
   'has "  worth-running tests/Unit/FxSearchListenerTest.php  [composer test]"'
 check "tests: a test naming a changed hook in code is run-now" \
@@ -602,6 +603,10 @@ check "tests: the --filter names the test class, not a stub class declared befor
 run_strict "$T" tests bcc-core:src/FxAnon.php:20
 check "tests: a method after an anonymous class stays a method of its class" \
   '[ "$RC" -eq 0 ] && [ -z "$ERR" ] && has "narrowed by its changed lines to FxAnon::second()" && has "  run-now       tests/FxAnonTest.php"'
+check "tests: a suite bootstrap that matches is a note, not a reason to name every test that says bootstrap" \
+  'has "[suite-bootstrap] bcc-core:tests/bootstrap.php  | the bootstrap of the test suite matched" && ! has "FxBootWordTest"'
+check "tests: a support class a test uses by name (autoloaded) is credited to that test" \
+  'has "[map] loads support file tests/Support/FxFakeClock.php, which matched: references FxAnon::second() (static call)  (bcc-core:tests/FxClockTest.php:6)"'
 
 run "$T" tests bcc-search:app/FxSearchListener.php:13
 check "tests: a changed listener reaches the hooks it is the callback of" \

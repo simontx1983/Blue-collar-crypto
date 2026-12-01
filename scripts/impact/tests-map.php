@@ -796,15 +796,52 @@ function it_support_files(array &$ctx): void
         if ($c['reasons'][0]['source'] === 'mention-comment') {
             continue;
         }
+        $first = $c['reasons'][0];
+        // phpunit loads a suite's bootstrap for every test in the suite: a
+        // match there is a note, not a reason to name each test.
+        $suites = $ctx['suites'] ??= it_php_suites($ctx['repos']);
+        $bootOf = array_values(array_filter($suites[$c['repo']] ?? [], static fn ($s) => $s['bootstrap'] === $c['rel']));
+        if ($bootOf !== []) {
+            $ctx['unresolved'][] = ['kind' => 'suite-bootstrap', 'subject' => "{$c['repo']}:{$c['rel']}",
+                'detail' => "the bootstrap of the " . implode(', ', array_column($bootOf, 'script'))
+                    . " suite matched ({$first['text']}): it loads for every test in the suite, which CI runs in full"];
+            continue;
+        }
+        // A test loads a support file by requiring it, by a quoted path to
+        // it, or by using a class it declares; the bare name in prose is not
+        // enough.
         $stem = basename($c['rel'], '.php');
-        $loaders = [];
-        foreach ($ctx['php'] as $f) {
-            if ($f['test'] && $f['repo'] === $c['repo'] && substr($f['rel'], -8) === 'Test.php'
-                && strpos((string) $f['src'], $stem) !== false) {
-                $loaders[] = [$f['rel'], it_first_line((string) $f['src'], $stem)];
+        $declared = [];
+        foreach ($ctx['php'] as $sf) {
+            if ($sf['repo'] === $c['repo'] && $sf['rel'] === $c['rel']) {
+                foreach ($sf['classes'] as $cl) {
+                    if ($cl['fqcn'] !== null) {
+                        $declared[strtolower((string) $cl['fqcn'])] = true;
+                    }
+                }
             }
         }
-        $first = $c['reasons'][0];
+        $byPath = '/(?:\b(?:require|include)(?:_once)?\b[^;\n]*' . preg_quote($stem, '/') . '|[\'"][^\'"\n]*' . preg_quote($stem, '/') . '\.php[\'"])/';
+        $loaders = [];
+        foreach ($ctx['php'] as $f) {
+            if (!$f['test'] || $f['repo'] !== $c['repo'] || substr($f['rel'], -8) !== 'Test.php') {
+                continue;
+            }
+            $line = null;
+            if (preg_match($byPath, (string) $f['src'], $pm, PREG_OFFSET_CAPTURE) === 1) {
+                $line = substr_count((string) $f['src'], "\n", 0, (int) $pm[0][1]) + 1;
+            } else {
+                foreach ($f['refs'] as $r) {
+                    if (isset($declared[strtolower((string) $r['fqcn'])])) {
+                        $line = (int) $r['line'];
+                        break;
+                    }
+                }
+            }
+            if ($line !== null) {
+                $loaders[] = [$f['rel'], $line];
+            }
+        }
         foreach ($loaders as [$rel, $line]) {
             it_candidate($ctx, $c['repo'], $rel, $first['source'],
                 "loads support file {$c['rel']}, which matched: {$first['text']}", "{$c['repo']}:{$rel}:{$line}",
@@ -2456,7 +2493,7 @@ function it_first_line(string $src, string $needle): int
  * phpunit and the <directory> entries of the configs they use.
  *
  * @param array<string, array{abs: string, rel: string}> $repos
- * @return array<string, list<array{script: string, dirs: list<string>, config: string}>>
+ * @return array<string, list<array{script: string, dirs: list<string>, config: string, bootstrap: ?string}>>
  */
 function it_php_suites(array $repos): array
 {
@@ -2475,7 +2512,9 @@ function it_php_suites(array $repos): array
                 : (is_file($r['abs'] . '/phpunit.xml') ? 'phpunit.xml' : 'phpunit.xml.dist');
             $xml = (string) @file_get_contents($r['abs'] . '/' . $config);
             preg_match_all('#<directory[^>]*>\s*([^<]+?)\s*</directory>#', (string) (preg_replace('#<source>.*?</source>|<coverage>.*?</coverage>#s', '', $xml)), $dm);
-            $out[$repo][] = ['script' => (string) $script, 'dirs' => array_map(static fn ($d) => rtrim($d, '/') . '/', $dm[1]), 'config' => $config];
+            $boot = preg_match('/\bbootstrap="([^"]+)"/', $xml, $bm) === 1 ? (string) preg_replace('#^\./#', '', $bm[1]) : null;
+            $out[$repo][] = ['script' => (string) $script, 'dirs' => array_map(static fn ($d) => rtrim($d, '/') . '/', $dm[1]),
+                'config' => $config, 'bootstrap' => $boot];
         }
     }
     return $out;
