@@ -814,14 +814,29 @@ function it_support_files(array &$ctx): void
         // it, or by using a class it declares; the bare name in prose is not
         // enough.
         $stem = basename($c['rel'], '.php');
-        $declared = [];
+        // Only a namespaced class that this one support file declares: stub
+        // files re-declare global stand-ins (`WP_REST_Request`) that many
+        // tests use without loading this particular file.
+        // Stand-ins for real plugin classes (the same name in a source file)
+        // do not count either: tests using the real class do not load this.
+        $declaredBy = [];
+        $inSource = [];
         foreach ($ctx['php'] as $sf) {
-            if ($sf['repo'] === $c['repo'] && $sf['rel'] === $c['rel']) {
-                foreach ($sf['classes'] as $cl) {
-                    if ($cl['fqcn'] !== null) {
-                        $declared[strtolower((string) $cl['fqcn'])] = true;
-                    }
+            foreach ($sf['classes'] as $cl) {
+                if ($cl['fqcn'] === null || strpos((string) $cl['fqcn'], '\\') === false) {
+                    continue;
                 }
+                if (!$sf['test']) {
+                    $inSource[strtolower((string) $cl['fqcn'])] = true;
+                } elseif ($sf['repo'] === $c['repo']) {
+                    $declaredBy[strtolower((string) $cl['fqcn'])][$sf['rel']] = true;
+                }
+            }
+        }
+        $declared = [];
+        foreach ($declaredBy as $fq => $files) {
+            if (count($files) === 1 && isset($files[$c['rel']]) && !isset($inSource[$fq])) {
+                $declared[$fq] = true;
             }
         }
         $byPath = '/(?:\b(?:require|include)(?:_once)?\b[^;\n]*' . preg_quote($stem, '/') . '|[\'"][^\'"\n]*' . preg_quote($stem, '/') . '\.php[\'"])/';
