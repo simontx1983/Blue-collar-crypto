@@ -149,7 +149,9 @@ jobs:
       # (scripts/impact/bcc-impact.php): route matching (registration order,
       # module-constant paths, method mismatch, ambiguity), the contract
       # join, the hook map and the unresolved lists, plus renamed, removed,
-      # reordered and newly ambiguous routes. Synthetic fixture only
+      # reordered and newly ambiguous routes, and the `tests` command
+      # (candidate tests from map links, source scans, vi.mock paths and
+      # copied contract fixtures, in tiers). Synthetic fixture only
       # (scripts/tests/fixtures/impact), independent of the sibling
       # checkouts above; no network.
       - name: Impact map regressions
