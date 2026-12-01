@@ -2420,6 +2420,29 @@ function it_php_suites(array $repos): array
 }
 
 /**
+ * The class a `--filter` must name for a PHP test file: the one named like
+ * the file (PHPUnit's own rule), else the last one ending in `Test`, else
+ * the file's basename. Test files often declare stub classes first.
+ *
+ * @param array<string, mixed> $f
+ */
+function it_test_class(array $f): string
+{
+    $base = basename((string) $f['rel'], '.php');
+    $suffixed = null;
+    foreach ($f['classes'] as $c) {
+        $name = (string) ($c['name'] ?? '');
+        if (strcasecmp($name, $base) === 0) {
+            return $name;
+        }
+        if (substr($name, -4) === 'Test') {
+            $suffixed = $name;
+        }
+    }
+    return $suffixed ?? $base;
+}
+
+/**
  * @param array<string, mixed> $ctx
  * @return array<string, mixed>
  */
@@ -2433,7 +2456,7 @@ function it_report(array $ctx): array
     $testClass = [];
     foreach ($ctx['php'] as $f) {
         if ($f['test']) {
-            $testClass["{$f['repo']}:{$f['rel']}"] = $f['classes'][0]['name'] ?? null;
+            $testClass["{$f['repo']}:{$f['rel']}"] = it_test_class($f);
         }
     }
     foreach ($ctx['candidates'] as $key => $c) {

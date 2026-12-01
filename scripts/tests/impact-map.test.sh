@@ -573,6 +573,8 @@ run "$T" tests bcc-core:src/FxSorter.php:16
 check "tests: an in-class call through a callable [self::class, m] is followed" \
   '[ "$RC" -eq 0 ] && has "narrowed by its changed lines to FxSorter::compareRows(), and the methods of its class that call them: sorted()" \
    && has "  run-now       tests/FxSorterTest.php"'
+check "tests: the --filter names the test class, not a stub class declared before it" \
+  'has "run run-now (bcc-core root, test, 2): composer test -- --filter '"'"'FxSorterTest|FxStubFirstTest'"'"'" && ! has "Permissions"'
 
 run_strict "$T" tests bcc-core:src/FxAnon.php:20
 check "tests: a method after an anonymous class stays a method of its class" \
