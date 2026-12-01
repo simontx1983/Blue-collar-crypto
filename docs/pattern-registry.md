@@ -798,8 +798,8 @@ The two-counter-class split is intentional and not a §V.17–§V.21 violation �
   overdue) →
   `BCC\Trust\Core\Services\CronService::systemRequirementsNotice`
   ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CronService.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CronService.php)).
-  Mirrored at [`bcc-trust.php#L1175-L1180`](../app/public/wp-content/plugins/bcc-trust/bcc-trust.php#L1175)
-  and [`DisputeScheduler.php#L857-L870`](../app/public/wp-content/plugins/bcc-trust/app/Domain/Disputes/Services/DisputeScheduler.php#L857).
+  Mirrored at [`bcc-trust.php#L2705-L2725`](../app/public/wp-content/plugins/bcc-trust/bcc-trust.php#L2705)
+  and [`DisputeScheduler.php#L667-L683`](../app/public/wp-content/plugins/bcc-trust/app/Domain/Disputes/Services/DisputeScheduler.php#L667).
   Pattern: detect `DISABLE_WP_CRON`, check `wp_next_scheduled($hook)
   < time() - $threshold`, render notice with `*/N * * * * curl -s
   {site_url}/wp-cron.php?doing_wp_cron >/dev/null 2>&1`. Threshold
