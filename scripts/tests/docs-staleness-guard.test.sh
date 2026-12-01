@@ -114,13 +114,28 @@ if [ "$(echo "$OUT" | grep -c 'broken-anchor')" = "1" ]; then ok "only the bad o
 CASES=$((CASES + 1))
 echo "case 4: a missing local path is reported; a gitignored one is not"
 R="$TMP/paths"; make_root "$R" trees
-( cd "$R" && git init -q . && printf 'ignored-dir/\n' > .gitignore ) >/dev/null 2>&1
-printf '# P\n\nReal: `scripts/docs-staleness-guard.php`. Gone: `scripts/nope.php`. Ignored: `ignored-dir/out.txt`.\n' \
+# ⚠⚠ THE IGNORED PATH MUST BE ONE THE PLAIN-PATH RULE CAN SEE. It cited
+# `ignored-dir/out.txt` before, which the regex never matches (only the
+# gitignore-allowlisted prefixes docs|scripts|.github|.claude), so the
+# assertion held whether or not the filter existed. `scripts/out/` is inside
+# an allowlisted prefix, so deleting the filter now turns this case red.
+( cd "$R" && git init -q . && printf 'scripts/out/\n' > .gitignore ) >/dev/null 2>&1
+printf '# P\n\nReal: `scripts/docs-staleness-guard.php`. Gone: `scripts/nope.php`. Ignored: `scripts/out/x.txt`.\n' \
   > "$R/docs/p.md"
 OUT="$(run_guard "$R")"
 if echo "$OUT" | grep -q "scripts/nope.php"; then ok "missing path detected"; else fail "missing path missed"; fi
-if echo "$OUT" | grep -q "ignored-dir/out.txt"; then fail "gitignored path reported"; else ok "gitignored path filtered"; fi
+if echo "$OUT" | grep -q "scripts/out/x.txt"; then fail "gitignored path reported"; else ok "gitignored path filtered"; fi
+if echo "$OUT" | grep -q "git ignores them by design"; then ok "and says it filtered one"; else fail "no filter note"; fi
 if echo "$OUT" | grep -q "docs-staleness-guard.php"; then fail "existing path reported"; else ok "existing path not reported"; fi
+
+# ⚠ The allowlist coupling, pinned. The plain-path prefixes are exactly
+# the ones the umbrella .gitignore re-includes; widen them to a denied
+# prefix and the deny-all would hide every miss there silently.
+if grep -qE "preg_match_all\('/\`\(\(\?:docs\|scripts\|\\\\.github\|\\\\.claude\)" "$GUARD"; then
+  ok "plain-path prefixes still match the gitignore allowlist"
+else
+  fail "plain-path prefixes changed — re-check the gitignore coupling before widening"
+fi
 
 # ── 5. repo:path citation, trees PRESENT ─────────────────────────────────
 CASES=$((CASES + 1))
@@ -143,6 +158,20 @@ OUT="$(run_guard "$R")"
 if echo "$OUT" | grep -q "SKIPPED"; then ok "says SKIPPED"; else fail "no SKIPPED line"; fi
 if echo "$OUT" | grep -q "missing-repo-path"; then fail "false finding with trees absent"; else ok "no false repo:path finding"; fi
 if echo "$OUT" | grep -q "bcc-core not checked out"; then ok "names the missing tree"; else fail "reason not named"; fi
+# ⚠⚠ THE SIBLING-TREE LINK GATE, pinned. This is the fix for the 132
+# false broken links, and the case never asserted it: it only checked that
+# no repo:path finding appeared. Deleting the gate left the harness green.
+if echo "$OUT" | grep -q "broken-link"; then
+  fail "a link into an absent sibling tree was reported as broken"
+else
+  ok "sibling-tree link not reported as broken"
+fi
+# ...and counted, so "not reported" cannot mean "not noticed".
+if echo "$OUT" | grep -qE "plus [1-9][0-9]* link\(s\)/path\(s\) that resolve into a sibling checkout"; then
+  ok "counted as into-tree"
+else
+  fail "into-tree count is zero or missing"
+fi
 # ⚠ and a SKIPPED run must not read as a CI pass
 if echo "$OUT" | grep -q "not a CI pass"; then ok "says a local SKIPPED is not a CI pass"; else fail "missing the CI note"; fi
 
@@ -166,7 +195,58 @@ printf '# A\n\n`Logger::vanished()` is ambiguous now. `some_function()` names no
   > "$R/docs/a.md"
 OUT="$(run_guard "$R")"
 if echo "$OUT" | grep -q "missing-symbol"; then fail "guessed an ambiguous class"; else ok "ambiguous class not guessed"; fi
-if echo "$OUT" | grep -qE "symbols checked \(.*not checked\)"; then ok "unchecked symbols counted"; else fail "no unchecked count"; fi
+# ⚠ The COUNT, not the label: the old assertion grepped a phrase the
+# summary prints on every run, so it held even when nothing was declined.
+if echo "$OUT" | grep -qE "[1-9][0-9]* ambiguous name"; then
+  ok "the ambiguous name is counted as declined"
+else
+  fail "ambiguous count is zero — the duplicate basename was not declined"
+fi
+if echo "$OUT" | grep -qE "[1-9][0-9]* no class in the citation"; then
+  ok "the bare function() is counted as unchecked"
+else
+  fail "bare function() not counted"
+fi
+
+# ── 8b. a branch name is not a path, and a sibling path is not missing ───
+CASES=$((CASES + 1))
+echo 'case 8b: a docs/-prefixed branch name and a sibling-repo path are not reported'
+R="$TMP/soft"; make_root "$R" trees
+# A path that exists ONLY in a sibling checkout, cited in plain form with the
+# repo named in the prose -- which is how the docs cite them. 10 of the first
+# CI run's 12 non-archive findings were exactly this.
+mkdir -p "$R/app/public/wp-content/plugins/bcc-trust/scripts"
+printf '#!/bin/sh\n' > "$R/app/public/wp-content/plugins/bcc-trust/scripts/only-in-trust.sh"
+printf '# S\n\nbcc-trust has `scripts/only-in-trust.sh`. Work on branch `docs/some-branch`. Gone: `scripts/really-gone.sh`.\n' \
+  > "$R/docs/s.md"
+OUT="$(run_guard "$R")"
+if echo "$OUT" | grep -q "scripts/only-in-trust.sh"; then
+  fail "a path that exists in a sibling checkout was reported missing"
+else
+  ok "sibling-repo path resolved, not reported"
+fi
+if echo "$OUT" | grep -qE "[1-9][0-9]* plain path\(s\) found in a sibling checkout"; then
+  ok "and counted"
+else
+  fail "sibling-path count is zero"
+fi
+if echo "$OUT" | grep -q "docs/some-branch"; then
+  fail "a git branch name was reported as a missing path"
+else
+  ok "branch name not reported"
+fi
+if echo "$OUT" | grep -qE "[1-9][0-9]* .docs/.-prefixed branch name"; then
+  ok "and counted"
+else
+  fail "branch-name count is zero"
+fi
+# ⭐ CONTROL: a path that exists nowhere is still reported, so the three
+# exemptions above cannot be satisfied by a rule that reports nothing.
+if echo "$OUT" | grep -q "scripts/really-gone.sh"; then
+  ok "a genuinely missing path is still reported"
+else
+  fail "the control path was not reported"
+fi
 
 # ── 9. snapshot age, with an injected clock ──────────────────────────────
 CASES=$((CASES + 1))
@@ -182,13 +262,30 @@ if [ "$(echo "$OUT" | grep -c 'stale-snapshot')" = "1" ]; then ok "fresh one not
 OUT2="$(NOW=2026-12-01 DAYS=3650 run_guard "$R")"
 if echo "$OUT2" | grep -q "stale-snapshot"; then fail "threshold ignored"; else ok "threshold honoured"; fi
 
-# ── 10. CRLF docs behave exactly like LF ─────────────────────────────────
+# ── 10. CRLF and LF produce the SAME report ──────────────────────────────
 CASES=$((CASES + 1))
-echo "case 10: a CRLF doc is read like an LF one"
+echo "case 10: a CRLF doc and an LF doc give identical findings"
+# ⚠⚠ HONEST ABOUT WHAT THIS PINS. The review showed the old case could
+# not fail: with read_lines() reduced to an LF-only split, every rule still
+# matched, because each one is bounded by a backtick, a paren or a character
+# class that excludes \r. So this does NOT pin read_lines(); it pins the
+# PROPERTY that the two encodings agree, which is what a reader cares about,
+# and it would catch a future rule that captures to end-of-line.
+#
+# read_lines() stays as defence for exactly that future rule. It is not
+# claimed to be test-pinned, here or in the PR.
 R="$TMP/crlf"; make_root "$R" trees
-printf '# C\r\n\r\nGone: `scripts/nope-crlf.php`.\r\n' > "$R/docs/c.md"
+R2="$TMP/lf"; make_root "$R2" trees
+printf '# C\r\n\r\nGone: `scripts/nope-crlf.php`. See [x](missing-crlf.md#h).\r\n' > "$R/docs/c.md"
+printf '# C\n\nGone: `scripts/nope-crlf.php`. See [x](missing-crlf.md#h).\n'       > "$R2/docs/c.md"
 OUT="$(run_guard "$R")"
+OUT2="$(run_guard "$R2")"
 if echo "$OUT" | grep -q "scripts/nope-crlf.php"; then ok "CRLF citation detected"; else fail "CRLF citation missed"; fi
+if [ "$(echo "$OUT" | grep -cE '^  docs/c\.md:')" = "$(echo "$OUT2" | grep -cE '^  docs/c\.md:')" ]; then
+  ok "CRLF and LF report the same number of findings"
+else
+  fail "CRLF and LF disagree: $(echo "$OUT" | grep -cE '^  docs/c\.md:') vs $(echo "$OUT2" | grep -cE '^  docs/c\.md:')"
+fi
 
 # ── 11. external links counted, never fetched ────────────────────────────
 CASES=$((CASES + 1))

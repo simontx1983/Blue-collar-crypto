@@ -3,9 +3,9 @@
  * DOCS-STALENESS GUARD — do the docs still point at things that exist?
  *
  * ── WHY THIS EXISTS ─────────────────────────────────────────────────────
- * `docs/`, `docs/ai/`, CLAUDE.md and AGENTS.md are what a new agent or
- * engineer reads before touching anything, and they cite the code by path
- * and by symbol. A citation that has rotted is worse than a missing one: it
+ * `docs/`, `docs/ai/`, CLAUDE.md, AGENTS.md and README.md are what a new
+ * agent or engineer reads before touching anything, and they cite the code
+ * by path and by symbol. A citation that has rotted is worse than a missing one: it
  * reads as current, so the reader goes looking, finds nothing, and either
  * guesses or reinvents. Nothing in this repo checked them.
  *
@@ -26,7 +26,10 @@
  *   2. plain-path citations (`docs/foo.md`, `scripts/bar.php`) exist;
  *   3. `repo:path` citations (`bcc-core:src/Log/Logger.php`) exist;
  *   4. cited SYMBOLS (`Class::method`) still appear in the file that class
- *      names -- resolved through a basename index of the four trees;
+ *      names -- resolved through a basename index of the four trees. ⚠ The
+ *      file is resolved from the CLASS, never from a path cited nearby: the
+ *      "beside a cited file" rule it replaced checked 2 spans out of 885,
+ *      because these docs name classes and paths in separate breaths;
  *   5. the age of each snapshot-dated doc.
  *
  * ⚠ Checks 3 and 4 need the plugin trees, which a bare umbrella checkout
@@ -74,13 +77,26 @@ const SNAPSHOT_STALE_DAYS = 30;
 /**
  * Floor below which the tree looks truncated. Mirrors
  * dead-file-scan.php's MIN_CANDIDATE_FILES and exists for the same reason:
- * a scan over nothing finds nothing and reads as a pass. On 2026-12-01
- * there were 71 files in scope (69 under docs/, plus CLAUDE.md and
- * AGENTS.md), so this floor is well below today's size.
+ * a scan over nothing finds nothing and reads as a pass. On 2026-12-01 CI
+ * scanned 72 files (69 under docs/, plus CLAUDE.md, AGENTS.md and
+ * README.md), so this floor is well below today's size.
  */
 const MIN_DOC_FILES = 20;
 
-$STALE_DAYS = (int) (getenv('BCC_DOCS_STALE_DAYS') ?: (string) SNAPSHOT_STALE_DAYS);
+// ⚠ `?:` would read "0" as empty and silently restore the 30-day default,
+// so a caller asking for "report every snapshot" would get the opposite of
+// what they asked for. An unparseable value is REFUSED rather than
+// defaulted: a threshold that quietly is not the one you set is worse than
+// no threshold.
+$daysRaw = getenv('BCC_DOCS_STALE_DAYS');
+if ($daysRaw === false || trim($daysRaw) === '') {
+    $STALE_DAYS = SNAPSHOT_STALE_DAYS;
+} elseif (preg_match('/^\d+$/', trim($daysRaw)) === 1) {
+    $STALE_DAYS = (int) trim($daysRaw);
+} else {
+    fwrite(STDERR, "docs-staleness-guard: BCC_DOCS_STALE_DAYS must be a whole number of days, got: {$daysRaw}\n");
+    exit(1);
+}
 
 /**
  * "Now", injectable.
@@ -106,6 +122,15 @@ const REPO_PREFIXES = [
     'bcc-search'   => 'app/public/wp-content/plugins/bcc-search',
     'bcc-frontend' => 'bcc-frontend',
 ];
+
+/**
+ * Where a plugin OTHER than the four lives.
+ *
+ * ⚠ A doc may link into a third-party plugin that CI never checks out
+ * (PeepSo's own files, for one). That is unverifiable here, not broken, and
+ * reporting it teaches a reader to skim the list.
+ */
+const FOREIGN_PLUGIN_PREFIX = 'app/public/wp-content/plugins/';
 
 /** Docs that carry a `Snapshot: YYYY-MM-DD` marker. */
 const SNAPSHOT_GLOBS = ['docs/ai/README.md', 'docs/ai/CURRENT_STATE.md', 'docs/ai/ROADMAP.md'];
@@ -225,12 +250,67 @@ $counts = [
     'symbols_unchecked' => 0,
     'snapshots'        => 0,
     'into_trees'       => 0,
+    'paths_in_sibling' => 0,
+    'branch_names'     => 0,
+    'foreign_plugin'   => 0,
+    'sym_no_class'     => 0,
+    'sym_no_file'      => 0,
+    'sym_ambiguous'    => 0,
 ];
+
+/**
+ * Findings in `docs/archive/**`, reported apart from the rest.
+ *
+ * @var list<array{file: string, line: int, kind: string, detail: string}> $archived
+ */
+$archived = [];
+
+/**
+ * ⚠ `docs/archive/**` is reported SEPARATELY, because archived docs are
+ * frozen by design: they describe what was true when they were written and
+ * nobody is going to repair their citations. 40 of the first run's 52
+ * missing paths were in there, which is how a list stops being read.
+ */
+function is_archived(string $file): bool
+{
+    return strpos($file, 'docs/archive/') === 0;
+}
 
 function finding(string $file, int $line, string $kind, string $detail): void
 {
-    global $findings;
-    $findings[] = ['file' => $file, 'line' => $line, 'kind' => $kind, 'detail' => $detail];
+    global $findings, $archived;
+    $row = ['file' => $file, 'line' => $line, 'kind' => $kind, 'detail' => $detail];
+    if (is_archived($file)) {
+        $archived[] = $row;
+
+        return;
+    }
+    $findings[] = $row;
+}
+
+/**
+ * Does this plain path exist in exactly one sibling checkout?
+ *
+ * ⚠⚠ THE DOCS CITE SIBLING FILES IN PLAIN FORM. "bcc-trust's
+ * `scripts/phpstan-local.sh`", "Each plugin repo has
+ * `.github/workflows/deploy.yml`" — the repo is named in the PROSE, not in
+ * the span, so the path looks umbrella-local and is not. 11 of the first
+ * CI run's 12 non-archive missing paths were this, every one of them a file
+ * that does exist in that sibling's main.
+ *
+ * Resolved against the trees rather than guessed from the sentence: if
+ * exactly one sibling has it, the citation is sound. Several, and it is
+ * still sound — "each plugin repo has X" is true of all of them.
+ */
+function exists_in_sibling(string $root, string $rel): bool
+{
+    foreach (REPO_PREFIXES as $prefix) {
+        if (is_dir($root . '/' . $prefix) && file_exists($root . '/' . $prefix . '/' . $rel)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 $docFiles = collect_docs($REPO_ROOT);
@@ -311,6 +391,16 @@ foreach ($docFiles as $rel) {
                         $counts['into_trees']++;
                         continue;
                     }
+                    // ⚠ A plugin that is NOT one of the four is never checked
+                    // out, here or in CI, so its files cannot be verified
+                    // either way. Unverifiable, not broken.
+                    if ($targetRel !== null
+                        && strpos($targetRel, FOREIGN_PLUGIN_PREFIX) === 0
+                        && !points_into_tree($targetRel)
+                    ) {
+                        $counts['foreign_plugin']++;
+                        continue;
+                    }
                     if ($targetRel === null || !file_exists($REPO_ROOT . '/' . $targetRel)) {
                         finding($rel, $lineNo, 'broken-link', $target);
                         continue;
@@ -374,22 +464,52 @@ foreach ($docFiles as $rel) {
         }
 
         // ── 2. plain-path citations, umbrella-local ─────────────────────
-        if (preg_match_all('/`((?:docs|scripts|\.github|\.claude)\/[A-Za-z0-9_.\/-]+)`/', $line, $mm) > 0) {
-            foreach ($mm[1] as $p) {
-                $p = rtrim($p, '.,;:');
-                // A trailing slash means a directory; both are checked by
-                // file_exists().
+        // ⚠ The prefixes here are exactly the ones the umbrella `.gitignore`
+        // RE-INCLUDES (`/*` denies, then `!/docs/ !/scripts/ !/.claude/
+        // !/.github/`). That is why the gitignore filter below is safe:
+        // every candidate is already inside an allowlisted prefix. ⛔ Widen
+        // this to `app/` or `bcc-frontend/` and the deny-all would hide every
+        // miss there — see the harness case that fails if you do.
+        if (preg_match_all('/`((?:docs|scripts|\.github|\.claude)\/[A-Za-z0-9_.\/-]+)`/', $line, $mm, PREG_OFFSET_CAPTURE) > 0) {
+            foreach ($mm[1] as $hit) {
+                $p      = rtrim($hit[0], '.,;:');
+                $offset = (int) $hit[1];
                 $counts['paths']++;
+
+                // ⚠ A git BRANCH name, not a path. `docs/`-prefixed branches
+                // are a house convention, so "branch `docs/foo-bar`" reads as
+                // a citation of a directory that never existed.
+                $before = substr($line, 0, max(0, $offset - 1));
+                if (preg_match('/\bbranch(?:es)?\s*$/i', rtrim($before, " \t`")) === 1) {
+                    $counts['branch_names']++;
+                    continue;
+                }
+
                 if (!$treesPresent && points_into_tree($p)) {
                     $counts['into_trees']++;
                     continue;
                 }
-                if (!file_exists($REPO_ROOT . '/' . $p)) {
-                    // Held back, not reported yet: a path git IGNORES by
-                    // design is not a stale citation, and that is one batched
-                    // question rather than one call per path.
-                    $pathCandidates[] = ['file' => $rel, 'line' => $lineNo, 'path' => $p];
+                if (file_exists($REPO_ROOT . '/' . $p)) {
+                    continue;
                 }
+
+                // ⚠ Before calling it missing: the docs cite SIBLING files in
+                // plain form, with the repo named in the prose.
+                if ($treesPresent && exists_in_sibling($REPO_ROOT, $p)) {
+                    $counts['paths_in_sibling']++;
+                    continue;
+                }
+                if (!$treesPresent) {
+                    // Cannot tell whether a sibling holds it. Counted, not
+                    // reported — the same rule the link check follows.
+                    $counts['into_trees']++;
+                    continue;
+                }
+
+                // Held back, not reported yet: a path git IGNORES by design
+                // is not a stale citation, and that is one batched question
+                // rather than one call per path.
+                $pathCandidates[] = ['file' => $rel, 'line' => $lineNo, 'path' => $p];
             }
         }
 
@@ -416,14 +536,27 @@ foreach ($docFiles as $rel) {
             //     a interface named differently);
             //   - a class whose basename matches MORE THAN ONE file -- the
             //     wrong one would produce a confident false finding.
-            if ($sym['class'] === null || !$treesPresent) {
+            if ($sym['class'] === null) {
+                $counts['symbols_unchecked']++;
+                $counts['sym_no_class']++;
+                continue;
+            }
+            if (!$treesPresent) {
                 $counts['symbols_unchecked']++;
                 continue;
             }
 
             $owner = symbol_index($REPO_ROOT)[strtolower($sym['class'])] ?? [];
-            if (count($owner) !== 1) {
+            if ($owner === []) {
+                // A third-party or vendored class, an interface named
+                // differently, or one that has been renamed away.
                 $counts['symbols_unchecked']++;
+                $counts['sym_no_file']++;
+                continue;
+            }
+            if (count($owner) > 1) {
+                $counts['symbols_unchecked']++;
+                $counts['sym_ambiguous']++;
                 continue;
             }
 
@@ -537,6 +670,40 @@ printf(
     $counts['snapshots'],
     $counts['links_external']
 );
+
+// ⚠⚠ "NOT CHECKED" IS BROKEN DOWN BY REASON, so every claim about this
+// check can be read off the guard's own output. The PR that introduced it
+// quoted "792 checked, 0 ambiguous" from a side measurement while the guard
+// on the same trees reports a different split — a number nobody could have
+// contradicted, because the guard did not print it.
+printf(
+    "  symbols not checked: %d no class in the citation, %d no file of that name, %d ambiguous name.\n",
+    $counts['sym_no_class'],
+    $counts['sym_no_file'],
+    $counts['sym_ambiguous']
+);
+
+if ($counts['paths_in_sibling'] > 0 || $counts['branch_names'] > 0 || $counts['foreign_plugin'] > 0) {
+    printf(
+        "  not reported: %d plain path(s) found in a sibling checkout, %d `docs/`-prefixed branch name(s), "
+        . "%d link(s) into a plugin nothing checks out.\n",
+        $counts['paths_in_sibling'],
+        $counts['branch_names'],
+        $counts['foreign_plugin']
+    );
+}
+
+// ⚠ Archived docs, apart. They are frozen by design: they record what was
+// true when they were written, and nobody is going to repair their
+// citations. Printed so they are visible, counted so they are not mistaken
+// for live drift.
+if ($archived !== []) {
+    printf(
+        "%d finding(s) in docs/archive/ are reported separately and are NOT live drift"
+        . " (archived docs are frozen by design).\n",
+        count($archived)
+    );
+}
 
 if ($gitAvailable) {
     if ($ignoredHits > 0) {
@@ -780,7 +947,17 @@ function git_ignored(string $root, array $paths): ?array
     $out = (string) stream_get_contents($pipes[1]);
     fclose($pipes[1]);
     fclose($pipes[2]);
-    proc_close($proc);
+    $status = proc_close($proc);
+
+    // ⚠⚠ THE EXIT STATUS IS THE ANSWER. `proc_open()` succeeds whenever a
+    // shell starts, so without this a missing git (127) or a non-repository
+    // (128) returned an EMPTY set and read as "git answered: nothing is
+    // ignored". The summary then claimed a distinction it could not make.
+    // check-ignore uses 0 = some path ignored, 1 = none; anything else is
+    // not an answer.
+    if ($status !== 0 && $status !== 1) {
+        return null;
+    }
 
     $ignored = [];
     foreach (preg_split("/\r\n|\n/", $out) ?: [] as $l) {

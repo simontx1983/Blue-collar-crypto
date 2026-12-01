@@ -89,6 +89,10 @@ jobs:
       - name: Docs-staleness report (report-only, never blocking)
         run: php scripts/docs-staleness-guard.php
         continue-on-error: true
+        # ⚠ continue-on-error covers a non-zero exit, NOT a hang, and this
+        # step sits in the required guards job. A bound makes "never blocks a
+        # merge" literally true rather than true of exit codes only.
+        timeout-minutes: 2
 
       # Blocking, unlike the step above. The guard cannot fail CI, so its
       # own correctness has to be pinned here: every finding type caught on
