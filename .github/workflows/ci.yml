@@ -133,3 +133,16 @@ jobs:
       - name: auth-cache probe regressions
         run: bash scripts/tests/auth-cache-isolation-probe.test.sh
 
+      # Regression cases for the agent safeguards. scripts/run-logged.sh keeps
+      # a command's complete output and real exit code, masks credential
+      # shapes and expires its own logs. .claude/hooks/bash-guard.mjs blocks
+      # verification bypasses (--no-verify, force pushes, gh pr merge --admin,
+      # protection writes) and must allow commands that only mention them.
+      # Both are used by every agent, so a regression here weakens every
+      # session. Pure bash and node; no network.
+      - name: run-logged regressions
+        run: bash scripts/tests/run-logged.test.sh
+
+      - name: bash-guard hook regressions
+        run: bash scripts/tests/bash-guard.test.sh
+
