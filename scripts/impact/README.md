@@ -283,9 +283,20 @@ Each repo gets cumulative commands, one per suite:
 2. `run-now + worth-running`;
 3. `all`.
 
-A command a wider tier adds nothing to is left out. Run the run-now
-command locally, and the second when the change is broad. The tiers order
-the list; they never drop a test.
+A command a wider tier adds nothing to is left out. The tiers order the
+list; they never drop a test.
+
+**What to run.**
+1. Run the `run-now` command locally first. Run-now holds the tests that
+   name the change, not every test that exercises it: tests of direct
+   callers are worth-running, and callers further out appear only under
+   Unresolved.
+2. When the change alters behaviour other code relies on (not a pure
+   refactor), also run the `run-now + worth-running` command.
+3. Read the Unresolved list. `target-not-found`, `php-caller-not-followed`,
+   `ts-hop-cap` and `suite-bootstrap` mark where the map stopped.
+
+The tool suggests; CI still runs every suite.
 
 **Unresolved, listed explicitly:**
 - dynamic hooks in the reached code (`hook-dynamic`);
@@ -314,7 +325,7 @@ the list; they never drop a test.
   the last candidates (hop 4).
 - A change to a widely shared module (the API client, a response helper
   every endpoint uses) reaches most of a repo's tests. The list is then
-  long by design: start from run-now. Without changed lines, a file target
+  long by design: start from run-now, as above. Without changed lines, a file target
   is all of its declarations, so run-now is broad too; give the lines or
   `--diff`.
 - Narrowing works on declarations, not statements. A changed line anywhere
