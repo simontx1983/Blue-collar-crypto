@@ -138,6 +138,16 @@ jobs:
       - name: bash-guard hook regressions
         run: bash scripts/tests/bash-guard.test.sh
 
+      # Regression cases for the on-request impact map
+      # (scripts/impact/bcc-impact.php): route matching (a literal beats a
+      # parameter, module-constant paths, method mismatch, ambiguity), the
+      # contract join, the hook map and the unresolved lists, plus renamed,
+      # removed and newly ambiguous routes. Synthetic fixture only
+      # (scripts/tests/fixtures/impact), independent of the sibling
+      # checkouts above; no network.
+      - name: Impact map regressions
+        run: bash scripts/tests/impact-map.test.sh
+
       # Rule tests for the ast-grep rule pack (scripts/ast-grep, reporting mode).
       # Synthetic snippets only: each rule must flag its `invalid` cases and
       # leave its look-alike `valid` cases alone. CI deliberately does NOT scan
