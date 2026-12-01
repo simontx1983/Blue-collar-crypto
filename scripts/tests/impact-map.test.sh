@@ -610,7 +610,7 @@ check "tests: a calling function is a worth-running caller; its callers and top-
    && has "[php-caller-not-followed] fx_top_count()  | reached as a caller of the change; 1 site(s) call it in turn, not followed (first: bcc-core:src/fx-functions.php:13)" \
    && has "[php-caller-not-followed] top-level code at bcc-core:src/fx-functions.php:16"'
 check "tests: a stub's stand-ins for a real class or a global class credit no test" \
-  '! has "loads support file tests/Stubs/fx-standin-stubs.php" && ! has "FxRequestTest" \
+  '! has "loads support file tests/Stubs/fx-standin-stubs.php" && ! has "FxRequestTest" && ! has "FxDoubleTest" \
    && has "[support-file-unloaded] bcc-core:tests/Stubs/fx-standin-stubs.php" && has "[support-file-unloaded] bcc-core:tests/Stubs/fx-global-stubs.php"'
 check "tests: a support class a test uses by name (autoloaded) is credited to that test" \
   'has "[map] loads support file tests/Support/FxFakeClock.php, which matched: references FxAnon::second() (static call)  (bcc-core:tests/FxClockTest.php:6)"'
