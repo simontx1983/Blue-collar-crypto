@@ -275,6 +275,8 @@ run "$R" client getThingSearch
 check "a route's order is set by the first registration of its exact path, whatever the method" \
   '[ "$RC" -eq 0 ] && has "GET /bcc/v1/things/search  ->  GET /bcc/v1/things/:id" \
    && has "GET /bcc/v1/things/:id at app/public/wp-content/plugins/bcc-trust/routes.php:27 (its path is first registered at :25); GET /bcc/v1/things/search at app/public/wp-content/plugins/bcc-trust/routes.php:26"'
+check "... a same-file registration for another method shows as the slot note, not as a site" \
+  '! has "POST /bcc/v1/things/:id at"'
 
 # WordPress's order is global: another file registering the same route
 # string (here for POST) may hold its slot first, depending on load order.
@@ -396,7 +398,8 @@ check "... while the unreadable method itself is reported" '[ "$RC" -eq 0 ] && h
 R="$(new_root notice)"
 printf '<?php\nregister_shutdown_function(static function (): void { trigger_error("impact-test-notice", E_USER_NOTICE); });\n' \
   > "$R/notice-prepend.php"
-OUT="$(cd "$R" && php -d error_reporting=-1 -d display_errors=1 -d auto_prepend_file=notice-prepend.php \
+# ./ resolves against the working directory on every OS, whatever include_path is.
+OUT="$(cd "$R" && php -d error_reporting=-1 -d display_errors=1 -d auto_prepend_file=./notice-prepend.php \
   "$IMPACT" summary --json --root . 2>"$TMP/stderr")"
 RC=$?
 ERR="$(cat "$TMP/stderr")"
