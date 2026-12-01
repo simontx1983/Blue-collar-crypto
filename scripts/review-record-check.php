@@ -4,41 +4,65 @@
  *
  * docs/ai/HANDOFF.md requires every PR to carry an independent review,
  * recorded ON THE PR as a comment in the standard format, at the head that
- * gets merged, from an agent other than the implementer (two reviewers for
- * bcc-frontend). A review passed privately between sessions, or in chat,
- * does not count until it is posted on the PR. This script checks the PR as
- * GitHub has it and prints the exact merge command for the head it checked.
+ * gets merged, from an agent other than the implementer (two independent
+ * reviewers for bcc-frontend). A review passed privately between sessions,
+ * or in chat, does not count until it is posted on the PR. This script checks
+ * the PR as GitHub has it and prints the exact merge command for the head it
+ * checked.
  *
  * Usage:
  *   php scripts/review-record-check.php <repo | owner/repo> <pr-number>
  *   php scripts/review-record-check.php --from-json <file>    (tests: a PR snapshot, see below)
  *
  * Exit 0 = PASS: the required reviews are on the PR at its current head.
- * Exit 1 = FAIL: something is missing; each reason is printed.
+ * Exit 1 = FAIL: something is missing or wrong; each reason is printed.
  * Exit 2 = could not check (usage error, gh failure, unreadable input).
  *          Treat as FAIL: never merge on an exit 2.
+ *
+ * Rules, as the script applies them:
+ *   - A review is a comment (or PR review) whose FIRST non-empty line is the
+ *     standard header. Only comments by the repository owner, members or
+ *     collaborators count; the repos are public, so anyone else's header is
+ *     reported and ignored.
+ *   - A first line that starts like a review header but does not parse is a
+ *     FAIL: a malformed CHANGES REQUESTED must not slip through.
+ *   - Per reviewer and kind, the latest APPROVE or CHANGES REQUESTED at the
+ *     current head stands; a COMMENT never replaces it.
+ *   - An approval edited after it was posted does not count: post a new one.
+ *   - The implementer is the "**Implementer:**" list item of the PR body's
+ *     "## Handoff" section; it must appear exactly once and not be the
+ *     template placeholder.
+ *   - Reviewers are identified by the name in their header, so two reviews
+ *     under the same name count as one reviewer.
  *
  * What it cannot see (the coordinator still checks these by hand):
  *   - whether the change is high-risk and needs the owner's approval
  *     (docs/ai/HANDOFF.md "Approval gates");
  *   - whether two differently-named reviewers are really different agents.
- *     All agents share one GitHub account, so identity is what the review
- *     header and the PR body's "**Implementer:**" line say.
+ *     All agents share one GitHub account, so identity is what the header
+ *     and the Handoff say.
  *
  * Snapshot format for --from-json:
- *   {"repo": "bcc-trust", "number": 12, "head": "<40-hex sha>", "isDraft": false,
- *    "body": "<PR body>", "comments": [{"created_at": "...", "body": "..."}]}
+ *   {"repo": "bcc-trust", "number": 12, "head": "<40-hex sha>", "isDraft": false, "state": "OPEN",
+ *    "body": "<PR body>", "comments": [{"created_at": "...", "updated_at": "...", "body": "...",
+ *    "login": "...", "association": "OWNER"}]}
+ *
+ * BCC_GH_CMD overrides the gh command (tests use a fake gh); default "gh".
  */
 
 declare(strict_types=1);
 
 const OWNER = 'simontx1983';
 const TWO_REVIEW_REPOS = ['bcc-frontend'];
+const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+const EDIT_GRACE_SECONDS = 60;
 // The separator is "·". A review posted through a non-UTF-8 shell (Windows
 // PowerShell 5.1) arrives with "?" or U+FFFD in its place; those still count,
 // since everything else in the header must match exactly.
 const HEADER = '/^\*\*Review:\s*(?<kind>independent|architecture|security|QA)\s*[·?\x{FFFD}]\s*(?<who>.+?)\s*[·?\x{FFFD}]\s*'
     . '(?<verdict>APPROVE|CHANGES REQUESTED|COMMENT)\s*@\s*`(?<sha>[0-9a-f]{7,40})`\*\*/iu';
+// Anything that starts like a review header; if HEADER then fails, it is malformed.
+const HEADER_START = '/^\*\*\s*Review\b/iu';
 
 function fail_usage(string $msg): never
 {
@@ -48,22 +72,28 @@ function fail_usage(string $msg): never
     exit(2);
 }
 
-/** Run gh and return stdout; exit 2 on any failure (fail closed). */
+/** Run gh and return stdout only; stderr is kept apart. Exit 2 on any failure (fail closed). */
 function gh(array $args): string
 {
-    $cmd = 'gh';
+    $cmd = getenv('BCC_GH_CMD') ?: 'gh';
     foreach ($args as $a) {
         $cmd .= ' ' . escapeshellarg($a);
     }
-    $out = [];
-    $rc = 0;
-    exec($cmd . ' 2>&1', $out, $rc);
-    $text = implode("\n", $out);
-    if ($rc !== 0) {
-        fwrite(STDERR, "review-record-check: gh failed (exit {$rc}): " . substr($text, 0, 400) . "\n");
+    $proc = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if (!is_resource($proc)) {
+        fwrite(STDERR, "review-record-check: cannot start gh\n");
         exit(2);
     }
-    return $text;
+    $out = (string) stream_get_contents($pipes[1]);
+    $err = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $rc = proc_close($proc);
+    if ($rc !== 0) {
+        fwrite(STDERR, "review-record-check: gh failed (exit {$rc}): " . substr(trim($err), 0, 400) . "\n");
+        exit(2);
+    }
+    return $out;
 }
 
 /** Fetch a PR snapshot from GitHub in the --from-json shape. */
@@ -76,14 +106,17 @@ function fetch_live(string $repoArg, int $number): array
         exit(2);
     }
     $comments = [];
-    // One JSON object per line (@json), so paginated pages concatenate safely.
+    // One JSON object per line (@json escapes newlines), so paginated pages concatenate safely.
     $sources = [
-        ["repos/{$full}/issues/{$number}/comments", '.[] | {created_at, body} | @json'],
-        ["repos/{$full}/pulls/{$number}/reviews", '.[] | {created_at: .submitted_at, body} | @json'],
+        ["repos/{$full}/issues/{$number}/comments",
+         '.[] | {created_at, updated_at, body, login: .user.login, association: .author_association} | @json'],
+        ["repos/{$full}/pulls/{$number}/reviews",
+         '.[] | {created_at: .submitted_at, updated_at: .submitted_at, body, login: .user.login, association: .author_association} | @json'],
     ];
     foreach ($sources as [$path, $jq]) {
         $raw = gh(['api', '--paginate', $path, '--jq', $jq]);
-        foreach (preg_split('/\R/', $raw) ?: [] as $line) {
+        foreach (explode("\n", $raw) as $line) {
+            $line = rtrim($line, "\r");
             if (trim($line) === '') {
                 continue;
             }
@@ -92,7 +125,7 @@ function fetch_live(string $repoArg, int $number): array
                 fwrite(STDERR, "review-record-check: unreadable comment line from gh\n");
                 exit(2);
             }
-            $comments[] = ['created_at' => (string) ($c['created_at'] ?? ''), 'body' => (string) ($c['body'] ?? '')];
+            $comments[] = $c;
         }
     }
     return [
@@ -114,14 +147,51 @@ function norm(string $s): string
     return strtolower(trim($s, " \t.;,"));
 }
 
-/** The text after "**Implementer:**" in the PR body, up to the next bold label or line end. */
-function implementer(string $body): ?string
+/** Lines of a UTF-8 text, or null when it is not valid UTF-8. */
+function lines(string $text): ?array
 {
-    if (preg_match('/\*\*Implementer:\*\*\s*(.+?)(?:\s+\*\*[A-Z][^*]*:\*\*|\s*$)/mu', $body, $m)) {
-        $v = trim($m[1], " \t.");
-        return $v === '' ? null : $v;
+    $l = preg_split('/\R/u', $text);
+    return $l === false ? null : $l;
+}
+
+/**
+ * The implementer from the "## Handoff" section's "**Implementer:**" list item.
+ *
+ * @return array{value: ?string, error: ?string}
+ */
+function implementer(string $body): array
+{
+    $ls = lines($body);
+    if ($ls === null) {
+        return ['value' => null, 'error' => 'the PR body is not valid UTF-8'];
     }
-    return null;
+    $in = false;
+    $found = [];
+    foreach ($ls as $line) {
+        if (preg_match('/^\s*#{1,6}\s/u', $line)) {
+            $in = (bool) preg_match('/^\s*#{2,3}\s*Handoff\b/iu', $line);
+            continue;
+        }
+        if ($in && preg_match('/^\s*[-*]\s.*?\*\*Implementer:\*\*\s*(.+?)(?:\s+\*\*[A-Z][^*]*:\*\*.*)?$/u', $line, $m)) {
+            $found[] = trim($m[1], " \t.");
+        }
+    }
+    if ($found === []) {
+        return ['value' => null, 'error' => 'the PR body\'s "## Handoff" section has no "**Implementer:**" list item, so independence cannot be checked'];
+    }
+    if (count($found) > 1) {
+        return ['value' => null, 'error' => 'the Handoff section names the implementer more than once'];
+    }
+    if ($found[0] === '' || preg_match('/^<.*>$|<agent/u', $found[0])) {
+        return ['value' => null, 'error' => 'the Handoff "**Implementer:**" line is still the template placeholder'];
+    }
+    return ['value' => $found[0], 'error' => null];
+}
+
+function ts(string $iso): ?int
+{
+    $t = strtotime($iso);
+    return $t === false ? null : $t;
 }
 
 /**
@@ -137,55 +207,90 @@ function evaluate(array $pr): array
     if (!preg_match('/^[0-9a-f]{40}$/', $head)) {
         return ['ok' => false, 'reasons' => ['the PR head is not a full 40-character SHA'], 'info' => []];
     }
-    $repo = (string) ($pr['repo'] ?? '');
+    $repo = strtolower((string) ($pr['repo'] ?? ''));
     $need = in_array($repo, TWO_REVIEW_REPOS, true) ? 2 : 1;
 
     if (!empty($pr['isDraft'])) {
         $reasons[] = 'the PR is a draft';
     }
-    if (isset($pr['state']) && strtoupper((string) $pr['state']) !== 'OPEN') {
-        $reasons[] = 'the PR is not open (state ' . $pr['state'] . ')';
+    $state = strtoupper((string) ($pr['state'] ?? 'OPEN'));
+    if ($state !== 'OPEN') {
+        $reasons[] = "the PR is not open (state {$state})";
     }
 
     $impl = implementer((string) ($pr['body'] ?? ''));
-    if ($impl === null) {
-        $reasons[] = 'the PR body has no "**Implementer:**" line (Handoff section), so independence cannot be checked';
+    if ($impl['error'] !== null) {
+        $reasons[] = $impl['error'];
     } else {
-        $info[] = "implementer (Handoff): {$impl}";
+        $info[] = "implementer (Handoff): {$impl['value']}";
     }
 
-    // Latest verdict per reviewer at the current head; reviews of older heads are stale.
-    $comments = $pr['comments'] ?? [];
-    usort($comments, fn($a, $b) => strcmp((string) ($a['created_at'] ?? ''), (string) ($b['created_at'] ?? '')));
+    // Oldest first; equal timestamps keep their original order.
+    $comments = array_values($pr['comments'] ?? []);
+    $order = array_keys($comments);
+    usort($order, function ($a, $b) use ($comments) {
+        return [(string) ($comments[$a]['created_at'] ?? ''), $a] <=> [(string) ($comments[$b]['created_at'] ?? ''), $b];
+    });
+
     $latest = [];
+    $staleBlocks = [];
     $stale = 0;
-    foreach ($comments as $c) {
+    foreach ($order as $i) {
+        $c = $comments[$i];
+        $created = (string) ($c['created_at'] ?? '');
+        if ($created === '') {
+            continue; // a pending (unsubmitted) PR review
+        }
+        $ls = lines((string) ($c['body'] ?? ''));
+        if ($ls === null) {
+            $reasons[] = "a comment posted at {$created} is not valid UTF-8; check it by hand";
+            continue;
+        }
         $first = '';
-        foreach (preg_split('/\R/', (string) ($c['body'] ?? '')) ?: [] as $line) {
+        foreach ($ls as $line) {
             if (trim($line) !== '') {
                 $first = trim($line);
                 break;
             }
         }
-        if (!preg_match(HEADER, $first, $m)) {
+        if (!preg_match(HEADER_START, $first)) {
             continue;
         }
-        $sha = strtolower($m['sha']);
-        if (!str_starts_with($head, $sha)) {
-            $stale++;
+        $login = (string) ($c['login'] ?? '?');
+        $assoc = strtoupper((string) ($c['association'] ?? ''));
+        if (!in_array($assoc, TRUSTED_ASSOCIATIONS, true)) {
+            $info[] = "ignored a review header by @{$login} ({$assoc}): only the owner's and collaborators' reviews count";
+            continue;
+        }
+        if (!preg_match(HEADER, $first, $m)) {
+            $reasons[] = "a review header posted at {$created} does not parse; repost it in the standard format (HANDOFF.md \"Review format\")";
             continue;
         }
         $who = trim($m['who']);
         $kind = strtolower($m['kind']) === 'qa' ? 'QA' : strtolower($m['kind']);
+        $verdict = strtoupper(preg_replace('/\s+/', ' ', $m['verdict']) ?? $m['verdict']);
+        $sha = strtolower($m['sha']);
+        if (!str_starts_with($head, $sha)) {
+            $stale++;
+            if ($verdict === 'CHANGES REQUESTED') {
+                $staleBlocks[norm($who) . "\0" . $kind] = "{$who} ({$kind}) requested changes at older head {$sha}";
+            }
+            continue;
+        }
+        if ($verdict === 'COMMENT') {
+            continue; // a comment never replaces a verdict
+        }
+        $c0 = ts($created);
+        $u0 = ts((string) ($c['updated_at'] ?? $created));
+        if ($verdict === 'APPROVE' && $c0 !== null && $u0 !== null && $u0 - $c0 > EDIT_GRACE_SECONDS) {
+            $info[] = "an approval by {$who} was edited after it was posted and is not counted; post a new review";
+            continue;
+        }
         // Keyed by reviewer AND kind: one agent's later security review must
         // not overwrite its own earlier independent review.
-        $latest[norm($who) . "\0" . $kind] = [
-            'who' => $who,
-            'key' => norm($who),
-            'kind' => $kind,
-            'verdict' => strtoupper($m['verdict']),
-            'at' => (string) ($c['created_at'] ?? ''),
-        ];
+        $key = norm($who) . "\0" . $kind;
+        $latest[$key] = ['who' => $who, 'key' => norm($who), 'kind' => $kind, 'verdict' => $verdict];
+        unset($staleBlocks[$key]);
     }
     foreach ($latest as $r) {
         $info[] = sprintf('at head: %-17s %-12s %s', $r['verdict'], $r['kind'], $r['who']);
@@ -193,31 +298,27 @@ function evaluate(array $pr): array
     if ($stale > 0) {
         $info[] = "{$stale} review(s) name an older head and are not counted";
     }
+    foreach ($staleBlocks as $line) {
+        $info[] = "{$line}; check the delta review at this head addresses it";
+    }
 
-    $approvers = [];
-    $independent = false;
+    $independent = [];
     foreach ($latest as $r) {
         if ($r['verdict'] === 'CHANGES REQUESTED') {
             $reasons[] = "{$r['who']} ({$r['kind']}) requested changes at this head and has not approved since";
             continue;
         }
-        if ($r['verdict'] !== 'APPROVE') {
-            continue;
-        }
-        if ($impl !== null && $r['key'] === norm($impl)) {
+        if ($impl['value'] !== null && $r['key'] === norm($impl['value'])) {
             $reasons[] = "{$r['who']} is the implementer named in the Handoff; its approval does not count";
             continue;
         }
-        $approvers[$r['key']] = true;
         if ($r['kind'] === 'independent') {
-            $independent = true;
+            $independent[$r['key']] = true;
         }
     }
-    if (!$independent) {
-        $reasons[] = 'no independent review approves the current head';
-    }
-    if (count($approvers) < $need) {
-        $reasons[] = sprintf('%s needs %d approving reviewer(s) at the current head; found %d', $repo ?: 'this repo', $need, count($approvers));
+    if (count($independent) < $need) {
+        $reasons[] = sprintf('%s needs %d independent approving reviewer(s) at the current head; found %d',
+            $repo !== '' ? $repo : 'this repo', $need, count($independent));
     }
     return ['ok' => $reasons === [], 'reasons' => array_values(array_unique($reasons)), 'info' => $info];
 }
