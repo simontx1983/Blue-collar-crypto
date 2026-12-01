@@ -37,6 +37,7 @@ ini_set('display_errors', 'stderr');
 
 require_once __DIR__ . '/../lib/rest-routes.php';
 require_once __DIR__ . '/ts-clients.php';
+require_once __DIR__ . '/tests-map.php';
 
 const IMPACT_PLUGINS = ['bcc-core', 'bcc-search', 'bcc-trust'];
 const IMPACT_FIRE = ['do_action', 'do_action_ref_array', 'apply_filters', 'apply_filters_ref_array'];
@@ -83,6 +84,13 @@ commands:
                               (--all: every hook with a literal name)
   hook <name>                 every fire and listen site of one hook
   unresolved [--kind <kind>]  every link that could not be resolved, by kind
+  tests <target>... [--files-from <file>]
+                              candidate tests for a change, grouped by repo, with reasons
+                              and commands. A target is a file (repo:path, e.g.
+                              bcc-core:src/Repositories/X.php), Class::method, a class,
+                              function, TS export, "METHOD /path" or a hook name.
+                              --files-from: one repo:path per line. Suggestions only:
+                              CI runs every suite in full; nothing is skipped.
 
 options:
   --json                      machine-readable output
@@ -100,7 +108,7 @@ TXT;
  */
 function impact_parse_argv(array $argv): array
 {
-    $valued = ['root', 'plugins-dir', 'frontend', 'contract', 'kind'];
+    $valued = ['root', 'plugins-dir', 'frontend', 'contract', 'kind', 'files-from'];
     $flags = ['json', 'all', 'cross-plugin', 'help'];
     $args = [];
     $opts = [];
@@ -202,6 +210,7 @@ function impact_inputs(array $opts, bool $needFrontend): array
         }
         $in['contract'] = str_replace('\\', '/', (string) realpath($contract));
         $in['api'] = str_replace('\\', '/', $api);
+        $in['frontend'] = str_replace('\\', '/', (string) realpath($frontend));
     }
     return $in;
 }
@@ -1542,11 +1551,22 @@ function impact_main(array $argv): int
     $cmd = $p['cmd'];
     $arg = implode(' ', $p['args']);
     $needsArg = ['route', 'client', 'hook'];
-    if (!in_array($cmd, ['summary', 'route', 'client', 'hooks', 'hook', 'unresolved'], true)) {
+    if (!in_array($cmd, ['summary', 'route', 'client', 'hooks', 'hook', 'unresolved', 'tests'], true)) {
         impact_fail($cmd === '' ? 'no command given' : "unknown command: {$cmd}");
     }
     if (in_array($cmd, $needsArg, true) && $arg === '') {
         impact_fail("{$cmd} needs an argument");
+    }
+    $targets = $p['args'];
+    if (isset($p['opts']['files-from'])) {
+        $list = @file((string) $p['opts']['files-from'], FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if ($list === false) {
+            impact_fail("cannot read --files-from {$p['opts']['files-from']}", false);
+        }
+        $targets = array_merge($targets, array_values(array_filter(array_map('trim', $list), static fn ($l) => $l !== '' && $l[0] !== '#')));
+    }
+    if ($cmd === 'tests' && $targets === []) {
+        impact_fail('tests needs at least one target (or --files-from)');
     }
     $hooksOnly = in_array($cmd, ['hooks', 'hook'], true);
     $model = impact_model(impact_inputs($p['opts'], !$hooksOnly), !$hooksOnly);
@@ -1565,6 +1585,11 @@ function impact_main(array $argv): int
             break;
         case 'hook':
             [$code, $data, $lines] = impact_cmd_hook($model, $arg);
+            break;
+        case 'tests':
+            $data = it_report(it_build($model, $targets));
+            $lines = it_text($data);
+            $code = in_array(true, array_column($data['targets'], 'resolved'), true) ? 0 : 1;
             break;
         default:
             $kind = isset($p['opts']['kind']) ? (string) $p['opts']['kind'] : null;
