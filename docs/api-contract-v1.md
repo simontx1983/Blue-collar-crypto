@@ -1009,6 +1009,14 @@ The full member view-model. Returned by `GET /users/:handle` and embedded everyw
   // `reviews` is enforced the same way on the Activity tab, for the
   // reviews the member WROTE.
   //
+  // ⚠ AN UNREADABLE SWITCH REPORTS THE SECTION HIDDEN (v1.NEXT, F-270 for
+  // `halls`; the other four since their gates were made fail-closed). A
+  // switch whose stored value cannot be READ is not the same as one that was
+  // never set: absent still means SHOWN, while a read that cannot be trusted
+  // reports `false` here. So a client that omits the tab is doing the right
+  // thing in both cases, and must not infer from a `false` that the member
+  // chose to hide it.
+  //
   // ⚠ NOT a content privacy control, by DECISION. A hidden post stays in
   // the ordinary feeds and keeps working at its own permalink. Use the
   // per-post audience (§F-02) for that; these switches only decide what
@@ -3738,7 +3746,7 @@ Cross-kind list of all PeepSo groups a target user is an active member of: holde
 - **Privacy filtering (server-authoritative):**
   - ⚠ *v1.91:* the per-group filtering below is **unchanged and still applies**, but it is now reached only after the profile gate admits the viewer. The two are separate: the gate asks "may this viewer see this person", the filtering asks "which of their groups may this viewer see". Previously only the second question was asked, so a stranger could confirm an "only me" profile's open-group memberships.
   - ⚠ *v1.127 (F-270):* the member's own **`show_groups_on_profile`** preference is applied FIRST. When it is off, a viewer other than the owner (and other than an admin) sees **only Halls** — every other group is omitted. Chain Halls have open membership, and keeping them preserves the home-Hall chip. The owner always sees all of their own groups.
-  - ⚠⚠ *v1.NEXT (F-270):* **a switch that cannot be READ is treated as off**, so a failed read narrows the list to Halls rather than publishing every group. Absent still means on; only an unreadable read behaves this way. The owner and a §F-02-exempt admin are answered before the read and are never affected, and that **exemption is the viewer's own** — not the signed-in user's, which is what it was read from before.
+  - ⚠⚠ *v1.NEXT (F-270):* **a switch that cannot be READ is treated as off**, so a failed read narrows the list to Halls rather than publishing every group. Absent still means on; only an unreadable read behaves this way. The owner and a §F-02-exempt admin are answered before the read and are never affected, and that **exemption is the viewer's own** — not the signed-in user's, which is what it was read from before. ⚠ Several stored rows for the key now resolve **strictest-first**: any row that does not read as on narrows the list. Before v1.NEXT only the first row was read.
   - ⚠ *v1.181 (F-341 PR 3):* individual **Halls** the owner has hidden (`hidden_hall_ids` on `/me/profile-prefs`) are omitted for every viewer but the owner and a §F-02-exempt admin — **even while the Halls section itself is shown**, and **in both states of `show_groups_on_profile`**. That last part is the opposite of what a reader tends to assume: with the toggle OFF a non-owner sees *only* Halls, so the hidden ones are the only choice still doing any work. Scoped to Halls; every other group type follows the section switch. An absent list hides nothing.
   - ⚠ *v1.183 (F-401):* the same hide list also withholds the **home-Hall chip** (`primary_hall` on the user view-model and `member_dossier.primary_hall` on the member card) when the hidden Hall is the member's primary. v1.127 keeps Halls visible through the groups toggle specifically so the chip survives it; per-Hall hiding is the one control that does blank it, and leaving the chip rendered would have defeated the choice in the most prominent place that Hall appears.
   - ⚠ *v1.127 (F-270):* **NFT-holder (`type: "nft"`) and delegator (`type: "validator"`) groups are returned only to a SIGNED-IN viewer**, even when `show_groups_on_profile` is on. Membership of either discloses an on-chain financial position — that the member holds a qualifying NFT on a named chain, or delegates to a named validator — and the rows carry `chain_slug`. Anonymous callers receive neither kind.
