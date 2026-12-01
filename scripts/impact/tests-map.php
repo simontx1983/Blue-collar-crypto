@@ -168,8 +168,9 @@ function it_php_file(string $abs, string $repo, string $rel): array
     }
     $line = 1;
     $depth = 0;
-    $class = null;      // index into $f['classes'] of the open class body
+    $class = null;      // index into $f['classes'] of the innermost open class body
     $classDepth = null;
+    $classStack = [];   // [index, depth] of every open class body, innermost last
     $fn = null;         // [name, depth] of the open named function/method body
     $pendingClass = false;
     $pendingFn = null;
@@ -208,6 +209,7 @@ function it_php_file(string $abs, string $repo, string $rel): array
                     'start' => $line, 'end' => $line, 'methods' => []];
                 $class = count($f['classes']) - 1;
                 $classDepth = $depth;
+                $classStack[] = [$class, $depth];
                 $pendingClass = false;
             } elseif ($pendingFn !== null && $t === '{') {
                 $fn = [$pendingFn[0], $depth, $pendingFn[1]];
@@ -226,8 +228,8 @@ function it_php_file(string $abs, string $repo, string $rel): array
             }
             if ($class !== null && $depth === $classDepth) {
                 $f['classes'][$class]['end'] = $line;
-                $class = null;
-                $classDepth = null;
+                array_pop($classStack);
+                [$class, $classDepth] = $classStack === [] ? [null, null] : $classStack[count($classStack) - 1];
             }
             $depth--;
             continue;
@@ -292,6 +294,15 @@ function it_php_file(string $abs, string $repo, string $rel): array
             }
             continue;
         }
+        // `[$this, 'm']`: a callable, an instance call of m.
+        if ($type === T_VARIABLE && $t[1] === '$this' && $next === ',') {
+            $str = $sig[$i + 2] ?? null;
+            if (is_array($str) && $str[0] === T_CONSTANT_ENCAPSED_STRING && preg_match('/^[\'"]([A-Za-z_][A-Za-z0-9_]*)[\'"]$/', $str[1], $cm) === 1
+                && in_array($sig[$i + 3] ?? null, [']', ')'], true)) {
+                $f['icalls'][strtolower($cm[1])][] = $line;
+            }
+            continue;
+        }
         $isName = $type !== null && (in_array($type, $nameTypes, true) || $type === T_STATIC);
         if (!$isName) {
             continue;
@@ -308,6 +319,12 @@ function it_php_file(string $abs, string $repo, string $rel): array
             $const = is_array($member) && $member[0] === T_STRING && $call === null ? $member[1] : null;
             if ($fq !== null) {
                 $f['refs'][] = ['fqcn' => $fq, 'kind' => 'static', 'member' => $call, 'const' => $const, 'line' => $line];
+                // `[X::class, 'm']`: a callable, a call of X::m.
+                $str = $sig[$i + 4] ?? null;
+                if (is_array($member) && $member[0] === T_CLASS && ($sig[$i + 3] ?? null) === ','
+                    && is_array($str) && $str[0] === T_CONSTANT_ENCAPSED_STRING && preg_match('/^[\'"]([A-Za-z_][A-Za-z0-9_]*)[\'"]$/', $str[1], $cm) === 1) {
+                    $f['refs'][] = ['fqcn' => $fq, 'kind' => 'static', 'member' => $cm[1], 'const' => null, 'line' => $line];
+                }
             }
             continue;
         }
@@ -724,6 +741,19 @@ function it_build(array $model, array $targets): array
             'ts' => [], 'files' => []],
         'targets' => [], 'unresolved' => [], 'candidates' => [], 'changed_tests' => [],
     ];
+    // class => the traits it uses: `self::m()` in a class that uses trait T
+    // may be T's m().
+    $ctx['traits_of'] = [];
+    foreach ($ctx['php'] as $f) {
+        foreach ($f['refs'] as $r) {
+            if ($r['kind'] === 'trait') {
+                $cls = it_php_context($f, (int) $r['line'])['class'];
+                if ($cls !== null) {
+                    $ctx['traits_of'][strtolower($cls)][strtolower((string) $r['fqcn'])] = (string) $r['fqcn'];
+                }
+            }
+        }
+    }
     $ctx['in_target'] = true;
     foreach ($targets as $target) {
         $ok = it_target($ctx, trim($target));
@@ -759,6 +789,13 @@ function it_support_files(array &$ctx): void
             continue;
         }
         unset($ctx['candidates'][$key]);
+        // Its strongest match is what the loaders inherit; a comment in a
+        // support file says nothing about the tests that load it.
+        $order = ['map' => 0, 'mock' => 1, 'fixture' => 2, 'mention-path' => 3, 'map-approximate' => 4, 'mention-text' => 5, 'mention-comment' => 6];
+        usort($c['reasons'], static fn ($a, $b) => ($order[$a['source']] ?? 9) <=> ($order[$b['source']] ?? 9));
+        if ($c['reasons'][0]['source'] === 'mention-comment') {
+            continue;
+        }
         $stem = basename($c['rel'], '.php');
         $loaders = [];
         foreach ($ctx['php'] as $f) {
@@ -887,7 +924,7 @@ function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges =
     $src = (string) file_get_contents($abs);
     $lines = $ranges === null ? null : it_code_lines($src, $ranges);
     if ($lines === []) {
-        $ctx['target_notes'][] = "{$repo}:{$rel}: no changed line is code (comments, blank lines, imports); its name is still searched";
+        $ctx['target_notes'][] = "{$repo}:{$rel}: no changed line is code (only comments, blank lines or moved imports); its name is still searched";
         return true;
     }
     if ($repo !== 'bcc-frontend' && substr($rel, -4) === '.php') {
@@ -942,14 +979,20 @@ function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges =
                 it_reach_file_routes_hooks($ctx, $f, $name, false, false, true);
                 $what[] = "{$name}()";
             }
-            $ctx['target_notes'][] = "{$repo}:{$rel}: narrowed by its changed lines to " . implode(', ', $what);
+            if (($sel['unused_imports'] ?? []) !== []) {
+                $ctx['target_notes'][] = "{$repo}:{$rel}: a changed import (line " . implode(', ', $sel['unused_imports'])
+                    . ') is used by nothing in the file';
+            }
+            if ($what !== []) {
+                $ctx['target_notes'][] = "{$repo}:{$rel}: narrowed by its changed lines to " . implode(', ', $what);
+            }
         }
         return true;
     }
     if ($repo === 'bcc-frontend' && isset($ctx['ts'][$rel])) {
         $symbols = $lines === null ? null : it_ts_narrow($ctx['ts'][$rel], $lines);
         if ($symbols === []) {
-            $ctx['target_notes'][] = "{$repo}:{$rel}: only import lines changed; its name is still searched";
+            $ctx['target_notes'][] = "{$repo}:{$rel}: only imports changed, and they are type-only or used by no export; its name is still searched";
             return true;
         }
         if ($symbols !== null) {
@@ -1008,8 +1051,9 @@ function it_parse_lines(string $spec): array
 
 /**
  * A line that can change behaviour: not blank, a comment, lone brackets,
- * or an import (`use`, `namespace`, `import … from`, a `"use client"`
- * directive). Shared with the --diff reader.
+ * `<?php`, or a type-only import (`import type …`, `export type … from`).
+ * Imports (`use`, `import … from`) and trait `use` lines are code: they
+ * rebind a name or add methods. Shared with the --diff reader.
  */
 function it_code_line(string $line): bool
 {
@@ -1017,7 +1061,13 @@ function it_code_line(string $line): bool
     return $t !== ''
         && preg_match('~^(//|/\*|\*|#(?!\[))~', $t) !== 1
         && preg_match('/^[{}()\[\];,]+$/', $t) !== 1
-        && preg_match('/^(use\s+[A-Za-z\\\\]|namespace\s|<\?php|declare\s*\(|import\s|\}\s*from\s|["\']use (client|server)["\'])/', $t) !== 1;
+        && preg_match('/^(<\?php|\?>|import\s+type\s|export\s+type\s*\{[^}]*\}\s*from\s)/', $t) !== 1;
+}
+
+/** An `import`/`use` line, whose moved copies (a reorder) are not a change. */
+function it_import_line(string $line): bool
+{
+    return preg_match('/^\s*(use\s+[A-Za-z\\\\]|import\s)/', $line) === 1;
 }
 
 /**
@@ -1062,12 +1112,74 @@ function it_php_narrow(array $f, array $lines, array $text = []): array
             $out['classes'][$c['class']] ??= $l;
         } elseif ($c['function'] !== null) {
             $out['functions'][$c['function']] ??= $l;
+        } elseif (($names = it_php_import_names($text[$l - 1] ?? '')) !== null) {
+            // A changed import reaches what uses the imported name.
+            $users = 0;
+            foreach ($f['refs'] as $r) {
+                if ($r['kind'] === 'import' || !it_php_names_match($names, (string) $r['fqcn'])) {
+                    continue;
+                }
+                $users++;
+                $u = it_php_context($f, (int) $r['line']);
+                if ($u['class'] !== null && $u['method'] !== null) {
+                    $out['methods']["{$u['class']}::{$u['method']}"] ??= [$u['method'], $l];
+                } elseif ($u['class'] !== null) {
+                    $out['classes'][$u['class']] ??= $l;
+                } elseif ($u['function'] !== null) {
+                    $out['functions'][$u['function']] ??= $l;
+                } elseif (!$out['whole']) {
+                    $out['whole'] = true;
+                    $out['whole_line'] = $l;
+                }
+            }
+            if ($users === 0) {
+                $out['unused_imports'][] = $l;
+            }
         } elseif (!$out['whole']) {
             $out['whole'] = true;
             $out['whole_line'] = $l;
         }
     }
     return $out;
+}
+
+/**
+ * The fully qualified names a file-level `use` line imports (group use
+ * included), or null when the line is not a class import (a function or
+ * const import is code of the whole file).
+ *
+ * @return list<string>|null
+ */
+function it_php_import_names(string $line): ?array
+{
+    if (preg_match('/^\s*use\s+(?!function\b|const\b)([^;]+);/', $line, $m) !== 1) {
+        return null;
+    }
+    $body = trim($m[1]);
+    $prefix = '';
+    if (preg_match('/^([^{]*)\{([^}]*)\}$/', $body, $g) === 1) {
+        $prefix = rtrim(trim($g[1]), '\\') . '\\';
+        $body = $g[2];
+    }
+    $names = [];
+    foreach (explode(',', $body) as $item) {
+        $item = trim((string) preg_replace('/\s+as\s+\w+$/i', '', trim($item)));
+        if ($item !== '') {
+            $names[] = ltrim($prefix . $item, '\\');
+        }
+    }
+    return $names === [] ? null : $names;
+}
+
+/** @param list<string> $names */
+function it_php_names_match(array $names, string $fqcn): bool
+{
+    foreach ($names as $n) {
+        if (strcasecmp($fqcn, $n) === 0 || stripos($fqcn, $n . '\\') === 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -1171,6 +1283,7 @@ function it_ts_narrow(array $mod, array $lines): ?array
 {
     $decls = $mod['decls'] ?? [];
     $symbols = [];
+    $toks = null;
     foreach ($lines as $l) {
         $idx = null;
         foreach ($decls as $k => $d) {
@@ -1183,6 +1296,37 @@ function it_ts_narrow(array $mod, array $lines): ?array
             return null;
         }
         if ($decls[$idx]['kind'] === 'import') {
+            // An import rebinds names: reach the statements that use them.
+            $toks ??= TsLexer::tokens((string) ($mod['src'] ?? ''));
+            $b = it_ts_import_bindings($toks, (int) $decls[$idx]['tok']);
+            if ($b['type_only']) {
+                continue; // no run-time effect
+            }
+            if ($b['names'] === []) {
+                return null; // a side-effect import: the whole module
+            }
+            foreach ($decls as $k => $d) {
+                if ($d['kind'] === 'import') {
+                    continue;
+                }
+                $endTok = isset($decls[$k + 1]) ? (int) $decls[$k + 1]['tok'] : count($toks);
+                $uses = false;
+                for ($q = (int) $d['tok']; $q < $endTok && !$uses; $q++) {
+                    $uses = $toks[$q]['k'] === 'id' && in_array($toks[$q]['v'], $b['names'], true);
+                }
+                if (!$uses) {
+                    continue;
+                }
+                if ($d['kind'] !== 'export') {
+                    return null; // used by a local helper or module code
+                }
+                $end = $decls[$k + 1]['line'] ?? PHP_INT_MAX;
+                foreach ($mod['exports'] as $name => $line) {
+                    if ($line >= $d['line'] && $line < $end) {
+                        $symbols[] = (string) $name;
+                    }
+                }
+            }
             continue;
         }
         if ($decls[$idx]['kind'] !== 'export') {
@@ -1235,6 +1379,10 @@ function it_ts_decls(array $toks): array
         }
         $start = false;
         $v = $t['k'] === 'id' ? (string) $t['v'] : '';
+        if (in_array($v, ['from', 'as', 'satisfies', 'else', 'catch', 'finally', 'while'], true)
+            || ts_is($toks[$i - 1] ?? null, 'p', '.')) {
+            continue; // `} from "x"`, `} as const`, `}).catch(`: the same statement
+        }
         $kind = 'stmt';
         if ($v === 'import' && !ts_is($toks[$i + 1] ?? null, 'p', '(')) {
             $kind = 'import';
@@ -1243,16 +1391,43 @@ function it_ts_decls(array $toks): array
         } elseif (in_array($v, ['function', 'const', 'let', 'var', 'class', 'interface', 'type', 'enum', 'async', 'abstract', 'declare'], true)) {
             $kind = 'local';
         }
-        $decls[] = ['line' => (int) $t['l'], 'kind' => $kind];
+        $decls[] = ['line' => (int) $t['l'], 'kind' => $kind, 'tok' => $i];
     }
     return $decls;
 }
 
 /**
+ * The local names an `import` statement starting at token $i binds, and
+ * whether it is type-only (`import type …`).
+ *
+ * @param list<array<string, mixed>> $toks
+ * @return array{names: list<string>, type_only: bool}
+ */
+function it_ts_import_bindings(array $toks, int $i): array
+{
+    $names = [];
+    $typeOnly = ts_is($toks[$i + 1] ?? null, 'id', 'type') && !ts_is($toks[$i + 2] ?? null, 'p', ',')
+        && !ts_is($toks[$i + 2] ?? null, 'id', 'from');
+    for ($k = $i + 1; isset($toks[$k]) && $toks[$k]['k'] !== 'str' && !ts_is($toks[$k], 'id', 'from'); $k++) {
+        $t = $toks[$k];
+        if ($t['k'] !== 'id' || in_array($t['v'], ['type', 'as'], true)) {
+            continue;
+        }
+        if (ts_is($toks[$k + 1] ?? null, 'id', 'as')) {
+            continue; // `a as b`: b is the local name
+        }
+        $names[] = (string) $t['v'];
+    }
+    return ['names' => array_values(array_unique($names)), 'type_only' => $typeOnly];
+}
+
+/**
  * Targets from a unified diff of one repo (`git diff`, `gh pr diff`): each
- * changed file as repo:path:LINES, the code lines on the new side (a
- * deletion counts at the line that now follows it). A deleted file is
- * returned as repo:path, which then resolves to nothing and is reported.
+ * changed file as repo:path:LINES, the code lines on the new side. A deleted
+ * code line counts at the nearest code lines before and after it in its
+ * hunk (the new-side line that follows a deletion is often blank or a `}`).
+ * A deleted file is returned as repo:path, which then resolves to nothing
+ * and is reported.
  *
  * @return list<string>
  */
@@ -1262,8 +1437,51 @@ function it_diff_targets(string $repo, string $diff): array
     $cur = null;
     $old = null;
     $line = 0;
+    $hunk = [];   // the current hunk's new-side lines: [line, is code]
+    $dels = [];   // deletion points in the current hunk: index into $hunk where the next new line goes
+    $flush = static function () use (&$files, &$cur, &$hunk, &$dels): void {
+        foreach ($dels as $at) {
+            $found = false;
+            for ($k = $at - 1; $k >= 0; $k--) {
+                if ($hunk[$k][1]) {
+                    $files[$cur]['lines'][$hunk[$k][0]] = true;
+                    $found = true;
+                    break;
+                }
+            }
+            for ($k = $at; $k < count($hunk); $k++) {
+                if ($hunk[$k][1]) {
+                    $files[$cur]['lines'][$hunk[$k][0]] = true;
+                    $found = true;
+                    break;
+                }
+            }
+            if (!$found && $hunk !== []) {
+                $files[$cur]['lines'][$hunk[min($at, count($hunk) - 1)][0]] = true;
+            }
+        }
+        $hunk = [];
+        $dels = [];
+    };
+    // Import lines both added and removed in a file were only moved.
+    $moved = [];
+    $pf = null;
+    foreach (preg_split('/\R/', $diff) ?: [] as $l) {
+        if (strncmp($l, '+++ ', 4) === 0) {
+            $pf = (string) preg_replace('#^b/#', '', trim(substr($l, 4)));
+        } elseif ($pf !== null && strncmp($l, '--- ', 4) !== 0 && $l !== '' && ($l[0] === '+' || $l[0] === '-') && it_import_line(substr($l, 1))) {
+            $moved[$pf][trim(substr($l, 1))][$l[0]] = true;
+        }
+    }
+    foreach ($moved as $pf => $lines) {
+        $moved[$pf] = array_filter($lines, static fn ($sides) => isset($sides['+'], $sides['-']));
+    }
+    $isMoved = static fn (?string $file, string $content): bool => $file !== null && isset($moved[$file][trim($content)]);
     foreach (preg_split('/\R/', $diff) ?: [] as $l) {
         if (strncmp($l, '--- ', 4) === 0) {
+            if ($cur !== null) {
+                $flush();
+            }
             $old = preg_replace('#^a/#', '', trim(substr($l, 4)));
             continue;
         }
@@ -1277,6 +1495,7 @@ function it_diff_targets(string $repo, string $diff): array
             continue;
         }
         if (preg_match('/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/', $l, $m) === 1) {
+            $flush();
             $line = (int) $m[1];
             continue;
         }
@@ -1284,17 +1503,23 @@ function it_diff_targets(string $repo, string $diff): array
             continue;
         }
         if ($l[0] === '+') {
-            if (it_code_line(substr($l, 1))) {
+            $code = it_code_line(substr($l, 1)) && !$isMoved($cur, substr($l, 1));
+            if ($code) {
                 $files[$cur]['lines'][$line] = true;
             }
+            $hunk[] = [$line, $code];
             $line++;
         } elseif ($l[0] === '-') {
-            if (it_code_line(substr($l, 1))) {
-                $files[$cur]['lines'][max(1, $line)] = true;
+            if (it_code_line(substr($l, 1)) && !$isMoved($cur, substr($l, 1))) {
+                $dels[] = count($hunk);
             }
         } elseif ($l[0] === ' ') {
+            $hunk[] = [$line, it_code_line(substr($l, 1))];
             $line++;
         }
+    }
+    if ($cur !== null) {
+        $flush();
     }
     $out = [];
     foreach ($files as $path => $f) {
@@ -1347,7 +1572,10 @@ function it_reach_file_routes_hooks(array &$ctx, array $f, ?string $method, bool
             if ($s['file'] !== $fileRel) {
                 continue;
             }
-            if ($method !== null && it_php_scope($f, (int) $s['line']) !== $method) {
+            // A listen site whose callback is $method counts too: the changed
+            // listener changes what the hook does.
+            if ($method !== null && it_php_scope($f, (int) $s['line']) !== $method
+                && !(($s['role'] ?? '') === 'listen' && it_callback_method((string) ($s['callback'] ?? '')) === $method)) {
                 continue;
             }
             it_reach_firm($ctx, 'hooks', (string) $name, "{$s['call']} at {$f['repo']}:{$f['rel']}:{$s['line']}", $approx);
@@ -1385,11 +1613,12 @@ function it_expand_php(array &$ctx): void
     $classes = $ctx['reach']['classes'];
     $methods = $ctx['reach']['methods'];
     $functions = $ctx['reach']['functions'];
+    $callers = [];
     foreach ($ctx['php'] as $f) {
         if ($f['test']) {
             continue;
         }
-        $hits = it_php_hits($f, $classes, $methods, $functions, $ctx['reach']['consts']);
+        $hits = it_php_hits($f, $classes, $methods, $functions, $ctx['reach']['consts'], $ctx['traits_of']);
         foreach ($hits as $hit) {
             $where = "{$f['repo']}:{$f['rel']}:{$hit['line']}";
             if (isset($ctx['reach']['files']["{$f['repo']}:{$f['rel']}"]) && $ctx['reach']['files']["{$f['repo']}:{$f['rel']}"]['why'] === 'target') {
@@ -1404,6 +1633,23 @@ function it_expand_php(array &$ctx): void
             // users of the change count through direct references only.
             it_reach_add($ctx, 'files', "{$f['repo']}:{$f['rel']}", "{$hit['what']} at {$where}", ['mention' => false]);
             $c = it_php_context($f, $hit['line']);
+            if ($c['method'] !== null && $c['class'] !== null) {
+                // The calling method, and the methods of its class that call
+                // it: worth-running callers. Their own callers are not
+                // followed (listed as php-caller-not-followed).
+                $key = "{$c['class']}::{$c['method']}";
+                if (!isset($ctx['reach']['methods'][$key])) {
+                    $callers[$key] = true;
+                }
+                it_reach_firm($ctx, 'methods', $key, "calls {$hit['what']} at {$where}", $hit['approximate'], ['leaf' => true]);
+                foreach (it_php_inclass_callers($f, [$key]) as $k2 => [$m2, $l2, $callee]) {
+                    if (!isset($ctx['reach']['methods'][$k2])) {
+                        $callers[$k2] = true;
+                    }
+                    it_reach_firm($ctx, 'methods', $k2, "calls {$callee}() at {$f['repo']}:{$f['rel']}:{$l2}", $hit['approximate'], ['leaf' => true]);
+                    it_reach_file_routes_hooks($ctx, $f, $m2, true, $hit['approximate']);
+                }
+            }
             if ($c['method'] !== null) {
                 $before = it_reach_sig($ctx);
                 it_reach_file_routes_hooks($ctx, $f, $c['method'], true, $hit['approximate']);
@@ -1420,6 +1666,30 @@ function it_expand_php(array &$ctx): void
                 }
             }
         }
+    }
+    // Callers of those callers are not followed: list the ones that have any.
+    if ($callers === []) {
+        return;
+    }
+    $next = array_intersect_key($ctx['reach']['methods'], $callers);
+    $sites = [];
+    foreach ($ctx['php'] as $f) {
+        if ($f['test']) {
+            continue;
+        }
+        foreach (it_php_hits($f, [], $next, [], [], $ctx['traits_of']) as $hit) {
+            $at = it_php_context($f, (int) $hit['line']);
+            $key = (string) $hit['item'][1];
+            if ($at['class'] !== null && strcasecmp((string) $at['class'], (string) strstr($key, '::', true)) === 0) {
+                continue; // in-class: already followed
+            }
+            $sites[$key][] = "{$f['repo']}:{$f['rel']}:{$hit['line']}";
+        }
+    }
+    ksort($sites);
+    foreach ($sites as $key => $list) {
+        $ctx['unresolved'][] = ['kind' => 'php-caller-not-followed', 'subject' => "{$key}()",
+            'detail' => "reached as a caller of the change; " . count($list) . " site(s) call it in turn, not followed (first: {$list[0]})"];
     }
 }
 
@@ -1451,7 +1721,7 @@ function it_reach_sig(array $ctx): array
  * @param array<string, mixed> $functions
  * @return list<array{what: string, line: int, approximate: bool, kind: string, item: array{string, string}}>
  */
-function it_php_hits(array $f, array $classes, array $methods, array $functions, array $consts = []): array
+function it_php_hits(array $f, array $classes, array $methods, array $functions, array $consts = [], array $traitsOf = []): array
 {
     $hits = [];
     $constKeys = [];
@@ -1485,6 +1755,15 @@ function it_php_hits(array $f, array $classes, array $methods, array $functions,
         } elseif (($r['const'] ?? null) !== null && isset($constKeys[$fq][$r['const']])) {
             $hits[] = ['what' => it_short($r['fqcn']) . "::{$r['const']} (constant)", 'line' => $r['line'],
                 'approximate' => false, 'kind' => 'constant', 'item' => ['consts', $constKeys[$fq][$r['const']]]];
+        } elseif ($r['member'] !== null) {
+            // `self::m()` / `C::m()` where C uses a trait that declares m.
+            foreach ($traitsOf[$fq] ?? [] as $tl => $trait) {
+                if (isset($methodsByClass[$tl][$lc($r['member'])])) {
+                    $hits[] = ['what' => it_short($r['fqcn']) . "::{$r['member']}() (static call; trait " . it_short($trait) . ')', 'line' => $r['line'],
+                        'approximate' => false, 'kind' => 'static', 'item' => ['methods', $className[$tl] . '::' . $methodsByClass[$tl][$lc($r['member'])]]];
+                    break;
+                }
+            }
         }
     }
     foreach ($methodsByClass as $cls => $ms) {
@@ -1803,7 +2082,7 @@ function it_candidates_php(array &$ctx): void
         if (!$f['test']) {
             continue;
         }
-        foreach (it_php_hits($f, $r['classes'], $r['methods'], $r['functions'], $r['consts']) as $hit) {
+        foreach (it_php_hits($f, $r['classes'], $r['methods'], $r['functions'], $r['consts'], $ctx['traits_of']) as $hit) {
             $item = $hit['item'] === null ? [] : ($r[$hit['item'][0]][$hit['item'][1]] ?? []);
             it_candidate($ctx, $f['repo'], $f['rel'], $hit['approximate'] ? 'map-approximate' : 'map',
                 "references {$hit['what']}", "{$f['repo']}:{$f['rel']}:{$hit['line']}",
@@ -1965,14 +2244,20 @@ function it_candidates_mentions(array &$ctx): void
             $tests[] = ['bcc-frontend', $rel, (string) ($m['src'] ?? '')];
         }
     }
+    $strength = ['comment' => 1, 'text' => 2, 'path' => 3];
     foreach ($tests as [$repo, $rel, $src]) {
         $stack = $repo === 'bcc-frontend' ? 'ts' : 'php';
+        $srcLines = null;
         foreach ($terms as $term => $t) {
             if (($t['scope'] !== 'both' && $t['scope'] !== $stack) || stripos($src, $term) === false) {
                 continue;
             }
+            $srcLines ??= preg_split('/\R/', $src) ?: [];
             $re = $t['word'] ? '/(?<![A-Za-z0-9_])' . preg_quote((string) $term, '/') . '(?![A-Za-z0-9_])/' : '/' . preg_quote((string) $term, '/') . '/';
-            foreach (preg_split('/\R/', $src) ?: [] as $idx => $line) {
+            // Every matching line counts, and the strongest label wins: a
+            // docblock naming the file above a source scan of it is a scan.
+            $best = null;
+            foreach ($srcLines as $idx => $line) {
                 // Import and mock lines are sources 1 and 3, not text mentions.
                 if (preg_match($re, $line) !== 1
                     || ($repo === 'bcc-frontend' && preg_match('/^\s*(import\b|export\b.*\bfrom\b|vi\.(do)?mock\(|\}\s*from\b)/', $line) === 1)
@@ -1980,13 +2265,22 @@ function it_candidates_mentions(array &$ctx): void
                     continue;
                 }
                 $label = it_mention_label($line, (string) $term);
-                it_candidate($ctx, $repo, $rel, "mention-{$label}", "mentions \"{$term}\" ({$t['why']}): " . [
-                    'path' => 'source scan, a quoted path to the file',
-                    'comment' => 'in a comment only',
-                    'text' => $t['named'] !== '' ? "names the {$t['named']} in code" : 'text mention',
-                ][$label], "{$repo}:{$rel}:" . ($idx + 1), ['approx' => $t['approx'], 'change' => $t['change'], 'named' => $t['named'] !== '']);
-                break;
+                if ($best === null || $strength[$label] > $strength[$best[0]]) {
+                    $best = [$label, $idx + 1];
+                    if ($label === 'path') {
+                        break;
+                    }
+                }
             }
+            if ($best === null) {
+                continue;
+            }
+            [$label, $lineNo] = $best;
+            it_candidate($ctx, $repo, $rel, "mention-{$label}", "mentions \"{$term}\" ({$t['why']}): " . [
+                'path' => 'source scan, a quoted path to the file',
+                'comment' => 'in a comment only',
+                'text' => $t['named'] !== '' ? "names the {$t['named']} in code" : 'text mention',
+            ][$label], "{$repo}:{$rel}:{$lineNo}", ['approx' => $t['approx'], 'change' => $t['change'], 'named' => $t['named'] !== '']);
         }
     }
 }
