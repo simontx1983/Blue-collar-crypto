@@ -897,7 +897,7 @@ function it_target(array &$ctx, string $target): bool
     // when none of them is code), as --diff writes them.
     // `~name@line,...`: declarations the change deleted (from --diff), and
     // where they were.
-    if (preg_match('/^(bcc-core|bcc-search|bcc-trust|bcc-frontend):(.+?)(?::(-|\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*))?(?:~((?:\*|[A-Za-z_$\\\\][\w$\\\\]*)@\d+(?:,(?:\*|[A-Za-z_$\\\\][\w$\\\\]*)@\d+)*))?$/', $target, $m) === 1) {
+    if (preg_match('/^(bcc-core|bcc-search|bcc-trust|bcc-frontend):(.+?)(?::(-|\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*))?(?:~((?:\*|!?[A-Za-z_$\\\\][\w$\\\\]*)@\d+(?:,(?:\*|!?[A-Za-z_$\\\\][\w$\\\\]*)@\d+)*))?$/', $target, $m) === 1) {
         $deleted = [];
         foreach (isset($m[4]) && $m[4] !== '' ? explode(',', $m[4]) : [] as $d) {
             [$name, $at] = explode('@', $d, 2);
@@ -1089,11 +1089,22 @@ function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges =
     }
     if ($repo === 'bcc-frontend' && isset($ctx['ts'][$rel])) {
         $symbols = $lines === null ? null : it_ts_narrow($ctx['ts'][$rel], $lines);
+        $goneTypes = [];
         if ($deleted !== [] && $symbols !== null) {
-            // A deleted export is still reached: its importers break.
-            $gone = array_column($deleted, 0);
-            $symbols = array_values(array_unique(array_merge($symbols, $gone)));
-            $ctx['target_notes'][] = "{$repo}:{$rel}: deleted export(s), still reached so their importers' tests run: " . implode(', ', $gone);
+            // A deleted export is still reached: its importers break. A
+            // deleted type export is only named: no test runs types.
+            $all = array_column($deleted, 0);
+            $goneTypes = array_map(static fn ($n) => substr($n, 1), array_values(array_filter($all, static fn ($n) => $n[0] === '!')));
+            $gone = array_values(array_filter($all, static fn ($n) => $n[0] !== '!'));
+            if ($gone !== []) {
+                $symbols = array_values(array_unique(array_merge($symbols, $gone)));
+                $ctx['target_notes'][] = "{$repo}:{$rel}: deleted export(s), still reached so their importers' tests run: " . implode(', ', $gone);
+            }
+        }
+        if ($symbols === [] && $goneTypes !== []) {
+            $ctx['target_notes'][] = "{$repo}:{$rel}: only type-only export(s) " . implode(', ', $goneTypes)
+                . ' deleted: no test runs types (tsc checks them); its name is still searched';
+            return true;
         }
         if ($symbols === []) {
             $ctx['target_notes'][] = "{$repo}:{$rel}: only imports changed, and they are type-only or used by no export; its name is still searched";
@@ -1103,7 +1114,7 @@ function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges =
             $types = $ctx['ts'][$rel]['type_exports'];
             $runtime = array_values(array_filter($symbols, static fn ($s) => ($types[$s] ?? false) !== true));
             if ($runtime === []) {
-                $ctx['target_notes'][] = "{$repo}:{$rel}: only type-only export(s) " . implode(', ', $symbols)
+                $ctx['target_notes'][] = "{$repo}:{$rel}: only type-only export(s) " . implode(', ', array_merge($symbols, array_map(static fn ($t) => "{$t} (deleted)", $goneTypes)))
                     . ' changed: no test runs types (tsc checks them); its name is still searched';
                 return true;
             }
@@ -1574,9 +1585,15 @@ function it_decl_name(string $path, string $line): ?string
         }
         return null;
     }
-    if (preg_match('/\.(tsx?|jsx?|mjs)$/', $path) === 1
-        && preg_match('/^\s*export\s+(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|abstract\s+class|enum)\s+([A-Za-z_$][\w$]*)/', $line, $m) === 1) {
-        return $m[1];
+    if (preg_match('/\.(tsx?|jsx?|mjs)$/', $path) === 1) {
+        if (preg_match('/^\s*export\s+(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|abstract\s+class|enum)\s+([A-Za-z_$][\w$]*)/', $line, $m) === 1) {
+            return $m[1];
+        }
+        // A type export: marked `!`, so a deleted one is named but no test
+        // is reached through it (no test runs types).
+        if (preg_match('/^\s*export\s+(?:declare\s+)?(?:type|interface)\s+([A-Za-z_$][\w$]*)/', $line, $m) === 1) {
+            return '!' . $m[1];
+        }
     }
     return null;
 }
@@ -1598,9 +1615,15 @@ function it_diff_targets(string $repo, string $diff): array
     $old = null;
     $line = 0;
     $hunk = [];   // the current hunk's new-side lines: [line, is code]
-    $dels = [];   // deletion points in the current hunk: index into $hunk where the next new line goes
-    $flush = static function () use (&$files, &$cur, &$hunk, &$dels): void {
-        foreach ($dels as $at) {
+    $dels = [];   // deletion points in the current hunk: [index into $hunk where the next new line goes, block]
+    $block = 0;   // runs of consecutive `-` lines
+    $inDel = false;
+    $declBlocks = [];  // blocks that delete a declaration: reached by name, not by their neighbours
+    $flush = static function () use (&$files, &$cur, &$hunk, &$dels, &$declBlocks): void {
+        foreach ($dels as [$at, $blk]) {
+            if (isset($declBlocks[$blk])) {
+                continue;
+            }
             $found = false;
             for ($k = $at - 1; $k >= 0; $k--) {
                 if ($hunk[$k][1]) {
@@ -1662,6 +1685,9 @@ function it_diff_targets(string $repo, string $diff): array
         if ($l === '' || $l[0] === '\\') {
             continue;
         }
+        if ($l[0] !== '-') {
+            $inDel = false;
+        }
         if ($l[0] === '-' && $files[$cur]['deleted']) {
             // A deleted file: its namespace, classes and top-level functions.
             $t = substr($l, 1);
@@ -1684,9 +1710,17 @@ function it_diff_targets(string $repo, string $diff): array
             $hunk[] = [$line, $code];
             $line++;
         } elseif ($l[0] === '-') {
-            if (it_code_line(substr($l, 1)) && !$isMoved($cur, substr($l, 1))) {
-                $dels[] = count($hunk);
+            if (!$inDel) {
+                $block++;
+                $inDel = true;
             }
+            if (it_decl_name((string) $cur, substr($l, 1)) !== null && !$files[$cur]['deleted']) {
+                $declBlocks[$block] = true;
+            }
+            if (it_code_line(substr($l, 1)) && !$isMoved($cur, substr($l, 1))) {
+                $dels[] = [count($hunk), $block];
+            }
+            continue;
         } elseif ($l[0] === ' ') {
             $hunk[] = [$line, it_code_line(substr($l, 1))];
             $line++;

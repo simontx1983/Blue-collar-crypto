@@ -546,7 +546,7 @@ printf '%s\n' '--- a/src/FxSorter.php' '+++ b/src/FxSorter.php' '@@ -12,8 +12,3 
   '     private static function compareRows(int $a, int $b): int' > "$T/legacy.diff"
 run "$T" tests --diff bcc-core:legacy.diff
 check "tests: a deleted method is reached, so the test that calls it is run-now" \
-  '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-core:src/FxSorter.php:14~legacy@14" \
+  '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-core:src/FxSorter.php:-~legacy@14" && ! has "  run-now       tests/FxSorterTest.php" \
    && has "deleted declaration(s), still reached so their callers'"'"' tests run: FxSorter::legacy()" \
    && has "  run-now       tests/FxLegacyTest.php"'
 printf '%s\n' '--- a/src/lib/api/top-endpoints.ts' '+++ b/src/lib/api/top-endpoints.ts' '@@ -7,7 +7,3 @@' \
@@ -554,7 +554,7 @@ printf '%s\n' '--- a/src/lib/api/top-endpoints.ts' '+++ b/src/lib/api/top-endpoi
   '-export function getLegacy(): Promise<unknown> {' '-  return bccFetchAsClient("fx-legacy");' '-}' > "$T/legacy-ts.diff"
 run "$T" tests --diff bcc-frontend:legacy-ts.diff
 check "tests: a deleted export is reached, so its only importer is run-now" \
-  '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-frontend:src/lib/api/top-endpoints.ts:8~getLegacy@10" \
+  '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-frontend:src/lib/api/top-endpoints.ts:-~getLegacy@10" && ! has "useUnrelated.test.ts" \
    && has "  run-now       src/lib/api/legacy.test.ts"'
 printf '%s\n' '--- a/src/FxSorter.php' '+++ b/src/FxSorter.php' '@@ -14,4 +14,4 @@ final class FxSorter' \
   '-    private static function compareRows(int $a, int $b): int' '+    private static function compareRows(int $a, int $b, bool $desc = false): int' \
@@ -562,6 +562,13 @@ printf '%s\n' '--- a/src/FxSorter.php' '+++ b/src/FxSorter.php' '@@ -14,4 +14,4 
 run "$T" tests --diff bcc-core:edited-sig.diff
 check "tests: an edited signature is not a deleted declaration" \
   '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-core:src/FxSorter.php:14" && ! has "~compareRows" && ! has "deleted declaration"'
+
+printf '%s\n' '--- a/src/hooks/useTop.ts' '+++ b/src/hooks/useTop.ts' '@@ -5,7 +5,5 @@' '   return getTop();' ' }' ' ' \
+  '-export type TopRow = { id: number };' '-' ' export interface TopShape { id: number }' > "$T/type-gone.diff"
+run "$T" tests --diff bcc-frontend:type-gone.diff
+check "tests: a deleted type export is named, and reaches no test (no test runs types)" \
+  '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-frontend:src/hooks/useTop.ts:-~!TopRow@8" \
+   && has "only type-only export(s) TopRow deleted" && ! has "TopShape" && ! has "  run-now "'
 
 # A deleted file: its classes (PHP) or its path (TS) are still reached.
 printf '%s\n' 'diff --git a/src/FxGone.php b/src/FxGone.php' 'deleted file mode 100644' '--- a/src/FxGone.php' '+++ /dev/null' \
