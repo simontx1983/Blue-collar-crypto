@@ -143,8 +143,8 @@ For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell to
 
 ### Dependency updates
 
-- **Dependabot today:** only the umbrella has a `.github/dependabot.yml`. It checks the umbrella's GitHub Actions weekly, on Monday morning, as one grouped PR; a new release waits 7 days before it is offered.
-- **Rollout, in progress (2026-12-01).** Each step's PR updates this section when it lands:
+- **Dependabot today:** only the umbrella has a `.github/dependabot.yml`. It checks the umbrella's GitHub Actions weekly, on Monday morning: minor and patch updates as one grouped PR, a major update as its own PR. A new release waits 7 days before it is offered.
+- **Rollout, in progress (2026-12-01).** This section is updated as each step lands:
   1. bcc-core, bcc-search and bcc-trust get the same Actions entry. composer is left out on purpose (next bullet).
   2. bcc-frontend gets npm and Actions. Its grouping is described here by the PR that adds it.
   3. The owner has decided to turn Dependabot security updates off in the three plugin repos; alerts stay on. **Until that setting change is confirmed, a composer security PR can still be opened there.**
@@ -156,6 +156,8 @@ For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell to
 - **Merging a Dependabot PR (approval gate 5).** A Dependabot Actions PR edits `.github/workflows/`, which is CI configuration under [HANDOFF.md](HANDOFF.md) gate 5.
   - **Standing owner approval (2026-12-01):** agents may merge, after an independent review, Dependabot PRs that change only the version reference of an action already in use. That means no new actions, and no permission, trigger, secret or `run:` changes.
   - The reviewer of each such PR confirms in the review that the diff is version-reference-only.
+  - For a **major** version, the reviewer also reads the action's release notes: a major can change behaviour, such as how credentials are handled or the runtime, behind a one-line diff.
+  - **Deploy workflows are excluded (owner's decision, 2026-12-01):** a Dependabot PR that touches a deploy workflow (`deploy.yml`, which uses production secrets) is not covered by the standing approval and always needs the owner's OK, even for a version-reference-only change.
   - Anything else needs the owner's explicit OK under gate 5.
   - Other Dependabot PRs (npm, composer) are reviewed like any other PR: an independent review recorded on the PR, two for bcc-frontend; the coordinator merges. Nobody merges or closes one without the coordinator.
 - **Audits:** `bash scripts/dependency-audit.sh` runs `composer audit` per plugin and `npm audit` for bcc-frontend against `origin/main`.
