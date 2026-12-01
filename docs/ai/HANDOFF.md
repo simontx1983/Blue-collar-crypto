@@ -78,7 +78,7 @@ You **must** have the project owner's explicit approval, for the specific action
    - closing someone else's PR;
    - removing worktrees you didn't create.
 5. **Changing configuration:** CI, branch protection or rulesets, deploy workflows or environments, secrets, or hosting.
-   - Standing exception (owner, 2026-12-01): a Dependabot PR that changes only the version reference of an action already in use may be merged after an independent review. See [CONVENTIONS.md §5 "Dependency updates"](CONVENTIONS.md#dependency-updates).
+   - Standing exception (owner, 2026-12-01): a Dependabot PR that changes only the version reference of an action already in use may be merged after an independent review. Deploy workflows are excluded and always need the owner's OK. See [CONVENTIONS.md §5 "Dependency updates"](CONVENTIONS.md#dependency-updates).
 6. **Product decisions:**
    - anything in [PROJECT.md](PROJECT.md) "Open product questions";
    - anything that reverses [DECISIONS.md](DECISIONS.md);
