@@ -152,6 +152,7 @@ For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell to
 - **Read the Vercel check on frontend PRs.** `next build` runs only there, and it catches server/client import errors that tsc and vitest miss.
 - **Check fixtures against the real emitter.** A hand-made test fixture can pass while production breaks; grep the server builder.
 - **Before merging:**
+  - `php scripts/review-record-check.php <repo> <N>` passes (the required reviews are posted on the PR at its head);
   - the head equals the reviewed SHA;
   - CI is green on that head;
   - `closingIssuesReferences` is empty.

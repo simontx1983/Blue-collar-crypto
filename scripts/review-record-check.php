@@ -19,33 +19,37 @@
  * Exit 2 = could not check (usage error, gh failure, unreadable input).
  *          Treat as FAIL: never merge on an exit 2.
  *
- * Rules, as the script applies them:
- *   - A review is a comment (or PR review) whose FIRST non-empty line is the
- *     standard header. Only comments by the repository owner, members or
- *     collaborators count; the repos are public, so anyone else's header is
- *     reported and ignored.
- *   - A first line that starts like a review header but does not parse is a
- *     FAIL: a malformed CHANGES REQUESTED must not slip through.
+ * Rules, as the script applies them (fail closed wherever a rule can't decide):
+ *   - A review is a PR COMMENT whose first non-empty line is the standard
+ *     header. A leading byte-order mark is ignored (Windows shells add one).
+ *   - Only comments by the repository owner, members or collaborators count;
+ *     the repos are public, so anyone else's header is reported and ignored.
+ *   - A first line that looks like a review header ("Review: <kind>", bold,
+ *     plain or as a heading) but does not parse blocks the merge. A later,
+ *     correct review under the same name and kind supersedes it.
+ *   - A review header posted as a GitHub PR review (not a comment) blocks:
+ *     its edits can't be seen, so it is reposted as a comment.
+ *   - Reviews are never edited. An edited review blocks whatever it says,
+ *     until its first line is prefixed with "Superseded:" or it is deleted.
  *   - Per reviewer and kind, the latest APPROVE or CHANGES REQUESTED at the
  *     current head stands; a COMMENT never replaces it.
- *   - An approval edited after it was posted does not count: post a new one.
  *   - The implementer is the "**Implementer:**" list item of the PR body's
- *     "## Handoff" section; it must appear exactly once and not be the
- *     template placeholder.
+ *     "## Handoff" section (fenced code is skipped); it must appear exactly
+ *     once and not be the template placeholder.
  *   - Reviewers are identified by the name in their header, so two reviews
  *     under the same name count as one reviewer.
  *
  * What it cannot see (the coordinator still checks these by hand):
  *   - whether the change is high-risk and needs the owner's approval
  *     (docs/ai/HANDOFF.md "Approval gates");
- *   - whether two differently-named reviewers are really different agents.
- *     All agents share one GitHub account, so identity is what the header
- *     and the Handoff say.
+ *   - whether two differently-named reviewers are really different agents,
+ *     or who marked a review "Superseded:". All agents share one GitHub
+ *     account, so identity is what the header and the Handoff say.
  *
  * Snapshot format for --from-json:
  *   {"repo": "bcc-trust", "number": 12, "head": "<40-hex sha>", "isDraft": false, "state": "OPEN",
  *    "body": "<PR body>", "comments": [{"created_at": "...", "updated_at": "...", "body": "...",
- *    "login": "...", "association": "OWNER"}]}
+ *    "login": "...", "association": "OWNER", "source": "comment" | "review"}]}
  *
  * BCC_GH_CMD overrides the gh command (tests use a fake gh); default "gh".
  */
@@ -56,13 +60,17 @@ const OWNER = 'simontx1983';
 const TWO_REVIEW_REPOS = ['bcc-frontend'];
 const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 const EDIT_GRACE_SECONDS = 60;
+const KINDS = 'independent|architecture|security|QA';
 // The separator is "·". A review posted through a non-UTF-8 shell (Windows
 // PowerShell 5.1) arrives with "?" or U+FFFD in its place; those still count,
 // since everything else in the header must match exactly.
-const HEADER = '/^\*\*Review:\s*(?<kind>independent|architecture|security|QA)\s*[·?\x{FFFD}]\s*(?<who>.+?)\s*[·?\x{FFFD}]\s*'
+const HEADER = '/^\*\*Review:\s*(?<kind>' . KINDS . ')\s*[·?\x{FFFD}]\s*(?<who>.+?)\s*[·?\x{FFFD}]\s*'
     . '(?<verdict>APPROVE|CHANGES REQUESTED|COMMENT)\s*@\s*`(?<sha>[0-9a-f]{7,40})`\*\*/iu';
-// Anything that starts like a review header; if HEADER then fails, it is malformed.
-const HEADER_START = '/^\*\*\s*Review\b/iu';
+// Looks like a review header (bold, plain or as a heading): if HEADER then
+// fails, the header is malformed and blocks. "**Review response:**" is not one.
+const LOOKS_LIKE = '/^(?:#{1,6}\s*)?(?:\*\*|__)?\s*Review\s*:\s*(?:\*\*|__)?\s*(?:' . KINDS . ')\b/iu';
+// Recovers reviewer and kind from a malformed header, so a correct one can supersede it.
+const LOOSE = '/^(?:#{1,6}\s*)?(?:\*\*|__)?\s*Review\s*:\s*(?:\*\*|__)?\s*(?<kind>' . KINDS . ')\s*[·?\x{FFFD}|]\s*(?<who>[^·?\x{FFFD}|]+?)\s*[·?\x{FFFD}|]/iu';
 
 function fail_usage(string $msg): never
 {
@@ -72,23 +80,30 @@ function fail_usage(string $msg): never
     exit(2);
 }
 
-/** Run gh and return stdout only; stderr is kept apart. Exit 2 on any failure (fail closed). */
+/** Run gh and return stdout only; stderr goes to a temp file. Exit 2 on any failure (fail closed). */
 function gh(array $args): string
 {
-    $cmd = getenv('BCC_GH_CMD') ?: 'gh';
+    $override = getenv('BCC_GH_CMD');
+    $cmd = $override !== false && $override !== '' ? $override : 'gh';
     foreach ($args as $a) {
         $cmd .= ' ' . escapeshellarg($a);
     }
-    $proc = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    $errFile = tempnam(sys_get_temp_dir(), 'rrc');
+    if ($errFile === false) {
+        fwrite(STDERR, "review-record-check: cannot create a temp file\n");
+        exit(2);
+    }
+    $proc = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']], $pipes);
     if (!is_resource($proc)) {
+        @unlink($errFile);
         fwrite(STDERR, "review-record-check: cannot start gh\n");
         exit(2);
     }
     $out = (string) stream_get_contents($pipes[1]);
-    $err = (string) stream_get_contents($pipes[2]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     $rc = proc_close($proc);
+    $err = (string) @file_get_contents($errFile);
+    @unlink($errFile);
     if ($rc !== 0) {
         fwrite(STDERR, "review-record-check: gh failed (exit {$rc}): " . substr(trim($err), 0, 400) . "\n");
         exit(2);
@@ -99,6 +114,10 @@ function gh(array $args): string
 /** Fetch a PR snapshot from GitHub in the --from-json shape. */
 function fetch_live(string $repoArg, int $number): array
 {
+    $override = getenv('BCC_GH_CMD');
+    if ($override !== false && $override !== '') {
+        fwrite(STDERR, "review-record-check: using BCC_GH_CMD={$override}\n");
+    }
     $full = str_contains($repoArg, '/') ? $repoArg : OWNER . '/' . $repoArg;
     $view = json_decode(gh(['pr', 'view', (string) $number, '-R', $full, '--json', 'number,headRefOid,isDraft,state,body']), true);
     if (!is_array($view) || !isset($view['headRefOid'])) {
@@ -108,12 +127,12 @@ function fetch_live(string $repoArg, int $number): array
     $comments = [];
     // One JSON object per line (@json escapes newlines), so paginated pages concatenate safely.
     $sources = [
-        ["repos/{$full}/issues/{$number}/comments",
+        ['comment', "repos/{$full}/issues/{$number}/comments",
          '.[] | {created_at, updated_at, body, login: .user.login, association: .author_association} | @json'],
-        ["repos/{$full}/pulls/{$number}/reviews",
+        ['review', "repos/{$full}/pulls/{$number}/reviews",
          '.[] | {created_at: .submitted_at, updated_at: .submitted_at, body, login: .user.login, association: .author_association} | @json'],
     ];
-    foreach ($sources as [$path, $jq]) {
+    foreach ($sources as [$source, $path, $jq]) {
         $raw = gh(['api', '--paginate', $path, '--jq', $jq]);
         foreach (explode("\n", $raw) as $line) {
             $line = rtrim($line, "\r");
@@ -125,6 +144,7 @@ function fetch_live(string $repoArg, int $number): array
                 fwrite(STDERR, "review-record-check: unreadable comment line from gh\n");
                 exit(2);
             }
+            $c['source'] = $source;
             $comments[] = $c;
         }
     }
@@ -147,9 +167,13 @@ function norm(string $s): string
     return strtolower(trim($s, " \t.;,"));
 }
 
-/** Lines of a UTF-8 text, or null when it is not valid UTF-8. */
+/** Lines of a UTF-8 text with byte-order marks removed from line starts, or null when not valid UTF-8. */
 function lines(string $text): ?array
 {
+    $text = preg_replace('/^\x{FEFF}+/mu', '', $text);
+    if ($text === null) {
+        return null;
+    }
     $l = preg_split('/\R/u', $text);
     return $l === false ? null : $l;
 }
@@ -166,8 +190,16 @@ function implementer(string $body): array
         return ['value' => null, 'error' => 'the PR body is not valid UTF-8'];
     }
     $in = false;
+    $fence = false;
     $found = [];
     foreach ($ls as $line) {
+        if (preg_match('/^\s*(```|~~~)/u', $line)) {
+            $fence = !$fence;
+            continue;
+        }
+        if ($fence) {
+            continue;
+        }
         if (preg_match('/^\s*#{1,6}\s/u', $line)) {
             $in = (bool) preg_match('/^\s*#{2,3}\s*Handoff\b/iu', $line);
             continue;
@@ -232,6 +264,7 @@ function evaluate(array $pr): array
         return [(string) ($comments[$a]['created_at'] ?? ''), $a] <=> [(string) ($comments[$b]['created_at'] ?? ''), $b];
     });
 
+    $supersede = 'prefix its first line with "Superseded:" (or delete it) and post a new review';
     $latest = [];
     $staleBlocks = [];
     $stale = 0;
@@ -253,7 +286,7 @@ function evaluate(array $pr): array
                 break;
             }
         }
-        if (!preg_match(HEADER_START, $first)) {
+        if (!preg_match(LOOKS_LIKE, $first)) {
             continue;
         }
         $login = (string) ($c['login'] ?? '?');
@@ -262,33 +295,45 @@ function evaluate(array $pr): array
             $info[] = "ignored a review header by @{$login} ({$assoc}): only the owner's and collaborators' reviews count";
             continue;
         }
+        if (($c['source'] ?? 'comment') === 'review') {
+            $reasons[] = "a review header posted at {$created} is a GitHub PR review, whose edits can't be checked; post it as a PR comment";
+            continue;
+        }
+        $c0 = ts($created);
+        $u0 = ts((string) ($c['updated_at'] ?? $created));
+        if ($c0 === null || $u0 === null || $u0 - $c0 > EDIT_GRACE_SECONDS) {
+            $reasons[] = "the review posted at {$created} was edited after posting, and reviews are never edited: {$supersede}";
+            continue;
+        }
         if (!preg_match(HEADER, $first, $m)) {
-            $reasons[] = "a review header posted at {$created} does not parse; repost it in the standard format (HANDOFF.md \"Review format\")";
+            if (preg_match(LOOSE, $first, $lm)) {
+                $kind = strtolower($lm['kind']) === 'qa' ? 'QA' : strtolower($lm['kind']);
+                $who = trim($lm['who'], " \t*_");
+                $key = norm($who) . "\0" . $kind;
+                $latest[$key] = ['who' => $who, 'key' => norm($who), 'kind' => $kind, 'verdict' => 'MALFORMED'];
+                unset($staleBlocks[$key]);
+            } else {
+                $reasons[] = "a review header posted at {$created} does not parse and names no reviewer: {$supersede}";
+            }
             continue;
         }
         $who = trim($m['who']);
         $kind = strtolower($m['kind']) === 'qa' ? 'QA' : strtolower($m['kind']);
         $verdict = strtoupper(preg_replace('/\s+/', ' ', $m['verdict']) ?? $m['verdict']);
         $sha = strtolower($m['sha']);
+        $key = norm($who) . "\0" . $kind;
         if (!str_starts_with($head, $sha)) {
             $stale++;
             if ($verdict === 'CHANGES REQUESTED') {
-                $staleBlocks[norm($who) . "\0" . $kind] = "{$who} ({$kind}) requested changes at older head {$sha}";
+                $staleBlocks[$key] = "{$who} ({$kind}) requested changes at older head {$sha}";
             }
             continue;
         }
         if ($verdict === 'COMMENT') {
             continue; // a comment never replaces a verdict
         }
-        $c0 = ts($created);
-        $u0 = ts((string) ($c['updated_at'] ?? $created));
-        if ($verdict === 'APPROVE' && $c0 !== null && $u0 !== null && $u0 - $c0 > EDIT_GRACE_SECONDS) {
-            $info[] = "an approval by {$who} was edited after it was posted and is not counted; post a new review";
-            continue;
-        }
         // Keyed by reviewer AND kind: one agent's later security review must
         // not overwrite its own earlier independent review.
-        $key = norm($who) . "\0" . $kind;
         $latest[$key] = ['who' => $who, 'key' => norm($who), 'kind' => $kind, 'verdict' => $verdict];
         unset($staleBlocks[$key]);
     }
@@ -304,6 +349,10 @@ function evaluate(array $pr): array
 
     $independent = [];
     foreach ($latest as $r) {
+        if ($r['verdict'] === 'MALFORMED') {
+            $reasons[] = "{$r['who']} ({$r['kind']}) posted a review header that does not parse: post a corrected review under the same name and kind (it supersedes this one), or {$supersede}";
+            continue;
+        }
         if ($r['verdict'] === 'CHANGES REQUESTED') {
             $reasons[] = "{$r['who']} ({$r['kind']}) requested changes at this head and has not approved since";
             continue;

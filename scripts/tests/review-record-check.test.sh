@@ -17,9 +17,11 @@ bad() { fail=$((fail + 1)); echo "FAIL: $*"; }
 
 HEAD=0123456789abcdef0123456789abcdef01234567
 OLD=fedcba9876543210fedcba9876543210fedcba98
+BOM=$'\xef\xbb\xbf'
 HANDOFF=$'## Summary\nSee the `**Implementer:**` line below.\n\n## Handoff\n- **Coordinator:** main agent (Anthropic). **Implementer:** Codex email (OpenAI). **Reviewers so far:** none\n- **Done:** things'
 A='Claude subagent (Anthropic)'
 B='Codex code-review session (OpenAI)'
+T1=2026-12-01T01:00:00Z; T2=2026-12-01T02:00:00Z; T3=2026-12-01T03:00:00Z
 
 # snap <name> <repo> <draft> <state> <body> <comment-json-objects...>
 snap() {
@@ -31,114 +33,146 @@ snap() {
       "isDraft" => $argv[3] === "true", "state" => $argv[4], "body" => $argv[5], "comments" => $c]);
   ' "$repo" "$HEAD" "$draft" "$state" "$body" "$list" > "$tmp/$name.json"
 }
-# rev <created_at> <kind> <who> <verdict> <sha> [association] [updated_at] [header-suffix]
-rev() {
-  php -r '
-    [$_, $at, $kind, $who, $verdict, $sha] = $argv;
-    $assoc = $argv[6] ?? "OWNER"; $upd = $argv[7] ?? $at; $suffix = $argv[8] ?? "";
-    echo json_encode(["created_at" => $at, "updated_at" => $upd, "login" => "someone", "association" => $assoc,
-      "body" => "**Review: {$kind} · {$who} · {$verdict} @ `{$sha}`**{$suffix}\n\nFindings: none."], JSON_UNESCAPED_UNICODE);
-  ' "$@"
+# entry <created_at> <body> [association] [updated_at] [source]
+entry() {
+  php -r 'echo json_encode(["created_at" => $argv[1], "updated_at" => $argv[4] ?? $argv[1], "login" => "someone",
+    "association" => $argv[3] ?? "OWNER", "source" => $argv[5] ?? "comment", "body" => $argv[2]], JSON_UNESCAPED_UNICODE);' "$@"
 }
-raw() { # raw <created_at> <first-line> [association]
-  php -r 'echo json_encode(["created_at" => $argv[1], "updated_at" => $argv[1], "login" => "someone",
-    "association" => $argv[3] ?? "OWNER", "body" => $argv[2] . "\n\nmore"], JSON_UNESCAPED_UNICODE);' "$@"
-}
+hdr() { printf '**Review: %s · %s · %s @ `%s`**' "$1" "$2" "$3" "$4"; }
+# rev <created_at> <kind> <who> <verdict> <sha> [association] [updated_at] [source]
+rev() { entry "$1" "$(hdr "$2" "$3" "$4" "$5")"$'\n\nFindings: none.' "${6:-OWNER}" "${7:-$1}" "${8:-comment}"; }
 run() { php "$CHECK" --from-json "$tmp/$1.json" > "$tmp/$1.out" 2>&1; echo $?; }
 OPEN() { snap "$1" "${2:-bcc-trust}" false OPEN "$HANDOFF" "${@:3}"; }
+OKA="$(rev $T1 independent "$A" APPROVE "$HEAD")"   # one valid independent approval from A
 
 # --- core PASS and the merge command
-OPEN pass bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")"
+OPEN pass bcc-trust "$OKA"
 [[ $(run pass) -eq 0 ]] && ok || bad "single independent approval not accepted"
 grep -q -- "--match-head-commit $HEAD" "$tmp/pass.out" && ok || bad "merge command missing the checked head"
 grep -q 'implementer (Handoff): Codex email (OpenAI)$' "$tmp/pass.out" && ok || bad "implementer not read from the Handoff list item"
 
-# --- SHA matching
-OPEN short bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "${HEAD:0:8}")"
+# --- SHA matching and older heads
+OPEN short bcc-trust "$(rev $T1 independent "$A" APPROVE "${HEAD:0:8}")"
 [[ $(run short) -eq 0 ]] && ok || bad "8-char SHA prefix rejected"
-OPEN tiny bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "${HEAD:0:6}")"
+OPEN tiny bcc-trust "$(rev $T1 independent "$A" APPROVE "${HEAD:0:6}")"
 [[ $(run tiny) -eq 1 ]] && ok || bad "6-char SHA accepted"
-OPEN stale bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$OLD")"
+OPEN stale bcc-trust "$(rev $T1 independent "$A" APPROVE "$OLD")"
 [[ $(run stale) -eq 1 ]] && ok || bad "approval of an older head accepted"
-OPEN staleblock bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$B" 'CHANGES REQUESTED' "$OLD")" "$(rev 2026-12-01T02:00:00Z independent "$A" APPROVE "$HEAD")"
+OPEN staleblock bcc-trust "$(rev $T1 independent "$B" 'CHANGES REQUESTED' "$OLD")" "$(rev $T2 independent "$A" APPROVE "$HEAD")"
 [[ $(run staleblock) -eq 0 ]] && ok || bad "an older head's CHANGES REQUESTED blocked the new head"
 grep -q "$B (independent) requested changes at older head" "$tmp/staleblock.out" && ok || bad "older-head CHANGES REQUESTED not named"
+OPEN stalecleared bcc-trust "$(rev $T1 independent "$B" 'CHANGES REQUESTED' "$OLD")" "$(rev $T2 independent "$B" APPROVE "$HEAD")"
+[[ $(run stalecleared) -eq 0 ]] && ok || bad "delta approval after an older-head block rejected"
+! grep -q 'requested changes at older head' "$tmp/stalecleared.out" && ok || bad "older-head block still reported after the same reviewer approved the head"
 
-# --- implementer: from the Handoff list only; missing, duplicated, placeholder all FAIL
-OPEN self bcc-trust "$(rev 2026-12-01T01:00:00Z independent 'Codex email (OpenAI)' APPROVE "$HEAD")"
+# --- implementer: from the Handoff list only; missing, duplicated, placeholder, outside all FAIL
+OPEN self bcc-trust "$(rev $T1 independent 'Codex email (OpenAI)' APPROVE "$HEAD")"
 [[ $(run self) -eq 1 ]] && ok || bad "implementer's own approval accepted"
-snap prose bcc-trust false OPEN 'Summary: the `**Implementer:**` line is parsed.' "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")"
+snap prose bcc-trust false OPEN 'Summary: the `**Implementer:**` line is parsed.' "$OKA"
 [[ $(run prose) -eq 1 ]] && ok || bad "Implementer mentioned only in prose was accepted"
-snap dup bcc-trust false OPEN $'## Handoff\n- **Implementer:** X (OpenAI)\n- **Implementer:** Y (Anthropic)' "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")"
+snap dup bcc-trust false OPEN $'## Handoff\n- **Implementer:** X (OpenAI)\n- **Implementer:** Y (Anthropic)' "$OKA"
 [[ $(run dup) -eq 1 ]] && ok || bad "duplicated Implementer lines accepted"
-snap placeholder bcc-trust false OPEN $'## Handoff\n- **Implementer:** <agent + provider>   **Reviewers so far:** none' "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")"
+snap placeholder bcc-trust false OPEN $'## Handoff\n- **Implementer:** <agent + provider>   **Reviewers so far:** none' "$OKA"
 [[ $(run placeholder) -eq 1 ]] && ok || bad "template placeholder accepted as the implementer"
-snap outside bcc-trust false OPEN $'## Notes\n- **Implementer:** X (OpenAI)\n\n## Handoff\n- **Done:** y' "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")"
-[[ $(run outside) -eq 1 ]] && ok || bad "Implementer line outside the Handoff section accepted"
+snap before bcc-trust false OPEN $'## Notes\n- **Implementer:** X (OpenAI)\n\n## Handoff\n- **Done:** y' "$OKA"
+[[ $(run before) -eq 1 ]] && ok || bad "Implementer line before the Handoff section accepted"
+snap after bcc-trust false OPEN $'## Handoff\n- **Done:** y\n\n## Notes\n- **Implementer:** X (OpenAI)' "$OKA"
+[[ $(run after) -eq 1 ]] && ok || bad "Implementer line in a section after the Handoff accepted"
+snap fenced bcc-trust false OPEN $'## Template\n```markdown\n## Handoff\n- **Implementer:** <agent + provider>\n```\n\n## Handoff\n- **Implementer:** Codex email (OpenAI)' "$OKA"
+[[ $(run fenced) -eq 0 ]] && ok || bad "a Handoff template inside a code fence was read as a second Handoff"
+snap bombody bcc-trust false OPEN "$BOM$HANDOFF" "$OKA"
+[[ $(run bombody) -eq 0 ]] && ok || bad "a PR body starting with a byte-order mark hid the Handoff"
 
 # --- verdict history: CHANGES REQUESTED blocks; later APPROVE clears; COMMENT replaces nothing; order is by time
-OPEN changes bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")" "$(rev 2026-12-01T02:00:00Z security "$B" 'CHANGES REQUESTED' "$HEAD")"
+OPEN changes bcc-trust "$OKA" "$(rev $T2 security "$B" 'CHANGES REQUESTED' "$HEAD")"
 [[ $(run changes) -eq 1 ]] && ok || bad "open CHANGES REQUESTED did not block a PR that otherwise passes"
-OPEN fixed bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" 'CHANGES REQUESTED' "$HEAD")" "$(rev 2026-12-01T03:00:00Z independent "$A" APPROVE "$HEAD")"
+OPEN fixed bcc-trust "$(rev $T1 independent "$A" 'CHANGES REQUESTED' "$HEAD")" "$(rev $T3 independent "$A" APPROVE "$HEAD")"
 [[ $(run fixed) -eq 0 ]] && ok || bad "later approval by the same reviewer not accepted"
-OPEN unsorted bcc-trust "$(rev 2026-12-01T03:00:00Z independent "$A" APPROVE "$HEAD")" "$(rev 2026-12-01T01:00:00Z independent "$A" 'CHANGES REQUESTED' "$HEAD")"
+OPEN unsorted bcc-trust "$(rev $T3 independent "$A" APPROVE "$HEAD")" "$(rev $T1 independent "$A" 'CHANGES REQUESTED' "$HEAD")"
 [[ $(run unsorted) -eq 0 ]] && ok || bad "verdicts not ordered by time (newer APPROVE listed first)"
-OPEN unsorted2 bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")" "$(rev 2026-12-01T03:00:00Z independent "$A" 'CHANGES REQUESTED' "$HEAD")"
+OPEN unsorted2 bcc-trust "$(rev $T1 independent "$A" APPROVE "$HEAD")" "$(rev $T3 independent "$A" 'CHANGES REQUESTED' "$HEAD")"
 [[ $(run unsorted2) -eq 1 ]] && ok || bad "newer CHANGES REQUESTED did not win over an older APPROVE"
-OPEN commentafterblock bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$B" APPROVE "$HEAD")" "$(rev 2026-12-01T02:00:00Z independent "$A" 'CHANGES REQUESTED' "$HEAD")" "$(rev 2026-12-01T03:00:00Z independent "$A" COMMENT "$HEAD")"
+OPEN commentafterblock bcc-trust "$(rev $T1 independent "$B" APPROVE "$HEAD")" "$(rev $T2 independent "$A" 'CHANGES REQUESTED' "$HEAD")" "$(rev $T3 independent "$A" COMMENT "$HEAD")"
 [[ $(run commentafterblock) -eq 1 ]] && ok || bad "a later COMMENT cleared a CHANGES REQUESTED"
-OPEN commentafterok bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")" "$(rev 2026-12-01T02:00:00Z independent "$A" COMMENT "$HEAD")"
+OPEN commentafterok bcc-trust "$OKA" "$(rev $T2 independent "$A" COMMENT "$HEAD")"
 [[ $(run commentafterok) -eq 0 ]] && ok || bad "a later COMMENT dropped an approval"
-OPEN twokinds bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")" "$(rev 2026-12-01T02:00:00Z security "$A" APPROVE "$HEAD")"
+OPEN twokinds bcc-trust "$OKA" "$(rev $T2 security "$A" APPROVE "$HEAD")"
 [[ $(run twokinds) -eq 0 ]] && ok || bad "a security review overwrote the same agent's independent approval"
-OPEN seconly bcc-trust "$(rev 2026-12-01T01:00:00Z security "$A" APPROVE "$HEAD")"
+OPEN seconly bcc-trust "$(rev $T1 security "$A" APPROVE "$HEAD")"
 [[ $(run seconly) -eq 1 ]] && ok || bad "security-only approval accepted as independent"
 
-# --- headers: must start the comment; malformed FAILS; mangled separators and trailing text still parse
-OPEN quoted bcc-trust "$(raw 2026-12-01T01:00:00Z 'Relayed from another session:')"
-[[ $(run quoted) -eq 1 ]] && ok || bad "comment without a header counted"
-OPEN blockquote bcc-trust "$(raw 2026-12-01T01:00:00Z "> **Review: independent · $A · APPROVE @ \`$HEAD\`**")"
-[[ $(run blockquote) -eq 1 ]] && ok || bad "blockquoted header counted as a review"
-OPEN quotebeside bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")" "$(raw 2026-12-01T02:00:00Z "> **Review: independent · $B · CHANGES REQUESTED @ \`$HEAD\`**")"
+# --- what counts as a header: the FIRST line only; look-alikes that don't parse block; ordinary replies don't
+OPEN line2block bcc-trust "$OKA" "$(entry $T2 $'Relayed from another session:\n'"$(hdr independent "$B" 'CHANGES REQUESTED' "$HEAD")")"
+[[ $(run line2block) -eq 0 ]] && ok || bad "a header on line 2 (after a preface) was read as a review"
+OPEN line2approve bcc-trust "$(entry $T1 $'Relayed from another session:\n'"$(hdr independent "$A" APPROVE "$HEAD")")"
+[[ $(run line2approve) -eq 1 ]] && ok || bad "an approval on line 2 (after a preface) was counted"
+OPEN quotebeside bcc-trust "$OKA" "$(entry $T2 "> $(hdr independent "$B" 'CHANGES REQUESTED' "$HEAD")")"
 [[ $(run quotebeside) -eq 0 ]] && ok || bad "a blockquoted copy of a review blocked the merge"
-OPEN embedded bcc-trust "$(raw 2026-12-01T01:00:00Z "**Review note:** see **Review: independent · $A · APPROVE @ \`$HEAD\`**")"
+OPEN embedded bcc-trust "$(entry $T1 "**Review note:** see $(hdr independent "$A" APPROVE "$HEAD")")"
 [[ $(run embedded) -eq 1 ]] && ok || bad "a header embedded mid-line was counted"
-OPEN malformed bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")" "$(raw 2026-12-01T02:00:00Z "**Review: independent · $B · REQUEST CHANGES @ \`$HEAD\`**")"
+OPEN laterinline bcc-trust "$(entry $T1 "Review: independent (draft) then $(hdr independent "$A" APPROVE "$HEAD")")"
+[[ $(run laterinline) -eq 1 ]] && ok || bad "a valid header later in a look-alike first line was counted"
+OPEN response bcc-trust "$OKA" "$(entry $T2 '**Review response:** fixed in abc1234')"
+[[ $(run response) -eq 0 ]] && ok || bad "an ordinary '**Review response:**' reply blocked the merge"
+OPEN malformed bcc-trust "$OKA" "$(entry $T2 "**Review: independent · $B · REQUEST CHANGES @ \`$HEAD\`**")"
 [[ $(run malformed) -eq 1 ]] && ok || bad "malformed review header ignored instead of failing"
-OPEN nobackticks bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")" "$(raw 2026-12-01T02:00:00Z "**Review: independent · $B · CHANGES REQUESTED @ $HEAD**")"
+OPEN malformedfixed bcc-trust "$OKA" "$(entry $T2 "**Review: independent · $B · REQUEST CHANGES @ \`$HEAD\`**")" "$(rev $T3 independent "$B" APPROVE "$HEAD")"
+[[ $(run malformedfixed) -eq 0 ]] && ok || bad "a corrected review under the same name did not supersede the malformed one"
+OPEN malformednoname bcc-trust "$OKA" "$(entry $T2 '**Review: independent CHANGES REQUESTED**')"
+[[ $(run malformednoname) -eq 1 ]] && ok || bad "an unattributable malformed header did not fail"
+OPEN nobackticks bcc-trust "$OKA" "$(entry $T2 "**Review: independent · $B · CHANGES REQUESTED @ $HEAD**")"
 [[ $(run nobackticks) -eq 1 ]] && ok || bad "header without backticks ignored instead of failing"
-OPEN mangled bcc-trust "$(raw 2026-12-01T01:00:00Z "**Review: independent ? $A ? APPROVE @ \`$HEAD\`**")"
+OPEN plainhdr bcc-trust "$OKA" "$(entry $T2 "Review: independent · $B · CHANGES REQUESTED @ \`$HEAD\`")"
+[[ $(run plainhdr) -eq 1 ]] && ok || bad "a non-bold CHANGES REQUESTED header was ignored"
+OPEN headinghdr bcc-trust "$OKA" "$(entry $T2 "## Review: independent · $B · CHANGES REQUESTED @ \`$HEAD\`")"
+[[ $(run headinghdr) -eq 1 ]] && ok || bad "a '## Review:' heading CHANGES REQUESTED was ignored"
+OPEN mangled bcc-trust "$(entry $T1 "**Review: independent ? $A ? APPROVE @ \`$HEAD\`**")"
 [[ $(run mangled) -eq 0 ]] && ok || bad "header with encoding-mangled separators not counted"
-OPEN tick bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD" OWNER 2026-12-01T01:00:00Z ' ✅')"
+OPEN tick bcc-trust "$(entry $T1 "$(hdr independent "$A" APPROVE "$HEAD") ✅")"
 [[ $(run tick) -eq 0 ]] && ok || bad "header line containing U+2705 not counted"
-OPEN tickblock bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")" "$(rev 2026-12-01T02:00:00Z independent "$B" 'CHANGES REQUESTED' "$HEAD" OWNER 2026-12-01T02:00:00Z ' ✅')"
+OPEN tickblock bcc-trust "$OKA" "$(entry $T2 "$(hdr independent "$B" 'CHANGES REQUESTED' "$HEAD") ✅")"
 [[ $(run tickblock) -eq 1 ]] && ok || bad "CHANGES REQUESTED header containing U+2705 ignored"
+OPEN bomblock bcc-trust "$OKA" "$(entry $T2 "$BOM$(hdr independent "$B" 'CHANGES REQUESTED' "$HEAD")")"
+[[ $(run bomblock) -eq 1 ]] && ok || bad "a CHANGES REQUESTED starting with a byte-order mark was ignored"
+OPEN bomapprove bcc-trust "$(entry $T1 "$BOM$(hdr independent "$A" APPROVE "$HEAD")")"
+[[ $(run bomapprove) -eq 0 ]] && ok || bad "an APPROVE starting with a byte-order mark was not counted"
 
-# --- authorship and edits
-OPEN outsider bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD" NONE)"
+# --- authorship, edits, PR reviews, pending reviews
+OPEN outsider bcc-trust "$(rev $T1 independent "$A" APPROVE "$HEAD" NONE)"
 [[ $(run outsider) -eq 1 ]] && ok || bad "approval by an account without write access counted"
 grep -q 'ignored a review header by @someone (NONE)' "$tmp/outsider.out" && ok || bad "ignored outsider header not reported"
-OPEN outsiderblock bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")" "$(rev 2026-12-01T02:00:00Z independent 'Drive-by (X)' 'CHANGES REQUESTED' "$HEAD" CONTRIBUTOR)"
+OPEN outsiderblock bcc-trust "$OKA" "$(rev $T2 independent 'Drive-by (X)' 'CHANGES REQUESTED' "$HEAD" CONTRIBUTOR)"
 [[ $(run outsiderblock) -eq 0 ]] && ok || bad "an outsider's CHANGES REQUESTED blocked the merge"
-OPEN edited bcc-trust "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD" OWNER 2026-12-01T05:00:00Z)"
-[[ $(run edited) -eq 1 ]] && ok || bad "approval edited after posting was counted"
+OPEN outsidermalformed bcc-trust "$OKA" "$(entry $T2 '**Review: independent · nonsense' NONE)"
+[[ $(run outsidermalformed) -eq 0 ]] && ok || bad "an outsider's malformed header blocked the merge"
+OPEN edited bcc-trust "$(rev $T1 independent "$A" APPROVE "$HEAD" OWNER 2026-12-01T05:00:00Z)"
+[[ $(run edited) -eq 1 ]] && ok || bad "an approval edited after posting was counted"
+OPEN editedblock bcc-trust "$OKA" "$(rev $T2 independent "$B" APPROVE "$HEAD" OWNER 2026-12-01T06:00:00Z)" "$(rev $T3 independent 'Other (X)' APPROVE "$HEAD")"
+[[ $(run editedblock) -eq 1 ]] && ok || bad "an edited review did not block (e.g. CHANGES REQUESTED edited into APPROVE)"
+OPEN superseded bcc-trust "$OKA" "$(entry $T2 "Superseded: $(hdr independent "$B" 'CHANGES REQUESTED' "$HEAD")" OWNER 2026-12-01T06:00:00Z)"
+[[ $(run superseded) -eq 0 ]] && ok || bad "a review marked 'Superseded:' still blocked"
+OPEN asreview bcc-trust "$(rev $T1 independent "$A" APPROVE "$HEAD" OWNER $T1 review)"
+[[ $(run asreview) -eq 1 ]] && ok || bad "an approval posted as a GitHub PR review was counted"
+grep -q 'is a GitHub PR review' "$tmp/asreview.out" && ok || bad "a header posted as a GitHub PR review was not reported"
+OPEN pending bcc-trust "$OKA" "$(entry '' "$(hdr independent "$B" 'CHANGES REQUESTED' "$HEAD")" OWNER '' review)"
+[[ $(run pending) -eq 0 ]] && ok || bad "a pending (unsubmitted) PR review was read"
 
 # --- PR state
-snap draft bcc-trust true OPEN "$HANDOFF" "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")"
+snap draft bcc-trust true OPEN "$HANDOFF" "$OKA"
 [[ $(run draft) -eq 1 ]] && ok || bad "draft PR accepted"
-snap merged bcc-trust false MERGED "$HANDOFF" "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")"
+snap merged bcc-trust false MERGED "$HANDOFF" "$OKA"
 [[ $(run merged) -eq 1 ]] && ok || bad "merged/closed PR accepted"
 
 # --- bcc-frontend: two INDEPENDENT approving reviewers, repo name case-insensitive
-OPEN fe1 bcc-frontend "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")"
+OPEN fe1 bcc-frontend "$OKA"
 [[ $(run fe1) -eq 1 ]] && ok || bad "bcc-frontend merged on one review"
-OPEN fecase BCC-Frontend "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")"
+OPEN fecase BCC-Frontend "$OKA"
 [[ $(run fecase) -eq 1 ]] && ok || bad "BCC-Frontend (other case) merged on one review"
-OPEN fe2 bcc-frontend "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")" "$(rev 2026-12-01T02:00:00Z independent "$B" APPROVE "$HEAD")"
+OPEN fe2 bcc-frontend "$OKA" "$(rev $T2 independent "$B" APPROVE "$HEAD")"
 [[ $(run fe2) -eq 0 ]] && ok || bad "bcc-frontend with two independent reviewers rejected"
-OPEN fesec bcc-frontend "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")" "$(rev 2026-12-01T02:00:00Z security "$B" APPROVE "$HEAD")"
+OPEN fesec bcc-frontend "$OKA" "$(rev $T2 security "$B" APPROVE "$HEAD")"
 [[ $(run fesec) -eq 1 ]] && ok || bad "bcc-frontend accepted one independent + one security approval"
-OPEN fesame bcc-frontend "$(rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD")" "$(rev 2026-12-01T02:00:00Z independent "$A" APPROVE "$HEAD")"
+OPEN fesame bcc-frontend "$OKA" "$(rev $T2 independent "$A" APPROVE "$HEAD")"
 [[ $(run fesame) -eq 1 ]] && ok || bad "two reviews under one name counted as two reviewers"
 
 # --- fail closed on input
@@ -147,15 +181,20 @@ printf 'not json' > "$tmp/garbage.json"
 php "$CHECK" >/dev/null 2>&1; [[ $? -eq 2 ]] && ok || bad "no arguments did not exit 2"
 php "$CHECK" bcc-trust notanumber >/dev/null 2>&1; [[ $? -eq 2 ]] && ok || bad "non-numeric PR did not exit 2"
 
-# --- live path through a fake gh: multibyte bodies, stderr noise, pagination lines, gh failure
+# --- live path through a fake gh: BOM and multibyte bodies, stderr noise, a PR review, gh failure
 fake="$tmp/fake"; mkdir -p "$fake"
-php -r 'echo json_encode(["number" => 7, "headRefOid" => $argv[1], "isDraft" => false, "state" => "OPEN", "body" => $argv[2]]);' "$HEAD" "$HANDOFF" > "$fake/view.json"
-{ rev 2026-12-01T01:00:00Z independent "$A" APPROVE "$HEAD" OWNER 2026-12-01T01:00:00Z ' ✅ looks good'; echo
-  raw 2026-12-01T00:30:00Z 'Unrelated note with ✅ and … characters'; echo; } > "$fake/issues.jsonl"
+php -r 'echo json_encode(["number" => 7, "headRefOid" => $argv[1], "isDraft" => false, "state" => "OPEN", "body" => $argv[2]]);' "$HEAD" "$BOM$HANDOFF" > "$fake/view.json"
+{ entry $T1 "$BOM$(hdr independent "$A" APPROVE "$HEAD") ✅ looks good"; echo
+  entry 2026-12-01T00:30:00Z 'Unrelated note with ✅ and … characters'; echo; } > "$fake/issues.jsonl"
 : > "$fake/reviews.jsonl"
-out="$(BCC_GH_CMD="php scripts/tests/fixtures/review-record-check/fake-gh.php" FAKE_GH_DIR="$fake" php "$CHECK" bcc-trust 7 2>&1)"; rc=$?
-[[ $rc -eq 0 ]] && ok || bad "live path with multibyte comments and gh stderr noise did not PASS (rc=$rc): $out"
-out="$(BCC_GH_CMD="php scripts/tests/fixtures/review-record-check/fake-gh.php" FAKE_GH_DIR="$fake" FAKE_GH_FAIL=1 php "$CHECK" bcc-trust 7 2>&1)"; rc=$?
+GH="php scripts/tests/fixtures/review-record-check/fake-gh.php"
+out="$(BCC_GH_CMD="$GH" FAKE_GH_DIR="$fake" php "$CHECK" bcc-trust 7 2>&1)"; rc=$?
+[[ $rc -eq 0 ]] && ok || bad "live path with BOM/multibyte comments and gh stderr noise did not PASS (rc=$rc): $out"
+grep -q 'using BCC_GH_CMD=' <<<"$out" && ok || bad "a BCC_GH_CMD override was not announced"
+{ entry $T2 "$(hdr independent "$B" 'CHANGES REQUESTED' "$HEAD")"; echo; } > "$fake/reviews.jsonl"
+out="$(BCC_GH_CMD="$GH" FAKE_GH_DIR="$fake" php "$CHECK" bcc-trust 7 2>&1)"; rc=$?
+[[ $rc -eq 1 ]] && ok || bad "a header posted as a GitHub PR review did not block on the live path (rc=$rc)"
+out="$(BCC_GH_CMD="$GH" FAKE_GH_DIR="$fake" FAKE_GH_FAIL=1 php "$CHECK" bcc-trust 7 2>&1)"; rc=$?
 [[ $rc -eq 2 ]] && ok || bad "gh failure did not exit 2 (rc=$rc)"
 
 rm -rf "$tmp"
