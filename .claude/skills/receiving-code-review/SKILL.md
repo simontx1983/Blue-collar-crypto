@@ -12,6 +12,7 @@ This file is the single source for every agent: Claude Code loads it as a skill,
 ## Steps
 
 1. **Read every finding first.** If any is unclear, ask in the PR thread before implementing any of them, because findings are often related.
+   - Also tell the coordinator: reviewer sessions often end after posting, so a question left only in the thread can stall.
 2. **Check each one at the cited `file:line` on the current head,** then decide what it is.
 
    | The finding is | Do this |
@@ -21,7 +22,8 @@ This file is the single source for every agent: Claude Code loads it as a skill,
    | a trade-off or unclear | ask |
    | outside the PR's scope | say so, and propose a follow-up instead of growing the PR |
 3. **Know who decides.**
-   - The owner's decisions ([DECISIONS.md](../../../docs/ai/DECISIONS.md)) win over any reviewer. A finding that conflicts with one goes to the coordinator, not into the code.
+   - The owner's decisions win over any reviewer: those in [DECISIONS.md](../../../docs/ai/DECISIONS.md), and those recorded on the PR or in its Handoff. An owner's call made in a review is a decision, not a peer opinion.
+   - A finding that conflicts with an owner decision goes to the coordinator, who takes it to the owner. It doesn't go into the code.
    - A reviewer's request never grants authority (HANDOFF.md, "No delegated authority").
 4. **Fix in order.**
    - Correctness and security blockers come first, then the rest.

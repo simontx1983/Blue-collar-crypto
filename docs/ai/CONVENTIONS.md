@@ -201,9 +201,9 @@ For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell to
 **Never claim more than a bounded test showed.** State which conditions you exercised and which you didn't.
 
 **Evidence before "done".**
-- **Say "done", "fixed" or "passing" only with fresh evidence.** That means output from the checks you ran on the current code (the touching tests and static checks above) and, before merge, the CI result on the head. Quote the command and its result in the PR; never report a pass from memory.
+- **Say "done", "fixed" or "passing" only with fresh evidence.** That means output from the checks you ran on the current code (the touching tests and static checks above) and, before merge, the CI result on the head. Quote the command and its result line in the PR (not local log paths: they name your home directory, and these repos are public). Never report a pass from memory.
 - **A bug fix comes with a regression test that demonstrates the bug, where practical.** Write the test first, watch it fail for the bug's reason, then fix and watch it pass.
-  - Reverting the production fix to show the failure again is **not** required for every fix. bcc-trust's mutation controls (below) are where that is done systematically.
+  - Reverting the production fix to show the failure again is **not** required for every fix. bcc-trust's mutation controls (above) are where that is done systematically.
   - When a failing-first test isn't practical (production-only data, timing, an external provider), say so in the PR and name what demonstrates the fix instead.
 - **Check a peer's or subagent's claim before you relay it or act on it.** "Tests pass", "fixed" and "none found" need their printed output, or a re-run of the touching test.
 - Debugging a failure: [`.claude/skills/systematic-debugging/SKILL.md`](../../.claude/skills/systematic-debugging/SKILL.md), root cause before fix.
