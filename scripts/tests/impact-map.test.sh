@@ -425,7 +425,7 @@ check "tests: CI still runs everything, and the output says so" \
   '[ "$RC" -eq 0 ] && has "Suggestions only: CI still runs every suite in full, and nothing here is skipped."'
 check "tests: a PHP test calling the changed class statically, with the command" \
   'has "tests/FxRepoTest.php  [composer test]" && has "[map] references FxRepo::topThings() (static)  (bcc-core:tests/FxRepoTest.php:13)" \
-   && has "run (bcc-core root, test): composer test -- --filter '"'"'FxRepoTest|FxStubbedTest'"'"'"'
+   && has "run run-now (bcc-core root, test, 3): composer test -- --filter '"'"'FxRepoTest|FxStubbedTest|FxHookWiringTest'"'"'"'
 check "tests: a support file under tests/ is credited to the test that loads it" \
   'has "[map] loads support file tests/Stubs/fx-stubs.php, which matched: references FxRepo::topThings() (static)  (bcc-core:tests/FxStubbedTest.php:8)"'
 check "tests: an unrelated PHP test is not suggested" '! has "FxNoiseTest"'
@@ -452,18 +452,96 @@ check "tests: a frontend source scan reading a reached component" \
   'has "[mention-path] mentions \"TopList\" (module bcc-frontend:src/components/TopList.tsx (hop 2)): source scan, a quoted path to the file  (bcc-frontend:src/app/source-scan.test.ts:4)"'
 check "tests: an importer of the same module but not of the reached export is not a hop" \
   '! has "useUnrelated" && ! has "unrelated.test.ts"'
-check "tests: one vitest command for the frontend tests" \
-  'has "run (bcc-frontend root, vitest): npm test -- src/hooks/useTop.test.ts src/components/top-list-alias-mock.test.tsx src/components/top-list-relative-mock.test.tsx src/app/source-scan.test.ts"'
+check "tests: cumulative vitest commands, run-now + worth-running and all" \
+  'has "run run-now + worth-running (bcc-frontend root, vitest, 5): npm test -- src/hooks/useTop.test.ts src/components/top-list-alias-mock.test.tsx src/components/top-list-relative-mock.test.tsx src/app/listing-scan.test.ts src/app/source-scan.test.ts" \
+   && has "run all (bcc-frontend root, vitest, 7): npm test -- src/hooks/useTop.test.ts src/components/top-list-alias-mock.test.tsx src/components/top-list-relative-mock.test.tsx src/app/listing-scan.test.ts src/app/source-scan.test.ts src/components/shell.test.tsx src/app/shell-mock.test.tsx" \
+   && ! has "run run-now (bcc-frontend"'
+check "tests: a test importing a hop-3 module is an indirect candidate at hop 4" \
+  'has "  indirect      src/components/shell.test.tsx" \
+   && has "[map] imports src/components/Shell.tsx (hop 4: imports src/components/TopList.tsx at src/components/Shell.tsx:2)  (bcc-frontend:src/components/shell.test.tsx:1)"'
+check "tests: a mock of a hop-2 module is indirect, a mock of a hop-1 module worth running" \
+  'has "  indirect      src/app/shell-mock.test.tsx" && has "  worth-running src/components/top-list-alias-mock.test.tsx"'
+check "tests: references to the change are run-now, a source scan of a reached handler worth running" \
+  'has "  run-now       tests/FxRepoTest.php  [composer test]" && has "  worth-running tests/Unit/FxTopEndpointWiringTest.php  [composer test]" \
+   && has "  run-now       tests/Integration/FxTopIntegrationTest.php" \
+   && has "bcc-frontend (7 tests: 0 run-now, 5 worth-running, 2 indirect)" && has "bcc-core (3 tests: 3 run-now, 0 worth-running, 0 indirect)" \
+   && ! has "run run-now + worth-running (bcc-core root" && ! has "run all (bcc-core root"'
+check "tests: a listener of a hook the change fires is worth running" \
+  'has "  worth-running tests/Unit/FxSearchListenerTest.php  [composer test]"'
+check "tests: a test naming a changed hook in code is run-now" \
+  'has "  run-now       tests/FxHookWiringTest.php  [composer test]" \
+   && has "[mention-text] mentions \"fx_top_changed\" (hook fx_top_changed): names the hook in code  (bcc-core:tests/FxHookWiringTest.php:12)"'
+check "tests: an integration command is not repeated in a wider scope it gains nothing in" \
+  '[ "$(printf "%s" "$OUT" | grep -c "composer test:integration -- --filter")" -eq 1 ]'
+check "tests: a type-only importer is not followed, and is counted" \
+  '! has "top-types.test.ts" && ! has "TopTypeUser" && ! has "top-shape.test.ts" \
+   && has "[ts-type-only] bcc-frontend:src/hooks/useTop.ts  | 3 importer(s) import only its types"'
+check "tests: a named import of a type and a value together is a run-time import" \
+  'has "[map] imports src/hooks/useTop.ts (hop 2: imports src/lib/api/top-endpoints.ts at src/hooks/useTop.ts:2)  (bcc-frontend:src/hooks/useTop.test.ts:1)"'
+check "tests: a listener wired inside a method that uses the change does not reach that hook" '! has "fx_unrelated_hook"'
+check "tests: names are searched only in their own stack" '! has "FxCrossStackTest" && ! has "fxrepo-name.test.ts"'
+check "tests: a test naming the change only in a comment is shown apart, with no command" \
+  'has "Named only in a comment (shown for completeness; not candidates, no command): 1" \
+   && has "  bcc-core:tests/FxCommentOnlyTest.php  (bcc-core:tests/FxCommentOnlyTest.php:2: mentions" \
+   && ! has "tests/FxCommentOnlyTest.php  [composer test]"'
+check "tests: a lower-case file name is searched by its path, not its generic stem" \
+  'has "[mention-path] mentions \"components/listing.tsx\" (module bcc-frontend:src/components/listing.tsx (hop 2)): source scan, a quoted path to the file  (bcc-frontend:src/app/listing-scan.test.ts:4)"'
 check "tests: dynamic hooks and dynamic imports are listed as unresolved" \
   'has "[hook-dynamic] do_action('"'"'fx_'"'"' . \$n . '"'"'_dynamic'"'"')  | bcc-core:src/FxRepo.php:11" \
    && has "[ts-dynamic] import(<non-literal>)  | bcc-frontend:src/components/TopList.tsx:7"'
 check "tests: a route with no copied fixture says so" 'has "no copied contract fixture names a reached route"'
+check "tests: a reference outside a route's handler method does not reach that route" '! has "route  GET /bcc/v1/fx-panel"'
+check "tests: a module past hop 2 is reached but its name is not searched as text" \
+  'has "ts     src/components/TopFrame.tsx (hop 3)" && ! has "frame-scan.test.ts"'
+check "tests: a hook reached approximately first and firmly later is firm" \
+  'has "hook   fx_synced  <- do_action at bcc-trust:app/FxSyncLater.php:12" && ! has "[approximate]" && ! has "approximate instance call]"'
 
 run "$T" tests "FxRepo::count"
 check "tests: an instance call matched by method name is approximate, in tests and in source" \
   '[ "$RC" -eq 0 ] && has "[map-approximate] references ->count() (instance call; the file references FxRepo)  (bcc-core:tests/FxRepoTest.php:14)" \
    && has "[php-instance-call] ->count() (instance call; the file references FxRepo)  | bcc-trust:app/FxTopEndpoint.php:19" \
    && ! has "[hook-dynamic]"'
+check "tests: what an approximate call reaches is marked, and every test it yields is indirect" \
+  'has "route  GET /bcc/v1/fx-top  <- registered at bcc-trust:app/FxTopEndpoint.php:13 [approximate]" \
+   && has "hook   fx_synced  <- do_action at bcc-search:app/FxSearchSync.php:12 [approximate]" \
+   && has "bcc-frontend (7 tests: 0 run-now, 0 worth-running, 7 indirect)" && has "bcc-trust (1 test: 0 run-now, 0 worth-running, 1 indirect)" \
+   && has "[mock] vi.mock(\"@/hooks/useTop\") of a reached module (hop 1: imports src/lib/api/top-endpoints.ts at src/hooks/useTop.ts:2) [reached through an approximate instance call]" \
+   && ! has "  worth-running "'
+check "tests: a test calling the changed instance method by name is run-now" \
+  'has "bcc-core (1 test: 1 run-now, 0 worth-running, 0 indirect)" && has "  run-now       tests/FxRepoTest.php"'
+
+# Changed lines narrow a file to the declarations they fall in.
+printf '%s\n' '--- a/src/FxRepo.php' '+++ b/src/FxRepo.php' '@@ -15,4 +15,5 @@ final class FxRepo' \
+  '     public function count(): int' '     {' '-        return 1;' '+        // the count' '+        return 0;' '     }' > "$T/count.diff"
+run "$T" tests --diff bcc-core:count.diff
+check "tests: --diff reads the changed code lines (not comments) and narrows to their method" \
+  '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-core:src/FxRepo.php:17-18" \
+   && has "note: bcc-core:src/FxRepo.php: narrowed by its changed lines to FxRepo::count()" \
+   && ! has "hook   fx_top_changed" && ! has "  run-now       tests/FxStubbedTest.php" && has "  run-now       tests/FxRepoTest.php"'
+
+run "$T" tests bcc-core:src/FxRepo.php:6
+check "tests: a changed class-level line reaches the whole class" \
+  '[ "$RC" -eq 0 ] && has "narrowed by its changed lines to FxRepo (class-level)" && has "  run-now       tests/FxRepoTest.php" \
+   && ! has "hook   fx_top_changed"'
+
+run "$T" tests bcc-core:src/FxRepo.php:2
+check "tests: changed lines that are only comments reach nothing but the file name" \
+  '[ "$RC" -eq 0 ] && has "no changed line is code" && has "0 method(s)" && ! has "  run-now       tests/FxRepoTest.php"'
+
+run "$T" tests bcc-frontend:src/lib/api/top-endpoints.ts:8
+check "tests: a changed line in one export narrows the module to that export" \
+  '[ "$RC" -eq 0 ] && has "narrowed by its changed lines to export(s) getUnrelated" \
+   && has "  worth-running src/hooks/useUnrelated.test.ts" && ! has "useTop.test.ts" && ! has "route  GET /bcc/v1/fx-top"'
+
+run "$T" tests bcc-frontend:src/hooks/useTop.ts:10
+check "tests: a change to a type-only export reaches no test" \
+  '[ "$RC" -eq 0 ] && has "only type-only export(s) TopShape changed" && has "0 TS module(s)" \
+   && ! has "  run-now " && ! has "  worth-running "'
+
+run "$T" tests bcc-frontend:src/hooks/useTop.ts:5
+check "tests: a test importing the changed module is run-now" \
+  '[ "$RC" -eq 0 ] && has "  run-now       src/hooks/useTop.test.ts" && has "  run-now       src/components/top-list-alias-mock.test.tsx" \
+   && has "  worth-running src/app/source-scan.test.ts"'
 
 run "$T" tests "GET /bcc/v1/fx-panel"
 check "tests: every copy of a contract fixture, with the tests that load each" \

@@ -17,6 +17,7 @@ final class FxTopEndpoint
     {
         $repo = new FxRepo();
         $repo->count();
+        add_action('fx_unrelated_hook', [$this, 'top']); // wiring here does not change that hook
         return FxRepo::topThings(5);
     }
 }

@@ -14,4 +14,10 @@ final class FxPanelEndpoint
     {
         return [];
     }
+
+    // Uses the change outside the handler: the route is not reached.
+    public function warm(): void
+    {
+        \Fx\Core\FxRepo::topThings(1);
+    }
 }
