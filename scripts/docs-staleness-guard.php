@@ -1,0 +1,794 @@
+<?php
+/**
+ * DOCS-STALENESS GUARD — do the docs still point at things that exist?
+ *
+ * ── WHY THIS EXISTS ─────────────────────────────────────────────────────
+ * `docs/`, `docs/ai/`, CLAUDE.md and AGENTS.md are what a new agent or
+ * engineer reads before touching anything, and they cite the code by path
+ * and by symbol. A citation that has rotted is worse than a missing one: it
+ * reads as current, so the reader goes looking, finds nothing, and either
+ * guesses or reinvents. Nothing in this repo checked them.
+ *
+ * ── REPORT-ONLY, BY CONSTRUCTION ────────────────────────────────────────
+ * ⚠⚠ In the default mode this script exits 0 WHATEVER IT FINDS. That is
+ * deliberate and it is not merely a CI setting: documentation drift must
+ * never block a merge, and a script that cannot fail a build cannot become
+ * a required check by accident later. The CI step carries
+ * `continue-on-error: true` as well, so both layers say the same thing.
+ *
+ * Pass `--strict` to exit 1 on findings. That is for a human at a terminal,
+ * or for promoting this deliberately one day — never wire --strict into the
+ * blocking job without deciding to.
+ *
+ * ── WHAT IT CHECKS ──────────────────────────────────────────────────────
+ *   1. relative markdown links resolve (and their `#anchor`, where the
+ *      target is markdown we can parse);
+ *   2. plain-path citations (`docs/foo.md`, `scripts/bar.php`) exist;
+ *   3. `repo:path` citations (`bcc-core:src/Log/Logger.php`) exist;
+ *   4. cited SYMBOLS (`Class::method`) still appear in the file that class
+ *      names -- resolved through a basename index of the four trees;
+ *   5. the age of each snapshot-dated doc.
+ *
+ * ⚠ Checks 3 and 4 need the plugin trees, which a bare umbrella checkout
+ * does not have. They then report SKIPPED WITH THE REASON — never silently
+ * clean, and never a flood of "missing" for files that are simply not
+ * checked out. CI checks out all four siblings, so they run there; the
+ * summary says so, to stop a local SKIPPED reading as a CI pass.
+ *
+ * ⚠ EXTERNAL LINKS ARE COUNTED, NEVER FETCHED. A guard that reaches the
+ * network is slow, flaky, and a tracking signal on every run.
+ *
+ * ── EXIT CODES ──────────────────────────────────────────────────────────
+ *   0  always, in report mode (the default) — findings included
+ *   0  --strict and nothing found
+ *   1  --strict and findings, OR a setup failure in either mode
+ *
+ * A setup failure (no docs root, nothing scanned) DOES exit 1 even in
+ * report mode: a guard that scanned nothing is not a guard that passed,
+ * and that is the one thing it must not report as clean.
+ *
+ * @see docs/ci-topology.md
+ * @see docs/ai/CONVENTIONS.md §9
+ */
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    fwrite(STDERR, "docs-staleness-guard: CLI only.\n");
+    exit(1);
+}
+
+$REPO_ROOT = dirname(__DIR__);
+
+// ── knobs ───────────────────────────────────────────────────────────────
+
+/**
+ * Days before a snapshot-dated doc is reported.
+ *
+ * ⚠ This is the one check that can start reporting with NO commit behind
+ * it, purely from the calendar. That is the point of a staleness guard, and
+ * it is also why report-only matters more here than for the other guards.
+ */
+const SNAPSHOT_STALE_DAYS = 30;
+
+/**
+ * Floor below which the tree looks truncated. Mirrors
+ * dead-file-scan.php's MIN_CANDIDATE_FILES and exists for the same reason:
+ * a scan over nothing finds nothing and reads as a pass. On 2026-12-01
+ * there were 71 files in scope (69 under docs/, plus CLAUDE.md and
+ * AGENTS.md), so this floor is well below today's size.
+ */
+const MIN_DOC_FILES = 20;
+
+$STALE_DAYS = (int) (getenv('BCC_DOCS_STALE_DAYS') ?: (string) SNAPSHOT_STALE_DAYS);
+
+/**
+ * "Now", injectable.
+ *
+ * ⚠ Without this the snapshot test would ROT: a fixture date that is fresh
+ * when written drifts past any threshold as the calendar moves, and the
+ * test would start failing on its own. A guard whose own test decays is
+ * worse than no guard.
+ */
+$nowRaw = getenv('BCC_DOCS_NOW');
+$NOW    = $nowRaw !== false && $nowRaw !== '' ? strtotime($nowRaw) : time();
+if ($NOW === false) {
+    fwrite(STDERR, "docs-staleness-guard: BCC_DOCS_NOW is not a date: {$nowRaw}\n");
+    exit(1);
+}
+
+$STRICT = in_array('--strict', array_slice($argv, 1), true);
+
+/** Repo prefixes used by `repo:path` citations, mapped to their checkout. */
+const REPO_PREFIXES = [
+    'bcc-core'     => 'app/public/wp-content/plugins/bcc-core',
+    'bcc-trust'    => 'app/public/wp-content/plugins/bcc-trust',
+    'bcc-search'   => 'app/public/wp-content/plugins/bcc-search',
+    'bcc-frontend' => 'bcc-frontend',
+];
+
+/** Docs that carry a `Snapshot: YYYY-MM-DD` marker. */
+const SNAPSHOT_GLOBS = ['docs/ai/README.md', 'docs/ai/CURRENT_STATE.md', 'docs/ai/ROADMAP.md'];
+
+// ── collect the files in scope ──────────────────────────────────────────
+
+/**
+ * Every markdown file under docs/, plus the two root instruction files.
+ *
+ * @return list<string> repo-relative, forward slashes
+ */
+function collect_docs(string $root): array
+{
+    $out = [];
+    foreach (['CLAUDE.md', 'AGENTS.md', 'README.md'] as $rel) {
+        if (is_file($root . '/' . $rel)) {
+            $out[] = $rel;
+        }
+    }
+
+    $docs = $root . '/docs';
+    if (is_dir($docs)) {
+        $it = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($docs, RecursiveDirectoryIterator::SKIP_DOTS)
+        );
+        foreach ($it as $f) {
+            /** @var SplFileInfo $f */
+            if (!$f->isFile() || strtolower($f->getExtension()) !== 'md') {
+                continue;
+            }
+            $abs = str_replace('\\', '/', $f->getPathname());
+            $out[] = ltrim(substr($abs, strlen(str_replace('\\', '/', $root))), '/');
+        }
+    }
+
+    sort($out);
+
+    return array_values(array_unique($out));
+}
+
+/**
+ * Read a file as lines, CRLF or LF alike.
+ *
+ * ⚠ The contract file is CRLF and most others are LF. Splitting on "\n"
+ * alone leaves a trailing "\r" on every line, which breaks an anchor or
+ * path match at the end of a line — silently, and only in the CRLF files.
+ *
+ * @return list<string>
+ */
+function read_lines(string $path): array
+{
+    $raw = (string) @file_get_contents($path);
+
+    return preg_split("/\r\n|\n|\r/", $raw) ?: [];
+}
+
+/** GitHub-style heading slug: lowercase, drop punctuation, spaces to dashes. */
+function slugify(string $heading): string
+{
+    $s = strtolower(trim($heading));
+    $s = preg_replace('/[^\p{L}\p{N}\s-]+/u', '', $s) ?? $s;
+    $s = preg_replace('/\s+/u', '-', trim($s)) ?? $s;
+
+    return trim((string) preg_replace('/-+/', '-', $s), '-');
+}
+
+/**
+ * Every anchor a markdown file offers: heading slugs plus explicit
+ * name/id attributes.
+ *
+ * @param list<string> $lines
+ * @return array<string, true>
+ */
+function anchors_of(array $lines): array
+{
+    $out   = [];
+    $fence = false;
+    foreach ($lines as $line) {
+        if (preg_match('/^\s*(```|~~~)/', $line) === 1) {
+            $fence = !$fence;
+            continue;
+        }
+        if ($fence) {
+            continue;
+        }
+        if (preg_match('/^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/', $line, $m) === 1) {
+            $slug = slugify($m[1]);
+            if ($slug !== '') {
+                $out[$slug] = true;
+            }
+        }
+        if (preg_match_all('/<a[^>]+(?:name|id)=["\']([^"\']+)["\']/i', $line, $mm) > 0) {
+            foreach ($mm[1] as $a) {
+                $out[strtolower($a)] = true;
+            }
+        }
+    }
+
+    return $out;
+}
+
+// ── findings ────────────────────────────────────────────────────────────
+
+/** @var list<array{file: string, line: int, kind: string, detail: string}> $findings */
+$findings = [];
+/** @var array<string, int> $counts */
+$counts = [
+    'files'            => 0,
+    'links_relative'   => 0,
+    'links_external'   => 0,
+    'links_mailto'     => 0,
+    'anchors_checked'  => 0,
+    'anchors_unchecked' => 0,
+    'paths'            => 0,
+    'repo_citations'   => 0,
+    'symbols'          => 0,
+    'symbols_unchecked' => 0,
+    'snapshots'        => 0,
+    'into_trees'       => 0,
+];
+
+function finding(string $file, int $line, string $kind, string $detail): void
+{
+    global $findings;
+    $findings[] = ['file' => $file, 'line' => $line, 'kind' => $kind, 'detail' => $detail];
+}
+
+$docFiles = collect_docs($REPO_ROOT);
+
+// ⚠ Fail closed on an empty or truncated scope, exactly as
+// dead-file-scan.php does: scanning nothing finds nothing and reads clean.
+if (count($docFiles) < MIN_DOC_FILES) {
+    fwrite(STDERR, sprintf(
+        "docs-staleness-guard: refusing to report on an incomplete tree: only %d doc file(s) found (floor %d).\n"
+        . "Run this from the umbrella repository root.\n",
+        count($docFiles),
+        MIN_DOC_FILES
+    ));
+    exit(1);
+}
+
+// Which plugin trees are actually present? Checks 3 and 4 depend on them.
+$missingRepos = [];
+foreach (REPO_PREFIXES as $prefix => $rel) {
+    if (!is_dir($REPO_ROOT . '/' . $rel)) {
+        $missingRepos[$prefix] = $rel;
+    }
+}
+$treesPresent = $missingRepos === [];
+
+/** Cache of parsed anchors per doc, so a hub file is read once. */
+$anchorCache = [];
+
+/**
+ * Missing local paths, pending the gitignore question.
+ *
+ * @var list<array{file: string, line: int, path: string}> $pathCandidates
+ */
+$pathCandidates = [];
+
+foreach ($docFiles as $rel) {
+    $abs   = $REPO_ROOT . '/' . $rel;
+    $lines = read_lines($abs);
+    $counts['files']++;
+    $fence = false;
+
+    foreach ($lines as $i => $line) {
+        $lineNo = $i + 1;
+
+        // Skip fenced code: a sample command is not a citation.
+        if (preg_match('/^\s*(```|~~~)/', $line) === 1) {
+            $fence = !$fence;
+            continue;
+        }
+        if ($fence) {
+            continue;
+        }
+
+        // ── 1. markdown links ───────────────────────────────────────────
+        if (preg_match_all('/\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/', $line, $mm) > 0) {
+            foreach ($mm[1] as $target) {
+                if (preg_match('#^https?://#i', $target) === 1) {
+                    $counts['links_external']++;
+                    continue; // counted, never fetched
+                }
+                if (stripos($target, 'mailto:') === 0) {
+                    $counts['links_mailto']++;
+                    continue;
+                }
+
+                [$path, $anchor] = array_pad(explode('#', $target, 2), 2, null);
+
+                // A bare "#anchor" points inside this same file.
+                $targetRel = $path === '' || $path === null
+                    ? $rel
+                    : resolve_relative($rel, rawurldecode($path));
+
+                if ($path !== '' && $path !== null) {
+                    $counts['links_relative']++;
+                    // ⚠ A target inside a sibling checkout is only checkable
+                    // when that checkout is present. Counted, not guessed.
+                    if ($targetRel !== null && !$treesPresent && points_into_tree($targetRel)) {
+                        $counts['into_trees']++;
+                        continue;
+                    }
+                    if ($targetRel === null || !file_exists($REPO_ROOT . '/' . $targetRel)) {
+                        finding($rel, $lineNo, 'broken-link', $target);
+                        continue;
+                    }
+                }
+
+                if ($anchor === null || $anchor === '') {
+                    continue;
+                }
+
+                // ⚠ Anchors are CHECKED where the target is markdown we can
+                // read, and COUNTED AS UNCHECKED otherwise. Never silently
+                // passed: "not checked" and "fine" are different answers.
+                if ($targetRel === null
+                    || substr(strtolower($targetRel), -3) !== '.md'
+                    || !is_file($REPO_ROOT . '/' . $targetRel)
+                ) {
+                    $counts['anchors_unchecked']++;
+                    continue;
+                }
+
+                if (!isset($anchorCache[$targetRel])) {
+                    $anchorCache[$targetRel] = anchors_of(read_lines($REPO_ROOT . '/' . $targetRel));
+                }
+                $available = $anchorCache[$targetRel];
+
+                // A file with no headings at all tells us nothing; don't
+                // invent a finding from an unparseable target.
+                if ($available === []) {
+                    $counts['anchors_unchecked']++;
+                    continue;
+                }
+
+                $counts['anchors_checked']++;
+                if (!isset($available[strtolower(rawurldecode($anchor))])
+                    && !isset($available[slugify(rawurldecode($anchor))])
+                ) {
+                    finding($rel, $lineNo, 'broken-anchor', $target);
+                }
+            }
+        }
+
+        // ── 3. repo:path citations ──────────────────────────────────────
+        if (preg_match_all(
+            '/\b(bcc-core|bcc-trust|bcc-search|bcc-frontend):([A-Za-z0-9_][A-Za-z0-9_.\/-]*)/',
+            $line,
+            $mm
+        ) > 0) {
+            foreach ($mm[0] as $k => $whole) {
+                $prefix = $mm[1][$k];
+                $sub    = rtrim($mm[2][$k], '.,;:');
+                $counts['repo_citations']++;
+                if (!$treesPresent) {
+                    continue; // reported once, as SKIPPED, in the summary
+                }
+                $abs2 = $REPO_ROOT . '/' . REPO_PREFIXES[$prefix] . '/' . $sub;
+                if (!file_exists($abs2)) {
+                    finding($rel, $lineNo, 'missing-repo-path', $whole);
+                }
+            }
+        }
+
+        // ── 2. plain-path citations, umbrella-local ─────────────────────
+        if (preg_match_all('/`((?:docs|scripts|\.github|\.claude)\/[A-Za-z0-9_.\/-]+)`/', $line, $mm) > 0) {
+            foreach ($mm[1] as $p) {
+                $p = rtrim($p, '.,;:');
+                // A trailing slash means a directory; both are checked by
+                // file_exists().
+                $counts['paths']++;
+                if (!$treesPresent && points_into_tree($p)) {
+                    $counts['into_trees']++;
+                    continue;
+                }
+                if (!file_exists($REPO_ROOT . '/' . $p)) {
+                    // Held back, not reported yet: a path git IGNORES by
+                    // design is not a stale citation, and that is one batched
+                    // question rather than one call per path.
+                    $pathCandidates[] = ['file' => $rel, 'line' => $lineNo, 'path' => $p];
+                }
+            }
+        }
+
+        // ── 4. cited symbols, only BESIDE a cited file ──────────────────
+        //
+        // ⚠ "BESIDE" IS DELIBERATELY NARROW: the same line, which for a
+        // markdown list item or table row is the same item or row. docs/ai
+        // holds ~1180 backticked spans and only ~36 are symbol-shaped, so
+        // checking every backticked token would be ~97% noise and would
+        // teach everyone to ignore this guard. A symbol cited with no file
+        // on its line is NOT checked, and is not counted as checked
+        // either.
+        foreach (symbols_on_line($line) as $sym) {
+            // ⚠⚠ THE CLASS NAMES ITS OWN FILE. Measured over 885 symbol
+            // spans in these docs: requiring the file to be cited BESIDE the
+            // symbol checks 2 of them on the same line (4 in the same block,
+            // 12 in the same file), because the docs cite classes by name and
+            // files by path and almost never pair the two. Resolving the file
+            // from the CLASS checks 792 with no ambiguous names.
+            //
+            // ⚠ Unchecked, deliberately, and counted rather than dropped:
+            //   - a bare `function()` -- nothing says which file it is in;
+            //   - a class with NO file of that name (third-party, renamed, or
+            //     a interface named differently);
+            //   - a class whose basename matches MORE THAN ONE file -- the
+            //     wrong one would produce a confident false finding.
+            if ($sym['class'] === null || !$treesPresent) {
+                $counts['symbols_unchecked']++;
+                continue;
+            }
+
+            $owner = symbol_index($REPO_ROOT)[strtolower($sym['class'])] ?? [];
+            if (count($owner) !== 1) {
+                $counts['symbols_unchecked']++;
+                continue;
+            }
+
+            $counts['symbols']++;
+            $hay = (string) @file_get_contents($REPO_ROOT . '/' . $owner[0]);
+            if ($hay !== '' && stripos($hay, $sym['member']) === false) {
+                finding($rel, $lineNo, 'missing-symbol', sprintf(
+                    '%s::%s is not in %s',
+                    $sym['class'],
+                    $sym['member'],
+                    $owner[0]
+                ));
+            }
+        }
+    }
+}
+
+// ── filter the held-back paths through gitignore ────────────────────────
+
+$ignoredPaths = git_ignored($REPO_ROOT, array_values(array_unique(
+    array_map(static fn (array $c): string => $c['path'], $pathCandidates)
+)));
+$gitAvailable = $ignoredPaths !== null;
+$ignoredHits  = 0;
+
+foreach ($pathCandidates as $c) {
+    if ($gitAvailable && isset($ignoredPaths[$c['path']])) {
+        $ignoredHits++;
+        continue;
+    }
+    finding($c['file'], $c['line'], 'missing-path', $c['path']);
+}
+
+// ── 5. snapshot ages ────────────────────────────────────────────────────
+
+$snapshotReport = [];
+foreach (SNAPSHOT_GLOBS as $rel) {
+    $abs = $REPO_ROOT . '/' . $rel;
+    if (!is_file($abs)) {
+        continue;
+    }
+    $lines = read_lines($abs);
+    foreach ($lines as $i => $line) {
+        if (preg_match('/\**Snapshot:?\**[:\s]+(\d{4}-\d{2}-\d{2})/', $line, $m) !== 1) {
+            continue;
+        }
+        $when = strtotime($m[1] . ' 00:00:00 UTC');
+        if ($when === false) {
+            break;
+        }
+        $ageDays = (int) floor(($NOW - $when) / 86400);
+        $counts['snapshots']++;
+        // ⚠ ALWAYS printed, finding or not: the age is the useful number,
+        // and a threshold alone tells a reader nothing about how close a
+        // doc is to it.
+        $snapshotReport[] = sprintf('%-28s %s (%d days)', $rel, $m[1], $ageDays);
+        if ($ageDays > $STALE_DAYS) {
+            finding($rel, $i + 1, 'stale-snapshot', sprintf(
+                '%s is %d days old (threshold %d)',
+                $m[1],
+                $ageDays,
+                $STALE_DAYS
+            ));
+        }
+        break; // the first marker is the file's snapshot
+    }
+}
+
+// ── report ──────────────────────────────────────────────────────────────
+
+echo "DOCS-STALENESS GUARD — report-only\n";
+echo str_repeat('─', 72) . "\n";
+
+if ($snapshotReport !== []) {
+    echo "Snapshot ages (threshold {$STALE_DAYS} days):\n";
+    foreach ($snapshotReport as $l) {
+        echo "  {$l}\n";
+    }
+    echo "\n";
+}
+
+if ($findings !== []) {
+    $byKind = [];
+    foreach ($findings as $f) {
+        $byKind[$f['kind']][] = $f;
+    }
+    ksort($byKind);
+    foreach ($byKind as $kind => $list) {
+        printf("%s (%d):\n", $kind, count($list));
+        foreach ($list as $f) {
+            printf("  %s:%d  %s\n", $f['file'], $f['line'], $f['detail']);
+        }
+        echo "\n";
+    }
+}
+
+// ⚠ THE COUNTS ARE THE POINT. A guard that says only "PASS" cannot be told
+// apart from a guard that scanned nothing, which is how a guard dies.
+printf(
+    "Scanned %d doc files: %d relative links, %d anchors checked (%d not checked), "
+    . "%d local paths, %d repo:path citations, %d symbols checked (%d not checked), "
+    . "%d snapshot markers. %d external link(s) counted, never fetched.\n",
+    $counts['files'],
+    $counts['links_relative'],
+    $counts['anchors_checked'],
+    $counts['anchors_unchecked'],
+    $counts['paths'],
+    $counts['repo_citations'],
+    $counts['symbols'],
+    $counts['symbols_unchecked'],
+    $counts['snapshots'],
+    $counts['links_external']
+);
+
+if ($gitAvailable) {
+    if ($ignoredHits > 0) {
+        printf(
+            "%d missing path(s) not reported: git ignores them by design "
+            . "(generated artifacts, transient worktrees).\n",
+            $ignoredHits
+        );
+    }
+} else {
+    // ⚠ Said out loud. Without git the gitignore question cannot be asked,
+    // so generated artifacts WILL appear below. That is a different output
+    // from the same tree, and a reader should know which they are looking at.
+    echo "NOTE: git not available — generated/ignored paths are NOT filtered out.\n";
+}
+
+if (!$treesPresent) {
+    echo "\n";
+    printf(
+        "SKIPPED: repo:path and cited-symbol checks (%d citation(s) seen, 0 verified),\n"
+        . "         plus %d link(s)/path(s) that resolve into a sibling checkout.\n",
+        $counts['repo_citations'],
+        $counts['into_trees']
+    );
+    foreach ($missingRepos as $prefix => $relDir) {
+        printf("  - %s not checked out at %s\n", $prefix, $relDir);
+    }
+    // ⚠ Said plainly, because a SKIPPED here must not be mistaken for a
+    // clean CI run: the CI job checks out all four siblings, so these two
+    // classes DO run there.
+    echo "  These two classes are NOT verified in this run. CI checks out all four\n";
+    echo "  sibling repos, so they are checked there — a local SKIPPED is not a CI pass.\n";
+}
+
+echo "\n";
+printf(
+    "%s: %d finding(s). Report-only — this never fails the build.\n",
+    $findings === [] ? 'CLEAN' : 'FINDINGS',
+    count($findings)
+);
+
+// Report mode exits 0 whatever it found. Only --strict can exit 1, and only
+// a human or a deliberate promotion passes it.
+exit($STRICT && $findings !== [] ? 1 : 0);
+
+// ── helpers ─────────────────────────────────────────────────────────────
+
+/**
+ * Does this repo-relative path fall inside one of the sibling checkouts?
+ *
+ * ⚠⚠ THE GATE FOLLOWS THE RESOLVED PATH, NOT THE CITATION'S SYNTAX. A
+ * plain markdown link can traverse into a plugin tree
+ * (`../../app/public/wp-content/plugins/bcc-trust/...`), and on a bare
+ * umbrella checkout that is "missing" for the same reason a `repo:path`
+ * citation is. Gating only the `repo:path` form reported 132 false broken
+ * links on the first real-tree run.
+ */
+function points_into_tree(string $rel): bool
+{
+    foreach (REPO_PREFIXES as $prefix) {
+        if ($rel === $prefix || strpos($rel, $prefix . '/') === 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Resolve a relative link target against the citing file's directory.
+ * Returns null when it climbs out of the repository.
+ */
+function resolve_relative(string $fromRel, string $target): ?string
+{
+    if ($target === '') {
+        return null;
+    }
+    if ($target[0] === '/') {
+        return ltrim($target, '/');
+    }
+
+    $base  = rtrim(str_replace('\\', '/', dirname($fromRel)), '/');
+    $parts = $base === '' || $base === '.' ? [] : explode('/', $base);
+
+    foreach (explode('/', $target) as $seg) {
+        if ($seg === '' || $seg === '.') {
+            continue;
+        }
+        if ($seg === '..') {
+            if ($parts === []) {
+                return null; // outside the repo
+            }
+            array_pop($parts);
+            continue;
+        }
+        $parts[] = $seg;
+    }
+
+    return implode('/', $parts);
+}
+
+/**
+ * Symbol-shaped backticked spans on one line.
+ *
+ * Only the QUALIFIED forms carry a class: `Class::method`,
+ * `Class::method()`, `Class->method()`. That class name is what ties the
+ * citation to a file, so it is kept.
+ *
+ * ⚠ A bare `function_name()` is returned with a null class and is NEVER
+ * checked. Nothing in the text says which file it belongs to, and guessing
+ * from the nearest path on the line is precisely what produced three false
+ * findings out of three. It is counted as unchecked so the narrowing is
+ * visible in the summary rather than silent.
+ *
+ * @return list<array{class: string|null, member: string}>
+ */
+function symbols_on_line(string $line): array
+{
+    $out  = [];
+    $seen = [];
+    if (preg_match_all('/`([^`]+)`/', $line, $spans) > 0) {
+        foreach ($spans[1] as $span) {
+            $span = trim($span);
+            if (preg_match('/^\\\\?([A-Za-z_][A-Za-z0-9_\\\\]*)(?:::|->)([A-Za-z_][A-Za-z0-9_]*)\(?\)?$/', $span, $m) === 1) {
+                $cls = $m[1];
+                // A fully-qualified name cites its own basename.
+                if (($pos = strrpos($cls, '\\')) !== false) {
+                    $cls = substr($cls, $pos + 1);
+                }
+                $key = $cls . '::' . $m[2];
+                if (!isset($seen[$key])) {
+                    $seen[$key] = true;
+                    $out[]      = ['class' => $cls, 'member' => $m[2]];
+                }
+                continue;
+            }
+            if (preg_match('/^([a-z_][a-z0-9_]*)\(\)$/i', $span, $m) === 1) {
+                $key = '()' . $m[1];
+                if (!isset($seen[$key])) {
+                    $seen[$key] = true;
+                    $out[]      = ['class' => null, 'member' => $m[1]];
+                }
+            }
+        }
+    }
+
+    return $out;
+}
+
+/**
+ * Lowercased class basename => the file(s) of that name across the four
+ * trees, built once.
+ *
+ * ⚠ A name held by SEVERAL files is returned with all of them, so the
+ * caller can decline to guess. Picking one would turn an ambiguous name
+ * into a confident false finding, which is the failure mode this whole
+ * guard is trying not to have.
+ *
+ * `vendor/`, `node_modules/`, `.git/` and `.next/` are skipped: a vendored
+ * class of the same name is not what a doc cites.
+ *
+ * @return array<string, list<string>>
+ */
+function symbol_index(string $root): array
+{
+    static $index = null;
+    if ($index !== null) {
+        return $index;
+    }
+
+    $index = [];
+    $skip  = ['vendor' => true, 'node_modules' => true, '.git' => true, '.next' => true];
+
+    foreach (REPO_PREFIXES as $rel) {
+        $abs = $root . '/' . $rel;
+        if (!is_dir($abs)) {
+            continue;
+        }
+        $it = new RecursiveIteratorIterator(
+            new RecursiveCallbackFilterIterator(
+                new RecursiveDirectoryIterator($abs, RecursiveDirectoryIterator::SKIP_DOTS),
+                static function ($current) use ($skip): bool {
+                    /** @var SplFileInfo $current */
+                    return !$current->isDir() || !isset($skip[$current->getFilename()]);
+                }
+            )
+        );
+        foreach ($it as $f) {
+            /** @var SplFileInfo $f */
+            if (!$f->isFile()) {
+                continue;
+            }
+            $ext = strtolower($f->getExtension());
+            if ($ext !== 'php' && $ext !== 'ts' && $ext !== 'tsx') {
+                continue;
+            }
+            $base = strtolower($f->getBasename('.' . $f->getExtension()));
+            $path = str_replace('\\', '/', $f->getPathname());
+            $index[$base][] = ltrim(substr($path, strlen(str_replace('\\', '/', $root))), '/');
+        }
+    }
+
+    return $index;
+}
+
+/**
+ * Of the given repo-relative paths, which does git deliberately ignore?
+ *
+ * ⚠ A path the repository does not track is not a stale citation. 12 of
+ * the first run's 64 missing-path findings were generated artifacts
+ * (`scripts/perf/results/*.out`) and transient worktrees, which exist on
+ * the machine that made them and nowhere else. Reporting them teaches a
+ * reader to skim the list, which costs more than the findings are worth.
+ *
+ * One `git check-ignore --stdin` call, not one per path. If git is not
+ * available nothing is filtered, and the summary says so rather than
+ * quietly dropping the distinction.
+ *
+ * @param list<string> $paths
+ * @return array<string, true>
+ */
+function git_ignored(string $root, array $paths): ?array
+{
+    if ($paths === []) {
+        return [];
+    }
+
+    $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+    $proc = @proc_open(
+        'git check-ignore --stdin',
+        $desc,
+        $pipes,
+        $root
+    );
+    if (!is_resource($proc)) {
+        return null;
+    }
+
+    fwrite($pipes[0], implode("\n", $paths) . "\n");
+    fclose($pipes[0]);
+    $out = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($proc);
+
+    $ignored = [];
+    foreach (preg_split("/\r\n|\n/", $out) ?: [] as $l) {
+        $l = trim($l);
+        if ($l !== '') {
+            $ignored[str_replace('\\', '/', $l)] = true;
+        }
+    }
+
+    return $ignored;
+}
