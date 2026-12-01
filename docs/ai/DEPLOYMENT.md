@@ -62,9 +62,10 @@ Merging to a plugin's `main` triggers CI. On success, the `Deploy` workflow rsyn
 ### Production (manual) [VERIFIED]
 
 `Deploy` is run with `workflow_dispatch`, `environment=production`, from `main`, with an `expected_sha` input.
-- **GitHub holds every production deploy for the owner** (since 2026-12-01). Each plugin's `production` environment has the owner as its required reviewer, and only protected branches (`main`) may deploy to it.
-  - A dispatch waits at "Review deployments" until the owner approves it on the run page or in the GitHub mobile app.
-  - All agents share the owner's GitHub account, so agents never approve a pending deployment or change environment rules. The Bash/PowerShell hook blocks both through `gh api`. When a deploy is waiting, post the run URL to the owner and wait.
+- **A production dispatch of `Deploy` waits for the owner** (since 2026-12-01). Each plugin's `production` environment has the owner as its required reviewer, and only protected branches (`main`) may use it.
+  - The dispatch waits at "Review deployments" until the owner approves it on the run page or in the GitHub mobile app.
+  - All agents share the owner's GitHub account, so **agents never approve a pending deployment, by any route**: API, CLI, script or browser. They also never change environment rules, secrets or variables. The Bash/PowerShell hook blocks these for `gh api` (REST and GraphQL), `curl`, `wget` and `Invoke-RestMethod`/`Invoke-WebRequest`, including through `cmd`, `powershell`/`pwsh` and `gh alias`. The rule still binds where the hook can't see.
+  - When a deploy is waiting, post the run URL to the owner and wait. An agent may cancel its own mistaken dispatch with `gh run cancel <id>`.
   - `prevent_self_review` is deliberately off: with one shared account it would make every deploy unapprovable.
   - Staging is unchanged and still deploys automatically after green CI on `main`.
 - The workflow refuses unless `expected_sha` equals the checked-out `main` tip. It is an assertion, not a selector: **a release is always `main`'s tip**, and you cannot deploy an older SHA.

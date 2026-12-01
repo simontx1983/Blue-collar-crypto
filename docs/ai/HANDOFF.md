@@ -48,8 +48,8 @@ As of 2026-11-25, every agent works through the **same GitHub account**, and Git
 | Rule | Enforced by |
 |---|---|
 | Required CI checks must pass on `main`; no force-push or deletion of `main`, admins included | **GitHub (mechanical)**, via branch protection |
-| A plugin production deploy waits for the owner's approval; only `main` may deploy to production | **GitHub (mechanical)**, via the `production` environment's required reviewer and branch policy, plus a hook that stops agents approving for the owner ([DEPLOYMENT.md](DEPLOYMENT.md)) |
-| Secrets in pushes are blocked | **GitHub (mechanical)**, via secret scanning push protection on all five repos. Never bypass a block: change the content instead |
+| A production dispatch of the `Deploy` workflow waits for the owner's approval; only `main` may use the `production` environment | **GitHub (mechanical)**, via the `production` environment's required reviewer and branch policy, plus a hook that stops agents approving for the owner ([DEPLOYMENT.md](DEPLOYMENT.md)) |
+| Pushes containing a secret format GitHub recognises are blocked | **GitHub (mechanical)**, via secret scanning push protection on all five repos. It doesn't catch arbitrary passwords or custom keys. Never bypass a block: change the content instead |
 | PR before merge; independent review; two reviews for bcc-frontend; reviewer ≠ implementer; merge order; contract numbering; the owner's go-ahead for a release; high-risk approval | **This procedure**, with `scripts/review-record-check.php` as the coordinator's pre-merge check. Binding on every agent |
 
 The project owner may introduce separate identities for agents, after which GitHub could enforce some of these too. Until then, a formal GitHub "Approve" isn't possible from the shared account. Reviews are recorded as PR comments in the format below, and the coordinator checks them before merging.

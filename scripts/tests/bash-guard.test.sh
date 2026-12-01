@@ -97,6 +97,50 @@ expect block 'bash -lc "git push -f origin b"'
 expect block 'sh -ec "git commit --no-verify -m x"'
 expect block 'git commit --no-veri -m x'
 expect block 'git push --force-w origin b'
+
+# --- the owner's writes through other shapes (review round 1 of the deploy gate) ---
+# attached / clustered short flags, as gh's parser accepts them
+expect block 'gh api repos/a/b/actions/runs/9/pending_deployments -fstate=approved'
+expect block 'gh api repos/a/b/actions/runs/9/pending_deployments -Fenvironment_ids[]=1'
+expect block 'gh api -X=DELETE repos/a/b/environments/production'
+expect block 'gh api -iXPOST repos/a/b/actions/runs/9/pending_deployments'
+expect block 'gh api -X=PUT repos/a/b/branches/main/protection'
+# GraphQL mutations: inline, from a query file, on stdin
+expect block "gh api graphql -f query='mutation { approveDeployments(input:{workflowRunId:\"r\", environmentIds:[\"e\"], comment:\"ok\"}) { clientMutationId } }'"
+expect block "gh api graphql -f query='mutation { deleteBranchProtectionRule(input:{branchProtectionRuleId:\"x\"}) { clientMutationId } }'"
+qdir="$(mktemp -d)"; qfile="$qdir/approve.graphql"
+printf 'mutation { rejectDeployments(input:{}) { clientMutationId } }' > "$qfile"
+expect block "gh api graphql -F query=@$qfile"
+printf 'query { viewer { login } }' > "$qfile"
+expect allow "gh api graphql -F query=@$qfile"
+expect block "gh api graphql -F query=@$qdir/does-not-exist.graphql"
+rm -rf "$qdir"
+expect block "gh api graphql --input - <<'EOF'
+{\"query\":\"mutation { updateEnvironment(input:{}) { clientMutationId } }\"}
+EOF"
+# wrappers
+expect block 'cmd /c gh api -X DELETE repos/a/b/environments/production'
+expect block 'powershell -Command "gh api -X DELETE repos/a/b/environments/production"'
+expect block 'pwsh -c "gh api -X POST repos/a/b/actions/runs/9/pending_deployments -f state=approved"'
+enc="$(printf 'gh api -X DELETE repos/a/b/environments/production' | iconv -f UTF-8 -t UTF-16LE | base64 | tr -d '\n')"
+expect block "powershell -EncodedCommand $enc"
+expect block "gh alias set ok 'api -X POST repos/a/b/actions/runs/9/pending_deployments -f state=approved'"
+# other HTTP clients against the GitHub API
+expect block 'curl -X POST https://api.github.com/repos/a/b/environments/production'
+expect block 'curl -d @approve.json https://api.github.com/repos/a/b/actions/runs/9/pending_deployments'
+expect block 'wget --method=PUT https://api.github.com/repos/a/b/environments/production'
+expect block 'Invoke-RestMethod -Method Post -Uri https://api.github.com/repos/a/b/actions/runs/9/pending_deployments -Body $b'
+expect block 'iwr -Method DELETE https://api.github.com/repos/a/b/environments/production'
+# ...and their reads stay allowed
+expect allow 'gh api graphql -f query="query { viewer { login } }"'
+expect allow 'gh api -X GET repos/a/b/environments -f per_page=100'
+expect allow 'curl https://api.github.com/repos/a/b/environments'
+expect allow 'curl -s -d x https://example.com/form'
+expect allow 'gh alias list'
+expect allow 'powershell -Command "gh pr view 5 --json state"'
+expect allow 'cmd /c echo hello'
+expect allow 'git commit -m "docs: agents never call approveDeployments"'
+expect allow 'gh run cancel 9'
 expect block 'git push --mirr origin'
 expect block 'git config core.hooksPath /tmp/nohooks'
 expect block 'git config --local core.hookspath .nohooks'
