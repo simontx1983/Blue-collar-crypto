@@ -143,12 +143,13 @@ For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell to
 
 ### Dependency updates
 
-- **Dependabot today:** only the umbrella has a `.github/dependabot.yml`. It checks the umbrella's GitHub Actions weekly, on Monday morning: minor and patch updates as one grouped PR, a major update as its own PR. A new release waits 7 days before it is offered.
-- **Rollout, in progress (2026-12-01).** This section is updated as each step lands:
-  1. bcc-core, bcc-search and bcc-trust get the same Actions entry. composer is left out on purpose (next bullet).
-  2. bcc-frontend gets npm and Actions. Its grouping is described here by the PR that adds it.
-  3. The owner has decided to turn Dependabot security updates off in the three plugin repos; alerts stay on. **Until that setting change is confirmed, a composer security PR can still be opened there.**
-- **Composer: never merge a Dependabot PR lock-only.** The plugins commit `vendor/`, and that is what deploys, so a PR that changes only `composer.lock` changes nothing that ships. If one appears, an agent either rebuilds `vendor/` on the branch, or closes the PR and opens a proper one. To rebuild:
+- **Dependabot today:** the umbrella, bcc-core, bcc-search and bcc-trust each have a `.github/dependabot.yml` for their GitHub Actions.
+  - It runs weekly, on Monday morning: minor and patch updates as one grouped PR, a major update as its own PR. A new release waits 7 days before it is offered.
+  - At most 2 Dependabot PRs are open per repo, so two open major PRs hold back the grouped minor and patch PR until one is merged or closed.
+  - composer is left out of the plugin files on purpose (next bullet).
+- **Plugin security updates are off.** Dependabot security updates are switched off in bcc-core, bcc-search and bcc-trust (the owner's decision, 2026-12-01); Dependabot alerts stay on.
+- **Still to come:** bcc-frontend's config (npm and Actions). Its grouping is described here by the PR that adds it.
+- **Composer: never merge a Dependabot PR lock-only.** The plugins commit `vendor/`, and that is what deploys, so a PR that changes only `composer.lock` changes nothing that ships. With composer out of the config and security updates off, none should appear. If one does, an agent either rebuilds `vendor/` on the branch, or closes the PR and opens a proper one. To rebuild:
   1. `composer update <package>`;
   2. `composer install --no-dev --optimize-autoloader`;
   3. commit `composer.lock` and `vendor/` together;
@@ -158,6 +159,7 @@ For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell to
   - The reviewer of each such PR confirms in the review that the diff is version-reference-only.
   - For a **major** version, the reviewer also reads the action's release notes: a major can change behaviour, such as how credentials are handled or the runtime, behind a one-line diff.
   - **Deploy workflows are excluded (owner's decision, 2026-12-01):** a Dependabot PR that touches a deploy workflow (`deploy.yml`, which uses production secrets) is not covered by the standing approval and always needs the owner's OK, even for a version-reference-only change.
+  - Only deploy workflows are excluded. A scheduled workflow that reads production secrets but does not deploy, such as the umbrella's `site-url-guard.yml`, is covered by the standing approval.
   - Anything else needs the owner's explicit OK under gate 5.
   - Other Dependabot PRs (npm, composer) are reviewed like any other PR: an independent review recorded on the PR, two for bcc-frontend; the coordinator merges. Nobody merges or closes one without the coordinator.
 - **Audits:** `bash scripts/dependency-audit.sh` runs `composer audit` per plugin and `npm audit` for bcc-frontend against `origin/main`.
