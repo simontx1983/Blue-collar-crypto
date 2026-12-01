@@ -12,8 +12,9 @@ note: |
   WordPress treats an endpoint without permission_callback as public and logs
   a _doing_it_wrong notice. Every endpoint must state who may call it, even
   when the answer is everyone (__return_true). Each endpoint array of a
-  multi-endpoint route is checked on its own.
-  Blind spot: endpoint arrays built in a variable or helper outside the call.
+  multi-endpoint route is checked on its own. Only real endpoint arrays are
+  checked: the array argument itself, or a direct element of it.
+  Blind spot: endpoint arrays built in a variable, a helper or array_merge().
 rule:
   kind: array_creation_expression
   has:
@@ -23,12 +24,29 @@ rule:
     has:
       kind: array_element_initializer
       regex: ^['"]permission_callback['"]
-  inside:
-    stopBy: end
-    kind: function_call_expression
-    has:
-      field: function
-      regex: ^register_rest_route$
+  any:
+    - inside:
+        kind: argument
+        inside:
+          kind: arguments
+          inside:
+            kind: function_call_expression
+            has:
+              field: function
+              regex: ^\\?register_rest_route$
+    - inside:
+        kind: array_element_initializer
+        inside:
+          kind: array_creation_expression
+          inside:
+            kind: argument
+            inside:
+              kind: arguments
+              inside:
+                kind: function_call_expression
+                has:
+                  field: function
+                  regex: ^\\?register_rest_route$
 ---
 id: rest-route-public
 language: php
@@ -51,7 +69,9 @@ note: |
   VALUES (, LIMIT or OFFSET in a string given directly to query/get_results/
   get_row/get_var/get_col. Table-name interpolation (FROM {$table}) and DDL
   `CREATE TABLE ... LIKE $table` are not flagged.
-  Blind spot: SQL assembled in a variable first.
+  Blind spots: SQL assembled in a variable first, heredoc SQL, sprintf()-built
+  SQL, ORDER BY and BETWEEN. Known false positive: a table name interpolated
+  after `=` in a JOIN condition (`ON a.id = {$t}.id`).
   Integer-cast id lists are low risk but should still use %d placeholders
   (implode(',', array_fill(0, count($ids), '%d'))), or carry an
   `// ast-grep-ignore: wpdb-interpolated-sql` comment with a reason.
@@ -104,7 +124,7 @@ rule:
     - kind: function_call_expression
       has:
         field: function
-        regex: ^(get_posts|get_users|get_comments|get_terms)$
+        regex: ^\\?(get_posts|get_users|get_comments|get_terms)$
   inside:
     stopBy:
       any:
@@ -112,18 +132,22 @@ rule:
         - kind: arrow_function
         - kind: method_declaration
         - kind: function_definition
+    # The loop BODY: braces, `foreach: ... endforeach` (colon_block), or a
+    # single brace-less statement. Never the loop header.
     any:
       - kind: compound_statement
-        inside:
-          any:
-            - kind: foreach_statement
-              not:
-                has:
-                  kind: function_call_expression
-                  regex: ^array_chunk
-            - kind: for_statement
-            - kind: while_statement
-            - kind: do_statement
+      - kind: colon_block
+      - kind: expression_statement
+    inside:
+      any:
+        - kind: foreach_statement
+          not:
+            has:
+              kind: function_call_expression
+              regex: ^\\?array_chunk
+        - kind: for_statement
+        - kind: while_statement
+        - kind: do_statement
 ---
 id: empty-catch-php
 language: php
@@ -154,7 +178,7 @@ rule:
       kind: function_call_expression
       has:
         field: function
-        regex: ^(unlink|rmdir|fclose|flock)$
+        regex: ^\\?(unlink|rmdir|fclose|flock)$
 ---
 id: deprecated-php-wp-functions
 language: php
@@ -164,12 +188,12 @@ rule:
   kind: function_call_expression
   has:
     field: function
-    regex: ^(create_function|each|money_format|utf8_encode|utf8_decode|strftime|gmstrftime|libxml_disable_entity_loader|mysql_query|mysql_real_escape_string|get_currentuserinfo|like_escape|wp_get_sites|get_settings|wp_specialchars|attribute_escape|clean_url|get_usermeta|update_usermeta|delete_usermeta|get_user_by_email|is_site_admin|wp_no_robots|get_page_by_title|seems_utf8)$
+    regex: ^\\?(create_function|each|money_format|utf8_encode|utf8_decode|strftime|gmstrftime|libxml_disable_entity_loader|mysql_query|mysql_real_escape_string|get_currentuserinfo|like_escape|wp_get_sites|get_settings|wp_specialchars|attribute_escape|clean_url|get_usermeta|update_usermeta|delete_usermeta|get_user_by_email|is_site_admin|wp_no_robots|get_page_by_title|seems_utf8)$
 ---
 id: request-data-in-logs
 language: php
 severity: warning
-message: Raw request data ($_POST, $_GET, $_REQUEST, $_COOKIE, $_SERVER, $_FILES) passed to a log or dump call. It can carry passwords, tokens and personal data (an IP address is personal data).
+message: Raw request data ($_POST/$_GET/$_REQUEST/$_COOKIE/$_SERVER/$_FILES, or a WP_REST_Request's params, body or headers) passed to a log or dump call. It can carry passwords, tokens and personal data (an IP address is personal data).
 note: |
   Covers error_log/print_r/var_export/var_dump/trigger_error and the
   project logger (Logger::*). Complements bcc-trust
@@ -180,7 +204,7 @@ rule:
     - kind: function_call_expression
       has:
         field: function
-        regex: ^(error_log|print_r|var_export|var_dump|trigger_error)$
+        regex: ^\\?(error_log|print_r|var_export|var_dump|trigger_error)$
     - kind: scoped_call_expression
       has:
         field: scope
@@ -188,6 +212,11 @@ rule:
   has:
     field: arguments
     has:
-      kind: variable_name
-      regex: ^\$_(POST|GET|REQUEST|COOKIE|SERVER|FILES)$
       stopBy: end
+      any:
+        - kind: variable_name
+          regex: ^\$_(POST|GET|REQUEST|COOKIE|SERVER|FILES)$
+        - kind: member_call_expression
+          has:
+            field: name
+            regex: ^(get_params|get_json_params|get_body_params|get_query_params|get_file_params|get_body|get_header|get_headers)$

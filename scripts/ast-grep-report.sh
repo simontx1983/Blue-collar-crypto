@@ -9,12 +9,17 @@
 # Output on screen: finding COUNTS per rule and per tree, nothing else.
 # Full findings (file, line, rule, message) are written to
 #   ${BCC_AGENT_LOG_DIR:-$HOME/.agent-logs}/ast-grep/<UTC time>-findings.jsonl
-# which is outside every repository. Some rules are security-relevant, and
-# these repos are public: never paste individual findings into a PR, issue,
-# commit or CI log. Triage them privately.
+# which is outside every repository, and kept for 30 days. Some rules are
+# security-relevant and these repos are public: never paste findings, or
+# per-rule counts from the real code, into a PR, issue, commit or CI log.
+# Triage them privately.
 #
-# Always exits 0. This is reporting mode; promotion to enforcement is a
-# separate, reviewed change (scripts/ast-grep/README.md).
+# Exit status:
+#   0  report produced (findings never fail the run: reporting mode)
+#   2  usage problem: a path you named does not exist, or nothing to scan
+#   3  the scan itself failed (bad rule file, ast-grep error). The counts
+#      would be meaningless, so none are printed.
+# A missing ast-grep binary prints a notice and exits 0 (optional tooling).
 #
 # Needs `ast-grep` on PATH (pinned 0.51.2), or AST_GREP=/path/to/ast-grep.
 
@@ -28,25 +33,39 @@ if ! command -v "$AG" >/dev/null 2>&1; then
   exit 0
 fi
 
+targets=()
 if [[ $# -gt 0 ]]; then
-  targets=("$@")
+  for t in "$@"; do
+    [[ -e "$t" ]] || { echo "ast-grep-report: no such path: $t" >&2; exit 2; }
+    targets+=("$t")
+  done
 else
-  targets=()
   for t in app/public/wp-content/plugins/bcc-core app/public/wp-content/plugins/bcc-trust \
            app/public/wp-content/plugins/bcc-search bcc-frontend/src; do
     [[ -d "$root/$t" ]] && targets+=("$root/$t") || echo "ast-grep-report: skipping missing tree $t" >&2
   done
 fi
-[[ ${#targets[@]} -gt 0 ]] || { echo "ast-grep-report: nothing to scan" >&2; exit 0; }
+[[ ${#targets[@]} -gt 0 ]] || { echo "ast-grep-report: nothing to scan" >&2; exit 2; }
 
 out_dir="${BCC_AGENT_LOG_DIR:-$HOME/.agent-logs}/ast-grep"
-mkdir -p "$out_dir" || { echo "ast-grep-report: cannot create $out_dir" >&2; exit 0; }
-find "$out_dir" -maxdepth 1 -type f -name '[0-9]*T[0-9]*Z-findings.jsonl' -mtime +30 -delete 2>/dev/null || true
-out="$out_dir/$(date -u +%Y%m%dT%H%M%SZ)-findings.jsonl"
+mkdir -p "$out_dir" || { echo "ast-grep-report: cannot create $out_dir" >&2; exit 2; }
+find "$out_dir" -maxdepth 1 -type f \( -name '[0-9]*T[0-9]*Z-findings.jsonl' -o -name '[0-9]*T[0-9]*Z-parse-errors.jsonl' \) \
+  -mtime +30 -delete 2>/dev/null || true
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+out="$out_dir/$stamp-findings.jsonl"
+err="$out_dir/$stamp-scan-stderr.txt"
 
 "$AG" scan -c "$cfg" --json=stream \
   --globs '!**/vendor/**' --globs '!**/node_modules/**' --globs '!**/tests/**' --globs '!**/.next/**' \
-  "${targets[@]}" > "$out" 2>/dev/null
+  "${targets[@]}" > "$out" 2> "$err"
+rc=$?
+if [[ $rc -ne 0 ]]; then
+  echo "ast-grep-report: the scan FAILED (ast-grep exit $rc); no counts. First lines of its error output:" >&2
+  head -n 5 "$err" >&2
+  rm -f "$out"
+  exit 3
+fi
+rm -f "$err"
 
 echo "ast-grep-report: $(wc -l < "$out" | tr -d ' ') findings (reporting mode; nothing blocks)"
 node -e '
@@ -56,7 +75,8 @@ node -e '
   for (const r of rows) {
     byRule[r.ruleId] = (byRule[r.ruleId] || 0) + 1;
     const f = r.file.replace(/\\/g, "/");
-    const tree = (f.match(/(bcc-core|bcc-trust|bcc-search|bcc-frontend)/) || ["other"])[0];
+    const m = f.match(/wp-content\/plugins\/(bcc-core|bcc-trust|bcc-search)\//) || f.match(/(bcc-frontend)\/src\//);
+    const tree = m ? m[1] : "other";
     byTree[tree] = (byTree[tree] || 0) + 1;
   }
   console.log("by rule:");
@@ -69,17 +89,20 @@ echo "ast-grep-report: full findings (private, local only): $out"
 # Blind-spot canary: PHP the grammar cannot parse (mostly admin view templates
 # mixing inline HTML and PHP). No rule can see inside these regions, so a zero
 # from a PHP rule means "none in the parsed code", not "none".
-blind="${out%-findings.jsonl}-parse-errors.jsonl"
-"$AG" scan --inline-rules 'id: parse-error
+blind="$out_dir/$stamp-parse-errors.jsonl"
+if "$AG" scan --inline-rules 'id: parse-error
 language: php
 rule:
   kind: ERROR' --json=stream \
   --globs '!**/vendor/**' --globs '!**/node_modules/**' --globs '!**/tests/**' \
-  "${targets[@]}" > "$blind" 2>/dev/null || true
-node -e '
-  const fs = require("fs");
-  const rows = fs.readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map(JSON.parse);
-  const files = new Set(rows.map((r) => r.file));
-  console.log(`ast-grep-report: blind spots: ${rows.length} PHP parse-error nodes in ${files.size} files (rules cannot see inside them; list: ${process.argv[1]})`);
-' "$blind" 2>/dev/null || true
+  "${targets[@]}" > "$blind" 2>/dev/null; then
+  node -e '
+    const fs = require("fs");
+    const rows = fs.readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map(JSON.parse);
+    const files = new Set(rows.map((r) => r.file));
+    console.log(`ast-grep-report: blind spots: ${rows.length} PHP parse-error nodes in ${files.size} files (rules cannot see inside them; list: ${process.argv[1]})`);
+  ' "$blind" 2>/dev/null || true
+else
+  echo "ast-grep-report: blind-spot scan failed; coverage unknown" >&2
+fi
 exit 0

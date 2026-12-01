@@ -81,14 +81,6 @@ jobs:
       - name: Guard fail-closed regressions
         run: bash scripts/tests/guards-fail-closed.test.sh
 
-      # Rule tests for the ast-grep rule pack (scripts/ast-grep, reporting mode).
-      # Synthetic snippets only: each rule must flag its `invalid` cases and
-      # leave its look-alike `valid` cases alone. CI deliberately does NOT scan
-      # the real plugin code; findings can be security-relevant and these logs
-      # are public (scripts/ast-grep/README.md).
-      - name: ast-grep rule tests
-        run: npx --yes @ast-grep/cli@0.51.2 test -c scripts/ast-grep/sgconfig.yml --skip-snapshot-tests
-
       # Static mode only (no DB env vars → the live-table/live-index checks
       # self-skip). Armed 2026-07-23 after the Tier-3 schema reconcile drove
       # the guard to zero findings (declared == documented == live). The live
@@ -145,4 +137,15 @@ jobs:
 
       - name: bash-guard hook regressions
         run: bash scripts/tests/bash-guard.test.sh
+
+      # Rule tests for the ast-grep rule pack (scripts/ast-grep, reporting mode).
+      # Synthetic snippets only: each rule must flag its `invalid` cases and
+      # leave its look-alike `valid` cases alone. CI deliberately does NOT scan
+      # the real plugin code; findings can be security-relevant and these logs
+      # are public (scripts/ast-grep/README.md). Last in the job, because it
+      # is the only step that downloads a package: a registry hiccup must not
+      # skip the guards above. --package is needed because @ast-grep/cli ships
+      # two binaries (ast-grep, sg) and neither matches the package name.
+      - name: ast-grep rule tests
+        run: npx --yes --package=@ast-grep/cli@0.51.2 ast-grep test -c scripts/ast-grep/sgconfig.yml --skip-snapshot-tests
 

@@ -24,6 +24,7 @@ This file is the single source for both agents. Codex reads it directly (AGENTS.
 - Exclusions: when the path you scan is absolute, write globs as `--globs '!**/vendor/**'`, not `'!vendor/**'`, or they silently don't match. Always exclude `vendor/` and `node_modules/`.
 - PHP metavariables are **UPPERCASE** (`$HOOK`, `$$$ARGS`); lowercase `$wpdb` is a literal PHP variable.
 - Frontend: `-l tsx` covers `.tsx`. For `.ts`, run again with `-l ts`, or use the rule pack, which parses both with TSX.
+- Windows/Git Bash: plain-text `ast-grep run` output piped into another command can abort with `fatal runtime error: I/O error`. Use `--json=stream`, or redirect to a file and read that.
 
 ## Recipes
 
@@ -35,7 +36,7 @@ ast-grep run -l php -p 'add_action($HOOK, $$$REST)' --globs '!**/vendor/**' --gl
 ast-grep run -l php -p 'add_filter($HOOK, $$$REST)' --globs '!**/vendor/**' "$P/bcc-core"
 
 # Who hooks a specific action
-ast-grep run -l php -p "add_action('bcc_dispute_resolved', \$\$\$REST)" --globs '!**/vendor/**' "$P"
+ast-grep run -l php -p "add_action('bcc_dispute_status_changed', \$\$\$REST)" --globs '!**/vendor/**' "$P"
 
 # REST routes: namespace, path and arguments (compare with docs/api-contract-v1.md §4)
 ast-grep run -l php -p 'register_rest_route($NS, $ROUTE, $$$REST)' --globs '!**/vendor/**' --globs '!**/tests/**' "$P/bcc-trust"
@@ -60,7 +61,7 @@ bash scripts/ast-grep-report.sh                     # from the umbrella; counts 
 ast-grep test -c scripts/ast-grep/sgconfig.yml --skip-snapshot-tests   # rule tests
 ```
 
-Nothing in the pack blocks. The report prints counts and writes full findings to `~/.agent-logs/ast-grep/`, outside every repo. **Some findings are security-relevant and the repos are public:** never paste individual findings into a PR, issue, commit or CI log. Report them to the coordinator privately.
+Nothing in the pack blocks. The report prints counts and writes full findings to `~/.agent-logs/ast-grep/`, outside every repo. **Some findings are security-relevant and the repos are public:** never paste findings, or per-rule counts from the real code, into a PR, issue, commit or CI log. Report them to the coordinator privately. The script exits 2 for a bad path and 3 if the scan itself failed, so a failed scan never reads as "0 findings".
 
 ## Adding or changing a rule
 
