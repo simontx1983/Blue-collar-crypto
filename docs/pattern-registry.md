@@ -794,10 +794,10 @@ The two-counter-class split is intentional and not a §V.17–§V.21 violation �
 ## Operational patterns
 
 - **Production-cron staleness detection** (admin notice + degraded
-  banner when `DISABLE_WP_CRON !== true` AND a critical hook is
+  banner when `DISABLE_WP_CRON` **is** set AND a critical hook is
   overdue) →
-  `BCC\Trust\Core\Services\CronService::admin_notices` lines 690–705
-  ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CronService.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CronService.php#L690-L705)).
+  `BCC\Trust\Core\Services\CronService::systemRequirementsNotice`
+  ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CronService.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CronService.php)).
   Mirrored at [`bcc-trust.php#L1175-L1180`](../app/public/wp-content/plugins/bcc-trust/bcc-trust.php#L1175)
   and [`DisputeScheduler.php#L857-L870`](../app/public/wp-content/plugins/bcc-trust/app/Domain/Disputes/Services/DisputeScheduler.php#L857).
   Pattern: detect `DISABLE_WP_CRON`, check `wp_next_scheduled($hook)
@@ -937,7 +937,7 @@ Standard buckets (per-user, 60s window):
 | Irreversible (account delete) | 3 |
 
 Pattern is established at
-`WalletController::rest_unlink_wallet`, `AuthEndpoint::walletLink`,
+`WalletController::rest_unlink_wallet`, `WalletAuthController::walletLink`,
 and across all 10 endpoints touched in commit `6c78b87`.
 
 **3. Storage idempotency is the canonical replay defense.** Prefer

@@ -67,7 +67,7 @@ echo "Expected: 604800 (7 days) for V1." . PHP_EOL;
 
 **Expected:** `JWT TTL_SECONDS = 604800 (7.0 days)`.
 
-**Failure means:** Someone tightened or relaxed the JWT lifetime without filing a refresh-flow plan. Per `AuthEndpoint::JWT_TTL_SECONDS` docblock, tightening requires (a) `/auth/refresh` endpoint, (b) NextAuth silent-refresh, (c) rotating refresh-token store. None of those exist in V1.
+**Failure means:** Someone tightened or relaxed the JWT lifetime without filing a refresh-flow plan. Per `AuthSupport::JWT_TTL_SECONDS` docblock, tightening requires (a) `/auth/refresh` endpoint, (b) NextAuth silent-refresh, (c) rotating refresh-token store. None of those exist in V1.
 
 ### 1.2 Sign in via the SPA
 

@@ -250,7 +250,7 @@ listed in [docs/pattern-registry.md](pattern-registry.md) under
 The trust-graph implementation has not changed — only its
 classification status.
 
-The hook merge history captured in `CronService::register_cron_events`
+The hook merge history captured in `CronService::scheduleAll`
 remains: `bcc_trust_hourly_graph_update` and
 `bcc_trust_hourly_ring_detection` both fold into
 `bcc_trust_daily_graph_update`. Do not reinstate either alias.
