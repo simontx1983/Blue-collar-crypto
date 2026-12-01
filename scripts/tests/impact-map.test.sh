@@ -454,17 +454,20 @@ check "tests: an importer of the same module but not of the reached export is no
   '! has "useUnrelated" && ! has "unrelated.test.ts"'
 check "tests: cumulative vitest commands, run-now + worth-running and all" \
   'has "run run-now + worth-running (bcc-frontend root, vitest, 5): npm test -- src/hooks/useTop.test.ts src/components/top-list-alias-mock.test.tsx src/components/top-list-relative-mock.test.tsx src/app/listing-scan.test.ts src/app/source-scan.test.ts" \
-   && has "run all (bcc-frontend root, vitest, 7): npm test -- src/hooks/useTop.test.ts src/components/top-list-alias-mock.test.tsx src/components/top-list-relative-mock.test.tsx src/app/listing-scan.test.ts src/app/source-scan.test.ts src/components/shell.test.tsx src/app/shell-mock.test.tsx" \
+   && has "run all (bcc-frontend root, vitest, 8): npm test -- src/hooks/useTop.test.ts src/components/top-list-alias-mock.test.tsx src/components/top-list-relative-mock.test.tsx src/app/listing-scan.test.ts src/app/source-scan.test.ts src/components/shell.test.tsx src/components/top-list.test.tsx src/app/shell-mock.test.tsx" \
    && ! has "run run-now (bcc-frontend"'
 check "tests: a test importing a hop-3 module is an indirect candidate at hop 4" \
   'has "  indirect      src/components/shell.test.tsx" \
    && has "[map] imports src/components/Shell.tsx (hop 4: imports src/components/TopList.tsx at src/components/Shell.tsx:2)  (bcc-frontend:src/components/shell.test.tsx:1)"'
+check "tests: a test importing a hop-2 module is indirect (hop 3)" \
+  'has "  indirect      src/components/top-list.test.tsx" \
+   && has "[map] imports src/components/TopList.tsx (hop 3: imports src/hooks/useTop.ts at src/components/TopList.tsx:2)  (bcc-frontend:src/components/top-list.test.tsx:1)"'
 check "tests: a mock of a hop-2 module is indirect, a mock of a hop-1 module worth running" \
   'has "  indirect      src/app/shell-mock.test.tsx" && has "  worth-running src/components/top-list-alias-mock.test.tsx"'
 check "tests: references to the change are run-now, a source scan of a reached handler worth running" \
   'has "  run-now       tests/FxRepoTest.php  [composer test]" && has "  worth-running tests/Unit/FxTopEndpointWiringTest.php  [composer test]" \
    && has "  run-now       tests/Integration/FxTopIntegrationTest.php" \
-   && has "bcc-frontend (7 tests: 0 run-now, 5 worth-running, 2 indirect)" && has "bcc-core (5 tests: 5 run-now, 0 worth-running, 0 indirect)" \
+   && has "bcc-frontend (8 tests: 0 run-now, 5 worth-running, 3 indirect)" && has "bcc-core (5 tests: 5 run-now, 0 worth-running, 0 indirect)" \
    && ! has "run run-now + worth-running (bcc-core root" && ! has "run all (bcc-core root"'
 check "tests: a listener of a hook the change fires is worth running" \
   'has "  worth-running tests/Unit/FxSearchListenerTest.php  [composer test]"'
@@ -504,7 +507,7 @@ check "tests: an instance call matched by method name is approximate, in tests a
 check "tests: what an approximate call reaches is marked, and every test it yields is indirect" \
   'has "route  GET /bcc/v1/fx-top  <- registered at bcc-trust:app/FxTopEndpoint.php:13 [approximate]" \
    && has "hook   fx_synced  <- do_action at bcc-search:app/FxSearchSync.php:12 [approximate]" \
-   && has "bcc-frontend (7 tests: 0 run-now, 0 worth-running, 7 indirect)" && has "bcc-trust (1 test: 0 run-now, 0 worth-running, 1 indirect)" \
+   && has "bcc-frontend (8 tests: 0 run-now, 0 worth-running, 8 indirect)" && has "bcc-trust (1 test: 0 run-now, 0 worth-running, 1 indirect)" \
    && has "[mock] vi.mock(\"@/hooks/useTop\") of a reached module (hop 1: imports src/lib/api/top-endpoints.ts at src/hooks/useTop.ts:2) [reached through an approximate instance call]" \
    && ! has "  worth-running "'
 check "tests: a test calling the changed instance method by name is run-now" \
@@ -564,6 +567,15 @@ run "$T" tests bcc-frontend:src/hooks/useTop.ts:5
 check "tests: a test importing the changed module is run-now" \
   '[ "$RC" -eq 0 ] && has "  run-now       src/hooks/useTop.test.ts" && has "  run-now       src/components/top-list-alias-mock.test.tsx" \
    && has "  worth-running src/app/source-scan.test.ts"'
+
+run "$T" tests "FxRepo::count" "FxRepo::topThings"
+check "tests: a hook an approximate call reaches first and a firm one later is firm" \
+  '[ "$RC" -eq 0 ] && has "hook   fx_synced  <- do_action at bcc-trust:app/FxSyncLater.php:12" \
+   && ! has "hook   fx_synced  <- do_action at bcc-search:app/FxSearchSync.php:12"'
+
+run "$T" tests bcc-core:src/Ranking.php
+check "tests: a class named by a plain word is not searched as text, and says so" \
+  '[ "$RC" -eq 0 ] && has "[mention-not-searched] Ranking" && ! has "FxRankingWordTest"'
 
 run "$T" tests "GET /bcc/v1/fx-panel"
 check "tests: every copy of a contract fixture, with the tests that load each" \
