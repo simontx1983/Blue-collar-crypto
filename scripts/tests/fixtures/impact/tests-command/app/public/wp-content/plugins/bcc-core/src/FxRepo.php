@@ -19,6 +19,13 @@ final class FxRepo
 
     private static function clampLimit(int $n): int
     {
-        return max(1, $n);
+        return max(1, min($n, self::TOP_MAX));
     }
+
+    public function summary(): int
+    {
+        return $this->count();
+    }
+
+    public const TOP_MAX = 10;
 }

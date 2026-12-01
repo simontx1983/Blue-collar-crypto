@@ -304,8 +304,10 @@ function it_php_file(string $abs, string $repo, string $rel): array
             if (is_array($member) && $member[0] === T_STRING && ($sig[$i + 3] ?? null) === '(') {
                 $call = $member[1];
             }
+            // `X::NAME` (not a call, not ::class, not ::$prop): a constant.
+            $const = is_array($member) && $member[0] === T_STRING && $call === null ? $member[1] : null;
             if ($fq !== null) {
-                $f['refs'][] = ['fqcn' => $fq, 'kind' => 'static', 'member' => $call, 'line' => $line];
+                $f['refs'][] = ['fqcn' => $fq, 'kind' => 'static', 'member' => $call, 'const' => $const, 'line' => $line];
             }
             continue;
         }
@@ -718,7 +720,7 @@ function it_build(array $model, array $targets): array
         'model' => $model, 'repos' => $repos,
         'php' => it_php_index($repos),
         'ts' => it_ts_index($in['frontend'], $repos['bcc-frontend']['rel'])['modules'],
-        'reach' => ['classes' => [], 'methods' => [], 'functions' => [], 'routes' => [], 'hooks' => [],
+        'reach' => ['classes' => [], 'methods' => [], 'consts' => [], 'functions' => [], 'routes' => [], 'hooks' => [],
             'ts' => [], 'files' => []],
         'targets' => [], 'unresolved' => [], 'candidates' => [], 'changed_tests' => [],
     ];
@@ -882,7 +884,8 @@ function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges =
         it_candidate($ctx, $repo, $rel, 'map', 'is a changed test file itself', "{$repo}:{$rel}", ['change' => true]);
         return true;
     }
-    $lines = $ranges === null ? null : it_code_lines((string) file_get_contents($abs), $ranges);
+    $src = (string) file_get_contents($abs);
+    $lines = $ranges === null ? null : it_code_lines($src, $ranges);
     if ($lines === []) {
         $ctx['target_notes'][] = "{$repo}:{$rel}: no changed line is code (comments, blank lines, imports); its name is still searched";
         return true;
@@ -892,7 +895,7 @@ function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges =
             if ($f['repo'] !== $repo || $f['rel'] !== $rel) {
                 continue;
             }
-            $sel = $lines === null ? null : it_php_narrow($f, $lines);
+            $sel = $lines === null ? null : it_php_narrow($f, $lines, preg_split('/\R/', $src) ?: []);
             if ($sel === null || $sel['whole']) {
                 if ($sel !== null) {
                     $ctx['target_notes'][] = "{$repo}:{$rel}: a changed line is outside any class or function (line {$sel['whole_line']}): the whole file";
@@ -909,6 +912,10 @@ function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges =
                 continue;
             }
             $what = [];
+            foreach ($sel['consts'] as $key => $line) {
+                it_reach_add($ctx, 'consts', $key, "changed at {$repo}:{$rel}:{$line}");
+                $what[] = it_short($key) . ' (constant)';
+            }
             foreach ($sel['classes'] as $fqcn => $line) {
                 it_reach_add($ctx, 'classes', $fqcn, "class-level line changed at {$repo}:{$rel}:{$line}");
                 $what[] = it_short($fqcn) . ' (class-level)';
@@ -922,7 +929,7 @@ function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges =
             // call it (`$this->m()`, `self::m()`), transitively: tests call
             // the public entry point, not the private helper.
             $callers = [];
-            foreach (it_php_inclass_callers($f, array_keys($sel['methods'])) as $key => [$meth, $line, $callee]) {
+            foreach (it_php_inclass_callers($f, array_keys($sel['methods']), array_keys($sel['consts'])) as $key => [$meth, $line, $callee]) {
                 it_reach_add($ctx, 'methods', $key, "calls changed {$callee}() at {$repo}:{$rel}:{$line}");
                 it_reach_file_routes_hooks($ctx, $f, $meth);
                 $callers[] = "{$meth}()";
@@ -1042,13 +1049,15 @@ function it_code_lines(string $src, array $ranges): array
  * @param list<int> $lines
  * @return array{whole: bool, whole_line: int, classes: array<string, int>, methods: array<string, array{string, int}>, functions: array<string, int>}
  */
-function it_php_narrow(array $f, array $lines): array
+function it_php_narrow(array $f, array $lines, array $text = []): array
 {
-    $out = ['whole' => false, 'whole_line' => 0, 'classes' => [], 'methods' => [], 'functions' => []];
+    $out = ['whole' => false, 'whole_line' => 0, 'classes' => [], 'methods' => [], 'consts' => [], 'functions' => []];
     foreach ($lines as $l) {
         $c = it_php_context($f, $l);
         if ($c['class'] !== null && $c['method'] !== null) {
             $out['methods']["{$c['class']}::{$c['method']}"] ??= [$c['method'], $l];
+        } elseif ($c['class'] !== null && ($const = it_php_const_at($text, $l)) !== null) {
+            $out['consts']["{$c['class']}::{$const}"] ??= $l;
         } elseif ($c['class'] !== null) {
             $out['classes'][$c['class']] ??= $l;
         } elseif ($c['function'] !== null) {
@@ -1062,6 +1071,26 @@ function it_php_narrow(array $f, array $lines): array
 }
 
 /**
+ * The constant whose declaration holds class-level line $l: the line
+ * itself declares it, or it is inside a multi-line value (`const MAP = [`).
+ *
+ * @param list<string> $text
+ */
+function it_php_const_at(array $text, int $l): ?string
+{
+    for ($k = $l; $k >= 1 && $k > $l - 200; $k--) {
+        $t = trim($text[$k - 1] ?? '');
+        if (preg_match('/^(?:(?:public|protected|private|final)\s+)*const\s+(?:[A-Za-z_\\\\|?]+\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/', $t, $m) === 1) {
+            return $m[1];
+        }
+        if ($k < $l && $t !== '' && in_array(substr($t, -1), [';', '{', '}'], true)) {
+            return null; // the end of an earlier statement: not inside a constant
+        }
+    }
+    return null;
+}
+
+/**
  * Methods of the same class that call any of $changed (`Fqcn::m` keys)
  * through `$this->m()`/`->m()` or `self::`/`static::`/`Class::m()`,
  * transitively: key => [method, line of the call, the method it calls].
@@ -1070,7 +1099,7 @@ function it_php_narrow(array $f, array $lines): array
  * @param list<string> $changed
  * @return array<string, array{string, int, string}>
  */
-function it_php_inclass_callers(array $f, array $changed): array
+function it_php_inclass_callers(array $f, array $changed, array $consts = []): array
 {
     $classes = [];
     foreach ($f['classes'] as $c) {
@@ -1081,6 +1110,25 @@ function it_php_inclass_callers(array $f, array $changed): array
     $seen = array_fill_keys(array_map('strtolower', $changed), true);
     $queue = $changed;
     $out = [];
+    // A changed constant changes the methods that read it (`self::NAME`).
+    foreach ($consts as $ck) {
+        [$cls, $name] = explode('::', $ck, 2);
+        foreach ($f['refs'] as $r) {
+            if (($r['const'] ?? null) !== $name || strcasecmp($r['fqcn'], $cls) !== 0) {
+                continue;
+            }
+            $at = it_php_context($f, (int) $r['line']);
+            if ($at['method'] === null || $at['class'] === null || strcasecmp($at['class'], $cls) !== 0) {
+                continue;
+            }
+            $key = "{$at['class']}::{$at['method']}";
+            if (!isset($seen[strtolower($key)])) {
+                $seen[strtolower($key)] = true;
+                $out[$key] = [$at['method'], (int) $r['line'], $name];
+                $queue[] = $key;
+            }
+        }
+    }
     while ($queue !== []) {
         [$cls, $m] = explode('::', (string) array_shift($queue), 2);
         $c = $classes[strtolower($cls)] ?? null;
@@ -1341,7 +1389,7 @@ function it_expand_php(array &$ctx): void
         if ($f['test']) {
             continue;
         }
-        $hits = it_php_hits($f, $classes, $methods, $functions);
+        $hits = it_php_hits($f, $classes, $methods, $functions, $ctx['reach']['consts']);
         foreach ($hits as $hit) {
             $where = "{$f['repo']}:{$f['rel']}:{$hit['line']}";
             if (isset($ctx['reach']['files']["{$f['repo']}:{$f['rel']}"]) && $ctx['reach']['files']["{$f['repo']}:{$f['rel']}"]['why'] === 'target') {
@@ -1403,9 +1451,14 @@ function it_reach_sig(array $ctx): array
  * @param array<string, mixed> $functions
  * @return list<array{what: string, line: int, approximate: bool, kind: string, item: array{string, string}}>
  */
-function it_php_hits(array $f, array $classes, array $methods, array $functions): array
+function it_php_hits(array $f, array $classes, array $methods, array $functions, array $consts = []): array
 {
     $hits = [];
+    $constKeys = [];
+    foreach (array_keys($consts) as $k) {
+        [$cls, $name] = explode('::', (string) $k, 2);
+        $constKeys[strtolower($cls)][$name] = (string) $k;
+    }
     $lc = static fn (string $s): string => strtolower($s);
     $classKeys = [];
     foreach (array_keys($classes) as $ck) {
@@ -1429,6 +1482,9 @@ function it_php_hits(array $f, array $classes, array $methods, array $functions)
         } elseif ($r['member'] !== null && isset($methodsByClass[$fq][$lc($r['member'])])) {
             $hits[] = ['what' => it_short($r['fqcn']) . "::{$r['member']}() (static call)", 'line' => $r['line'],
                 'approximate' => false, 'kind' => 'static', 'item' => ['methods', $className[$fq] . '::' . $methodsByClass[$fq][$lc($r['member'])]]];
+        } elseif (($r['const'] ?? null) !== null && isset($constKeys[$fq][$r['const']])) {
+            $hits[] = ['what' => it_short($r['fqcn']) . "::{$r['const']} (constant)", 'line' => $r['line'],
+                'approximate' => false, 'kind' => 'constant', 'item' => ['consts', $constKeys[$fq][$r['const']]]];
         }
     }
     foreach ($methodsByClass as $cls => $ms) {
@@ -1747,7 +1803,7 @@ function it_candidates_php(array &$ctx): void
         if (!$f['test']) {
             continue;
         }
-        foreach (it_php_hits($f, $r['classes'], $r['methods'], $r['functions']) as $hit) {
+        foreach (it_php_hits($f, $r['classes'], $r['methods'], $r['functions'], $r['consts']) as $hit) {
             $item = $hit['item'] === null ? [] : ($r[$hit['item'][0]][$hit['item'][1]] ?? []);
             it_candidate($ctx, $f['repo'], $f['rel'], $hit['approximate'] ? 'map-approximate' : 'map',
                 "references {$hit['what']}", "{$f['repo']}:{$f['rel']}:{$hit['line']}",
@@ -1838,6 +1894,10 @@ function it_candidates_mentions(array &$ctx): void
         if (($r['leaf'] ?? false) === false && preg_match('/[A-Z]/', $meth) === 1) {
             $add($meth, "method {$mk}", true, 'php', false, (bool) ($r['change'] ?? false), 'method');
         }
+    }
+    foreach ($ctx['reach']['consts'] as $ck => $r) {
+        [, $name] = explode('::', (string) $ck, 2);
+        $add($name, "constant {$ck}", true, 'php', false, (bool) ($r['change'] ?? false), 'constant');
     }
     // A code file by its stem when that is distinctive (`RightSidebar`),
     // else by `dir/file.ext` (`components/listing.tsx`); any other file by
@@ -2207,7 +2267,8 @@ function it_reach_summary(array $ctx): array
     usort($ts, static fn ($a, $b) => [$a['hop'], $a['module']] <=> [$b['hop'], $b['module']]);
     $flat = static fn (array $set): array => array_map(static fn ($k, $v) => ['item' => (string) $k, 'why' => $v['why'],
         'approx' => (bool) ($v['approx'] ?? false), 'change' => (bool) ($v['change'] ?? false)], array_keys($set), $set);
-    return ['php_classes' => $flat($r['classes']), 'php_methods' => $flat($r['methods']), 'php_functions' => $flat($r['functions']),
+    return ['php_classes' => $flat($r['classes']), 'php_methods' => $flat($r['methods']), 'php_constants' => $flat($r['consts']),
+        'php_functions' => $flat($r['functions']),
         'routes' => $flat($r['routes']), 'hooks' => $flat($r['hooks']), 'ts_modules' => $ts];
 }
 
@@ -2223,8 +2284,9 @@ function it_text(array $rep): array
     }
     $lines[] = '';
     $r = $rep['reached'];
-    $lines[] = sprintf('Reached: %d PHP class(es), %d method(s), %d function(s), %d route(s), %d hook(s), %d TS module(s)',
-        count($r['php_classes']), count($r['php_methods']), count($r['php_functions']), count($r['routes']), count($r['hooks']), count($r['ts_modules']));
+    $lines[] = sprintf('Reached: %d PHP class(es), %d method(s), %d constant(s), %d function(s), %d route(s), %d hook(s), %d TS module(s)',
+        count($r['php_classes']), count($r['php_methods']), count($r['php_constants']), count($r['php_functions']), count($r['routes']),
+        count($r['hooks']), count($r['ts_modules']));
     foreach ($r['routes'] as $x) {
         $lines[] = "  route  {$x['item']}  <- {$x['why']}" . ($x['approx'] ? ' [approximate]' : '') . ($x['change'] ? ' [changed]' : '');
     }
