@@ -1731,6 +1731,7 @@ function it_expand_php(array &$ctx): void
     $methods = $ctx['reach']['methods'];
     $functions = $ctx['reach']['functions'];
     $callers = [];
+    $expanded = [];
     foreach ($ctx['php'] as $f) {
         if ($f['test']) {
             continue;
@@ -1750,6 +1751,15 @@ function it_expand_php(array &$ctx): void
             // users of the change count through direct references only.
             it_reach_add($ctx, 'files', "{$f['repo']}:{$f['rel']}", "{$hit['what']} at {$where}", ['mention' => false]);
             $c = it_php_context($f, $hit['line']);
+            // The same calling method or function, reached the same way, is
+            // expanded once: its other references add nothing.
+            if ($c['method'] !== null || $c['function'] !== null) {
+                $memo = "{$f['repo']}:{$f['rel']}|{$c['class']}::" . ($c['method'] ?? $c['function']) . '|' . ($hit['approximate'] ? 'a' : 'f');
+                if (isset($expanded[$memo])) {
+                    continue;
+                }
+                $expanded[$memo] = true;
+            }
             if ($c['method'] !== null && $c['class'] !== null) {
                 // The calling method, and the methods of its class that call
                 // it: worth-running callers. Their own callers are not
