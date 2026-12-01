@@ -155,14 +155,18 @@ The comment then lists the findings (`file:line | severity | problem | fix`), wh
     - Each reviewing session uses its own name in the header (e.g. `Claude subagent reviewer-2 (Anthropic)`); two reviews under one name count as one reviewer.
     - **Never edit a posted review, not even to fix a typo.** Post a new one instead.
       - An edited review fails the check, whatever it says, until its first line is prefixed with `Superseded:` (or it is deleted).
+      - So does a review edited into something that is no longer a header (strikethrough, a quote, a prefix word). `Superseded:` is the only way to withdraw one.
+      - Don't put task-list checkboxes in a review comment: ticking one is an edit.
       - Hiding a review on GitHub (Hide → Outdated) also counts as superseding it.
       - Only the review's author, or the coordinator on the author's word, supersedes or hides it. The check lists every superseded or hidden header it skipped.
     - **A first line that looks like a review header but doesn't match the format fails the check.** Looks like means:
-      - `Review: <kind>` or `<kind> review`;
-      - in bold (even `**Review**:`), italic, plain or as a heading;
-      - followed by a `·`, an upper-case verdict or `@ <sha>`.
+      - `Review: <kind>`, `Review (<kind>)` or `<kind> review`;
+      - in bold (even `**Review**:`), italic, HTML bold, plain or as a heading, optionally after an emoji;
+      - followed by a separator (`·`, `|` or a dash), an upper-case verdict or `@ <sha>`.
 
-      A correct review posted later under the same name and kind supersedes the bad one. One that names an older head is stale. Otherwise mark it `Superseded:`. Prose such as `Review: independent reviewer asked …` or `**Review response:**` is not a header.
+      A correct review posted later under the same name and kind supersedes the bad one. One whose last `@ <sha>` is an older head is stale. Otherwise mark it `Superseded:`.
+
+      Prose such as `Review: independent reviewer asked …` or `**Review response:**` is not a header. Don't start other comments with a header shape (e.g. `Review: independent · waiting …`): they block like a malformed review.
   - **bcc-frontend** needs two `independent` approvals from differently named reviewers. Other kinds (security, architecture, QA) are extra.
   - **The check reads the implementer from the Handoff section's `**Implementer:**` list item.** It must appear once, and not as the template placeholder.
   - **It can't tell whether a change is high-risk.** The owner's approval for those is still checked by hand ("Approval gates").

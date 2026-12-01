@@ -71,18 +71,22 @@ const KINDS = 'independent|architecture|security|QA';
 // since everything else in the header must match exactly.
 const HEADER = '/^\*\*Review:\s*(?<kind>' . KINDS . ')\s*[·?\x{FFFD}]\s*(?<who>.+?)\s*[·?\x{FFFD}]\s*'
     . '(?<verdict>APPROVE|CHANGES REQUESTED|COMMENT)\s*@\s*`(?<sha>[0-9a-f]{7,40})`\*\*/iu';
-// The start of anything shaped like a review header: an optional heading and
-// bold/italic markers, then "Review[:] <kind>" (the bold may close before the
-// colon) or "<kind> review".
-const LEAD = '^(?:#{1,6}\s*)?[*_]{0,3}\s*(?:Review\s*[*_]{0,3}\s*:?\s*[*_]{0,3}\s*(?<kind>' . KINDS . ')|(?<kind2>' . KINDS . ')\s+review)\s*[*_]{0,3}\s*';
-// Looks like a review header: LEAD, then a separator, an upper-case verdict or
-// "@ <sha>". If HEADER then fails, it is malformed and blocks. Prose such as
-// "Review: independent reviewer asked why?" or "**Review response:**" is not one.
-const LOOKS_LIKE = '/' . LEAD . '(?:[·?\x{FFFD}|]|.*(?-i:\bAPPROVE\b|\bCHANGES REQUESTED\b|\bREQUEST CHANGES\b)|.*@\s*`?[0-9a-f]{7})/iu';
+// The start of anything shaped like a review header: an optional heading, an
+// emoji, an HTML bold/italic tag and bold/italic markers, then "Review[:] <kind>"
+// (the bold may close before the colon; the kind may be in parentheses) or
+// "<kind> review". A leading ">" (a quote) is deliberately not allowed.
+const LEAD = '^(?:#{1,6}\s*)?(?:[\p{So}\p{Sk}\x{FE0F}\x{200D}]+\s*)?(?:<(?:b|strong|em|i)>\s*)?[*_]{0,3}\s*'
+    . '(?:Review\s*[*_]{0,3}\s*:?\s*[*_]{0,3}\s*\(?\s*(?<kind>' . KINDS . ')\s*\)?|(?<kind2>' . KINDS . ')\s+review)\s*[*_]{0,3}\s*';
+// Looks like a review header: LEAD, then a separator (also a dash here), an
+// upper-case verdict or "@ <sha>". If HEADER then fails, it is malformed and
+// blocks. Prose such as "Review: independent reviewer asked why?" or
+// "**Review response:**" is not one.
+const LOOKS_LIKE = '/' . LEAD . '(?:[·?\x{FFFD}|\-–—]|.*(?-i:\bAPPROVE\b|\bCHANGES REQUESTED\b|\bREQUEST CHANGES\b)|.*@\s*`?[0-9a-f]{7})/iu';
 // Recovers reviewer and kind (and the head it names, if any) from a malformed
 // header, so a correct one can supersede it and one naming an older head is stale.
 const LOOSE = '/' . LEAD . '[·?\x{FFFD}|]\s*(?<who>[^·?\x{FFFD}|]+?)\s*[·?\x{FFFD}|]/iu';
-const LOOSE_SHA = '/@\s*`?(?<sha>[0-9a-f]{7,40})\b/iu';
+// Every "@ <sha>" on the line; the LAST one is the head the header names.
+const LOOSE_SHA = '/@\s*`?([0-9a-f]{7,40})\b/iu';
 
 function fail_usage(string $msg): never
 {
@@ -314,12 +318,31 @@ function evaluate(array $pr): array
             $info[] = 'superseded (not counted): ' . mb_substr($sm[1], 0, 120);
             continue;
         }
-        if (!preg_match(LOOKS_LIKE, $first)) {
-            continue;
-        }
         $login = (string) ($c['login'] ?? '?');
         $assoc = strtoupper((string) ($c['association'] ?? ''));
-        if (!in_array($assoc, TRUSTED_ASSOCIATIONS, true)) {
+        $trusted = in_array($assoc, TRUSTED_ASSOCIATIONS, true);
+        if (array_key_exists('last_edited_at', $c)) {
+            $edited = $c['last_edited_at'] !== null && $c['last_edited_at'] !== '';
+        } else {
+            // Snapshot without GraphQL data: fall back to updated_at. Unparseable times count as edited.
+            $c0 = ts($created);
+            $u0 = ts((string) ($c['updated_at'] ?? $created));
+            $edited = $c0 === null || $u0 === null || $u0 - $c0 > EDIT_GRACE_SECONDS;
+        }
+        if (!preg_match(LOOKS_LIKE, $first)) {
+            // An edit that turns a review into a non-header (strikethrough, a quote,
+            // a prefix word) would otherwise remove its verdict silently.
+            if ($trusted && $edited) {
+                $probe = preg_replace('/^[\s>~*_]+/u', '', $first) ?? $first;
+                $probe2 = preg_replace('/^[\s>~*_]*\S+[\s:\-–—]+[\s>~*_]*/u', '', $first) ?? '';
+                if (preg_match(LOOKS_LIKE, $probe) || preg_match(LOOKS_LIKE, $probe2)) {
+                    $reasons[] = "the review posted at {$created} was edited so its first line is no longer a header, and reviews are never edited:"
+                        . ' to withdraw one, prefix its first line with "Superseded:" instead';
+                }
+            }
+            continue;
+        }
+        if (!$trusted) {
             $info[] = "ignored a review header by @{$login} ({$assoc}): only the owner's and collaborators' reviews count";
             continue;
         }
@@ -333,22 +356,15 @@ function evaluate(array $pr): array
                 . " prefix this review's body with \"Superseded:\" (gh api -X PUT repos/{$pr['full']}/pulls/{$pr['number']}/reviews/{$id} -f body=...)";
             continue;
         }
-        if (array_key_exists('last_edited_at', $c)) {
-            $edited = $c['last_edited_at'] !== null && $c['last_edited_at'] !== '';
-        } else {
-            // Snapshot without GraphQL data: fall back to updated_at. Unparseable times count as edited.
-            $c0 = ts($created);
-            $u0 = ts((string) ($c['updated_at'] ?? $created));
-            $edited = $c0 === null || $u0 === null || $u0 - $c0 > EDIT_GRACE_SECONDS;
-        }
         if ($edited) {
             $reasons[] = "the review posted at {$created} was edited after posting, and reviews are never edited: {$supersede}";
             continue;
         }
         if (!preg_match(HEADER, $first, $m)) {
-            if (preg_match(LOOSE_SHA, $first, $sm) && !str_starts_with($head, strtolower($sm['sha']))) {
+            $named = preg_match_all(LOOSE_SHA, $first, $all) ? strtolower((string) end($all[1])) : '';
+            if ($named !== '' && !str_starts_with($head, $named)) {
                 $stale++;
-                $info[] = 'a malformed review header names older head ' . strtolower($sm['sha']) . ' and is not counted';
+                $info[] = "a malformed review header names older head {$named} and is not counted";
             } elseif (preg_match(LOOSE, $first, $lm)) {
                 $k = ($lm['kind'] ?? '') !== '' ? $lm['kind'] : ($lm['kind2'] ?? '');
                 $kind = strtolower($k) === 'qa' ? 'QA' : strtolower($k);
