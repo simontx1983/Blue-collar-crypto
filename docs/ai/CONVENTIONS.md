@@ -136,7 +136,7 @@ Nothing checks `types.ts` automatically.
 | Never delete long-lived `*/dev-*` personal branches; merge their PRs without `--delete-branch` | They belong to another engineer |
 | Stacked PRs: retarget the child to `main` **before** merging its base. `--delete-branch` on the base closes the child | Lost PRs |
 | Always pass `--repo`/`-R` to `gh pr …` | Five repos are on disk; the wrong one gets edited |
-| Merge with `gh pr merge <N> --merge --match-head-commit <reviewed-sha>` | Never merge a head that wasn't reviewed |
+| Merge with `gh pr merge <N> --merge --match-head-commit <reviewed-sha>`, after `php scripts/review-record-check.php <repo> <N>` passes ([HANDOFF.md](HANDOFF.md) "Review format") | Never merge a head that wasn't reviewed on the PR |
 | Stage explicit paths; never `git add -A` in shared checkouts. bcc-trust tracks `vendor/`, so don't stage regenerated autoloads by accident | Accidental commits |
 
 For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell tools) blocks the bypasses above mechanically: `--no-verify`, `commit -n`, `core.hooksPath` overrides (including `git config core.hooksPath`), `--no-gpg-sign`, force pushes (`--force`, `-f`, `--force-with-lease`, `--mirror`, `+refspec`, and their abbreviations), `gh pr merge --admin`, and `gh api` writes to branch protection or rulesets. It matches shell-parsed flags, so a commit message that only *mentions* them is allowed. Codex has no hook system: it follows the same rules by convention, and CI branch protection is the shared backstop. If the hook blocks something you believe is needed, stop and ask the owner; never work around it.
@@ -152,6 +152,7 @@ For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell to
 - **Read the Vercel check on frontend PRs.** `next build` runs only there, and it catches server/client import errors that tsc and vitest miss.
 - **Check fixtures against the real emitter.** A hand-made test fixture can pass while production breaks; grep the server builder.
 - **Before merging:**
+  - `php scripts/review-record-check.php <repo> <N>` passes (the required reviews are posted on the PR at its head);
   - the head equals the reviewed SHA;
   - CI is green on that head;
   - `closingIssuesReferences` is empty.
@@ -160,6 +161,7 @@ For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell to
   - a contract PR merges right after its route PR.
 - **Two green PRs that share a collaborator can break `main` together.** After merging the first, re-run the second's CI. A cancelled run is not a green run.
 - **Security-sensitive PRs** get a security review before the normal review. That covers REST endpoints, auth, wallet linking, on-chain signal writers, cron, and anything handling user input. In Claude Code, `/security-review` is a built-in command, not a project skill. Fix findings or get explicit sign-off.
+- **Acting on findings** (as the implementer): check each finding against the code before changing anything; fix, rebut with evidence, or ask. Steps: [`.claude/skills/receiving-code-review/SKILL.md`](../../.claude/skills/receiving-code-review/SKILL.md).
 
 ## 7. Testing
 
@@ -198,6 +200,14 @@ For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell to
 - `php -l` each mutant and require a real `FAILURES!` line.
 
 **Never claim more than a bounded test showed.** State which conditions you exercised and which you didn't.
+
+**Evidence before "done".**
+- **Say "done", "fixed" or "passing" only with fresh evidence.** That means output from the checks you ran on the current code (the touching tests and static checks above) and, before merge, the CI result on the head. Quote the command and its result line in the PR (not local log paths: they name your home directory, and these repos are public). Never report a pass from memory.
+- **A bug fix comes with a regression test that demonstrates the bug, where practical.** Write the test first, watch it fail for the bug's reason, then fix and watch it pass.
+  - Reverting the production fix to show the failure again is **not** required for every fix. bcc-trust's mutation controls (above) are where that is done systematically.
+  - When a failing-first test isn't practical (production-only data, timing, an external provider), say so in the PR and name what demonstrates the fix instead.
+- **Check a peer's or subagent's claim before you relay it or act on it.** "Tests pass", "fixed" and "none found" need their printed output, or a re-run of the touching test.
+- Debugging a failure: [`.claude/skills/systematic-debugging/SKILL.md`](../../.claude/skills/systematic-debugging/SKILL.md), root cause before fix.
 
 **Guards that scanned nothing.** The guards used to print PASS after scanning nothing. They now fail instead:
 - bcc-trust's `arch-guardrails.sh` and `phpstan-all.sh` fail when they scan nothing;

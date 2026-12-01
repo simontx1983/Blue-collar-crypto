@@ -138,11 +138,18 @@ jobs:
       - name: bash-guard hook regressions
         run: bash scripts/tests/bash-guard.test.sh
 
+      # scripts/review-record-check.php is the coordinator's pre-merge check
+      # that the required reviews are posted on the PR at its head, from an
+      # agent other than the implementer. These are its decision rules, fed
+      # from local PR snapshots (--from-json): no network, no GitHub token.
+      - name: review-record check regressions
+        run: bash scripts/tests/review-record-check.test.sh
+
       # Regression cases for the on-request impact map
-      # (scripts/impact/bcc-impact.php): route matching (a literal beats a
-      # parameter, module-constant paths, method mismatch, ambiguity), the
-      # contract join, the hook map and the unresolved lists, plus renamed,
-      # removed and newly ambiguous routes. Synthetic fixture only
+      # (scripts/impact/bcc-impact.php): route matching (registration order,
+      # module-constant paths, method mismatch, ambiguity), the contract
+      # join, the hook map and the unresolved lists, plus renamed, removed,
+      # reordered and newly ambiguous routes. Synthetic fixture only
       # (scripts/tests/fixtures/impact), independent of the sibling
       # checkouts above; no network.
       - name: Impact map regressions
