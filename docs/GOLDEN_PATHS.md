@@ -32,7 +32,9 @@ If a procedure in this document fails on the current branch and you cannot expla
   PHP="<lightning-services>/php-8.2.30+1/bin/win64/php.exe"
   PHPINI="<Local-run-conf>/conf/php/php.ini"
   WPCLI="<Studio/server-files>/wp-cli.phar"
-  "$PHP" -c "$PHPINI" -d mysqli.default_port=10014 "$WPCLI" eval 'echo "ok\n";'
+  # The port is per-site (Local's Database tab); docs/dev-setup.md has you
+  # set it once as BCC_LOCAL_MYSQL_PORT.
+  "$PHP" -c "$PHPINI" -d mysqli.default_port="$BCC_LOCAL_MYSQL_PORT" "$WPCLI" eval 'echo "ok\n";'
   ```
 
   If running into "No such file or directory," the Local paths have changed (Local rotates the conf-dir hash). Use:
