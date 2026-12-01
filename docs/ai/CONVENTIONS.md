@@ -143,13 +143,24 @@ For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell to
 
 ### Dependency updates
 
-- **Dependabot** (`.github/dependabot.yml` in each repo) checks weekly, on Monday morning:
-  - GitHub Actions in every repo, as one grouped PR;
-  - npm in bcc-frontend: minor and patch updates as one PR, a major update as its own PR, security fixes grouped. New releases wait 7 days before a version update offers them.
-- A Dependabot PR is reviewed like any other: an independent review recorded on the PR, two for bcc-frontend; the coordinator merges. Nobody merges or closes one without the coordinator.
-- **Composer: never merge a Dependabot PR lock-only.** The plugins commit `vendor/`, and that is what deploys, so a PR that changes only `composer.lock` changes nothing that ships. The plugins' Dependabot files leave composer out, and the owner keeps Dependabot security updates off there (alerts stay on). If one still appears, an agent rebuilds `vendor/` on the branch (`composer update <package>`, then `composer install --no-dev --optimize-autoloader`, committing `composer.lock` and `vendor/` together), or closes it and opens a proper PR.
+- **Dependabot today:** only the umbrella has a `.github/dependabot.yml`. It checks the umbrella's GitHub Actions weekly, on Monday morning, as one grouped PR; a new release waits 7 days before it is offered.
+- **Rollout, in progress (2026-12-01).** Each step's PR updates this section when it lands:
+  1. bcc-core, bcc-search and bcc-trust get the same Actions entry. composer is left out on purpose (next bullet).
+  2. bcc-frontend gets npm and Actions. Its grouping is described here by the PR that adds it.
+  3. The owner has decided to turn Dependabot security updates off in the three plugin repos; alerts stay on. **Until that setting change is confirmed, a composer security PR can still be opened there.**
+- **Composer: never merge a Dependabot PR lock-only.** The plugins commit `vendor/`, and that is what deploys, so a PR that changes only `composer.lock` changes nothing that ships. If one appears, an agent either rebuilds `vendor/` on the branch, or closes the PR and opens a proper one. To rebuild:
+  1. `composer update <package>`;
+  2. `composer install --no-dev --optimize-autoloader`;
+  3. commit `composer.lock` and `vendor/` together;
+  4. run `php scripts/composer-classmap-guard.php` (bcc-core and bcc-trust carry it).
+- **Merging a Dependabot PR (approval gate 5).** A Dependabot Actions PR edits `.github/workflows/`, which is CI configuration under [HANDOFF.md](HANDOFF.md) gate 5.
+  - **Standing owner approval (2026-12-01):** agents may merge, after an independent review, Dependabot PRs that change only the version reference of an action already in use. That means no new actions, and no permission, trigger, secret or `run:` changes.
+  - The reviewer of each such PR confirms in the review that the diff is version-reference-only.
+  - Anything else needs the owner's explicit OK under gate 5.
+  - Other Dependabot PRs (npm, composer) are reviewed like any other PR: an independent review recorded on the PR, two for bcc-frontend; the coordinator merges. Nobody merges or closes one without the coordinator.
 - **Audits:** `bash scripts/dependency-audit.sh` runs `composer audit` per plugin and `npm audit` for bcc-frontend against `origin/main`.
-  - It prints counts by severity only, writes the full reports outside the repos (`~/.agent-metrics/dependency-audit/`), and always exits 0.
+  - It prints counts by severity only, and each repo's line names the SHA audited and says when the fetch failed or was skipped.
+  - It writes the full reports outside the repos (`~/.agent-metrics/dependency-audit/`), and always exits 0.
   - It is local on purpose: CI logs on these public repos are public, so it refuses to run in CI.
 - **A real vulnerability** goes to the coordinator, who mints the tracker number. Never paste audit or alert details into a PR, issue or comment; the fix PR uses fix-level wording ([SECURITY.md](SECURITY.md)).
 
