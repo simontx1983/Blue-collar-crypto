@@ -425,7 +425,7 @@ check "tests: CI still runs everything, and the output says so" \
   '[ "$RC" -eq 0 ] && has "Suggestions only: CI still runs every suite in full, and nothing here is skipped."'
 check "tests: a PHP test calling the changed class statically, with the command" \
   'has "tests/FxRepoTest.php  [composer test]" && has "[map] references FxRepo::topThings() (static)  (bcc-core:tests/FxRepoTest.php:13)" \
-   && has "run run-now (bcc-core root, test, 3): composer test -- --filter '"'"'FxRepoTest|FxStubbedTest|FxHookWiringTest'"'"'"'
+   && has "run run-now (bcc-core root, test, 4): composer test -- --filter '"'"'FxReflectionTest|FxRepoTest|FxStubbedTest|FxHookWiringTest'"'"'"'
 check "tests: a support file under tests/ is credited to the test that loads it" \
   'has "[map] loads support file tests/Stubs/fx-stubs.php, which matched: references FxRepo::topThings() (static)  (bcc-core:tests/FxStubbedTest.php:8)"'
 check "tests: an unrelated PHP test is not suggested" '! has "FxNoiseTest"'
@@ -464,7 +464,7 @@ check "tests: a mock of a hop-2 module is indirect, a mock of a hop-1 module wor
 check "tests: references to the change are run-now, a source scan of a reached handler worth running" \
   'has "  run-now       tests/FxRepoTest.php  [composer test]" && has "  worth-running tests/Unit/FxTopEndpointWiringTest.php  [composer test]" \
    && has "  run-now       tests/Integration/FxTopIntegrationTest.php" \
-   && has "bcc-frontend (7 tests: 0 run-now, 5 worth-running, 2 indirect)" && has "bcc-core (3 tests: 3 run-now, 0 worth-running, 0 indirect)" \
+   && has "bcc-frontend (7 tests: 0 run-now, 5 worth-running, 2 indirect)" && has "bcc-core (4 tests: 4 run-now, 0 worth-running, 0 indirect)" \
    && ! has "run run-now + worth-running (bcc-core root" && ! has "run all (bcc-core root"'
 check "tests: a listener of a hook the change fires is worth running" \
   'has "  worth-running tests/Unit/FxSearchListenerTest.php  [composer test]"'
@@ -519,10 +519,25 @@ check "tests: --diff reads the changed code lines (not comments) and narrows to 
    && has "note: bcc-core:src/FxRepo.php: narrowed by its changed lines to FxRepo::count()" \
    && ! has "hook   fx_top_changed" && ! has "  run-now       tests/FxStubbedTest.php" && has "  run-now       tests/FxRepoTest.php"'
 
+run "$T" tests bcc-core:src/FxRepo.php:22
+check "tests: a changed private helper reaches the methods of its class that call it" \
+  '[ "$RC" -eq 0 ] && has "narrowed by its changed lines to FxRepo::clampLimit(), and the methods of its class that call them: topThings()" \
+   && has "hook   fx_top_changed  <- do_action at bcc-core:src/FxRepo.php:10 [changed]" \
+   && has "  run-now       tests/FxRepoTest.php" && ! has "->count()"'
+check "tests: a test naming a changed method in code (a reflection string) is run-now" \
+  'has "  run-now       tests/FxReflectionTest.php" \
+   && has "[mention-text] mentions \"clampLimit\" (method Fx\\Core\\FxRepo::clampLimit): names the method in code  (bcc-core:tests/FxReflectionTest.php:12)"'
+
 run "$T" tests bcc-core:src/FxRepo.php:6
 check "tests: a changed class-level line reaches the whole class" \
   '[ "$RC" -eq 0 ] && has "narrowed by its changed lines to FxRepo (class-level)" && has "  run-now       tests/FxRepoTest.php" \
    && ! has "hook   fx_top_changed"'
+
+run "$T" tests bcc-trust:app/FxTopEndpoint.php:13
+check "tests: a changed registration line reaches its route, and the route's fixture-free client chain" \
+  '[ "$RC" -eq 0 ] && has "narrowed by its changed lines to FxTopEndpoint::register()" \
+   && has "route  GET /bcc/v1/fx-top  <- registered at bcc-trust:app/FxTopEndpoint.php:13 [changed]" \
+   && has "  worth-running src/hooks/useTop.test.ts"'
 
 run "$T" tests bcc-core:src/FxRepo.php:2
 check "tests: changed lines that are only comments reach nothing but the file name" \
