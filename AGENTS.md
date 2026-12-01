@@ -29,7 +29,7 @@ These docs are canonical on GitHub at <https://github.com/simontx1983/Blue-colla
 5. [`.claude/skills/ast-grep/SKILL.md`](.claude/skills/ast-grep/SKILL.md): structural code search (hooks, REST routes, `$wpdb` and `fetch` call shapes) with `ast-grep`, for any agent. It also says when to use the LSP (Claude Code only) or plain `rg` instead.
 6. When you hit a failing test, red CI or unexpected behaviour: [`.claude/skills/systematic-debugging/SKILL.md`](.claude/skills/systematic-debugging/SKILL.md), root cause before fix.
 7. When review findings land on your PR: [`.claude/skills/receiving-code-review/SKILL.md`](.claude/skills/receiving-code-review/SKILL.md), check each one against the code before changing anything.
-8. Before changing a REST route, a frontend API client function or a hook: [`scripts/impact/README.md`](scripts/impact/README.md). `php scripts/impact/bcc-impact.php route|client|hook …` shows what else it touches (callers, contract heading, registration, cross-plugin listeners) and what it can't resolve.
+8. Before changing a REST route, a frontend API client function or a hook: [`scripts/impact/README.md`](scripts/impact/README.md). `php scripts/impact/bcc-impact.php route|client|hook …` shows what else it touches (callers in `src/lib/api`, contract heading, registration, cross-plugin listeners) and what it can't resolve.
 
 ## Non-negotiable rules
 
