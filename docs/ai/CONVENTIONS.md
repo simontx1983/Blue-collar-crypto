@@ -141,6 +141,18 @@ Nothing checks `types.ts` automatically.
 
 For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell tools) blocks the bypasses above mechanically: `--no-verify`, `commit -n`, `core.hooksPath` overrides (including `git config core.hooksPath`), `--no-gpg-sign`, force pushes (`--force`, `-f`, `--force-with-lease`, `--mirror`, `+refspec`, and their abbreviations), `gh pr merge --admin`, and `gh api` writes to branch protection or rulesets. It matches shell-parsed flags, so a commit message that only *mentions* them is allowed. It also checks the commands the shell runs on the way: command substitutions, `bash -c`, `eval`, `cmd /c`, and PowerShell `-Command` and `Invoke-Expression`. Nesting deeper than 8 levels is blocked. Codex has no hook system: it follows the same rules by convention, and CI branch protection is the shared backstop. If the hook blocks something you believe is needed, stop and ask the owner; never work around it.
 
+### Dependency updates
+
+- **Dependabot** (`.github/dependabot.yml` in each repo) checks weekly, on Monday morning:
+  - GitHub Actions in every repo, as one grouped PR;
+  - npm in bcc-frontend: minor and patch updates as one PR, a major update as its own PR, security fixes grouped. New releases wait 7 days before a version update offers them.
+- A Dependabot PR is reviewed like any other: an independent review recorded on the PR, two for bcc-frontend; the coordinator merges. Nobody merges or closes one without the coordinator.
+- **Composer: never merge a Dependabot PR lock-only.** The plugins commit `vendor/`, and that is what deploys, so a PR that changes only `composer.lock` changes nothing that ships. The plugins' Dependabot files leave composer out, and the owner keeps Dependabot security updates off there (alerts stay on). If one still appears, an agent rebuilds `vendor/` on the branch (`composer update <package>`, then `composer install --no-dev --optimize-autoloader`, committing `composer.lock` and `vendor/` together), or closes it and opens a proper PR.
+- **Audits:** `bash scripts/dependency-audit.sh` runs `composer audit` per plugin and `npm audit` for bcc-frontend against `origin/main`.
+  - It prints counts by severity only, writes the full reports outside the repos (`~/.agent-metrics/dependency-audit/`), and always exits 0.
+  - It is local on purpose: CI logs on these public repos are public, so it refuses to run in CI.
+- **A real vulnerability** goes to the coordinator, who mints the tracker number. Never paste audit or alert details into a PR, issue or comment; the fix PR uses fix-level wording ([SECURITY.md](SECURITY.md)).
+
 ## 6. Review and merge
 
 - **Who must agree:** at least one independent reviewer's APPROVE at the head SHA, plus the coordinator's agreement. The coordinator merges.
@@ -248,6 +260,7 @@ The umbrella repo provides these for Claude Code under `.claude/`. Codex and oth
 | Umbrella scripts | `site-url-guard.php`, `site-url-probe.sh`, `auth-cache-isolation-probe.sh` | environment-drift and cache probes (scheduled workflows) |
 | Umbrella scripts | `bcc-query-floor-probe.php`, `perf/` | a temporary boot-query diagnostic; the k6 load-test harness (local only by default) |
 | Umbrella script | `impact/bcc-impact.php` | on-request impact map: which `src/lib/api` client functions call a route (and the reverse), a route's contract heading, registration, callback and `permission_callback`, cross-plugin hooks, and every link it can't resolve; `--json` for agents. Run it from a checkout with the plugin and frontend trees ([README](../../scripts/impact/README.md)) |
+| Umbrella script | `dependency-audit.sh` | local, report-only dependency audit: `composer audit` per plugin and `npm audit` for bcc-frontend against `origin/main`; counts by severity only, full reports in `~/.agent-metrics/dependency-audit/`; refuses to run in CI ([§5 Dependency updates](#dependency-updates)) |
 | bcc-trust scripts | `arch-guardrails.sh`, `phpstan-local.sh`, `phpstan-all.sh`, `intent-guard.sh` (needs a live site), `verify-golden.sh` (needs a live site), `golden-staleness-guard.php`, `endpoint-exposure-guard.php`, `composer-classmap-guard.php`, `api-contract-check.sh` | in bcc-trust's own `scripts/` |
 
 `ui-ux-pro-max` under `.claude/skills/` is a third-party, gitignored local skill, not a team skill.

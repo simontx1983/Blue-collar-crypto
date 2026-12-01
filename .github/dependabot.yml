@@ -1,0 +1,21 @@
+# Dependabot version updates. Dependabot alerts and security updates are
+# repository settings, not part of this file. The umbrella has no package
+# manifest, so only its workflow actions are kept current.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Chicago
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      github-actions:
+        patterns:
+          - "*"
