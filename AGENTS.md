@@ -27,6 +27,8 @@ These docs are canonical on GitHub at <https://github.com/simontx1983/Blue-colla
 3. [`docs/ai/CONVENTIONS.md`](docs/ai/CONVENTIONS.md): coding rules, git/PR rules, tests, traps.
 4. [`docs/ai/CURRENT_STATE.md`](docs/ai/CURRENT_STATE.md): what's in flight. Don't collide with it.
 5. [`.claude/skills/ast-grep/SKILL.md`](.claude/skills/ast-grep/SKILL.md): structural code search (hooks, REST routes, `$wpdb` and `fetch` call shapes) with `ast-grep`, for any agent. It also says when to use the LSP (Claude Code only) or plain `rg` instead.
+6. When you hit a failing test, red CI or unexpected behaviour: [`.claude/skills/systematic-debugging/SKILL.md`](.claude/skills/systematic-debugging/SKILL.md), root cause before fix.
+7. When review findings land on your PR: [`.claude/skills/receiving-code-review/SKILL.md`](.claude/skills/receiving-code-review/SKILL.md), check each one against the code before changing anything.
 
 ## Non-negotiable rules
 
