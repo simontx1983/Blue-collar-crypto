@@ -41,6 +41,17 @@ checked where.
 - **[Local by Flywheel](https://localwp.com/)** running this site (`Blue Collar Crypto`,
   host `blue-collar-crypto-custom.local`). Bundled services on this install:
   **PHP 8.2.30**, **MySQL 8.0.35**, nginx, Mailpit (catches outbound mail).
+- **Local database settings for the `mysql` MCP server** (Claude Code only). `.mcp.json` reads
+  them from your environment, so no database login is kept in the repo. Set these as user
+  environment variables, then restart your editor:
+  - `BCC_LOCAL_MYSQL_PORT`: the port on Local's **Database** tab. Local can change it, so update
+    the variable if the `mysql` server stops connecting.
+  - `BCC_LOCAL_MYSQL_USER` and `BCC_LOCAL_MYSQL_PASS`: the user and password on the same tab.
+  - Optional: `BCC_LOCAL_MYSQL_HOST` (default `127.0.0.1`) and `BCC_LOCAL_MYSQL_DB` (default
+    `local`).
+
+  If a variable is missing, Claude Code reports it and leaves the `mysql` server off; nothing
+  else is affected. The server stays read-only: its `ALLOW_*` flags are kept in `.mcp.json`.
 - **Composer** (for the PHP plugins) and **Node 20+** / npm (for the frontend).
 - **wp-cli** — Local ships `wp-cli.phar` under its data dir. The portable invocation (and the
   Windows/Local path-hash gotcha) is documented in
