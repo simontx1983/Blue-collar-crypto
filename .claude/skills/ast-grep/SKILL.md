@@ -36,7 +36,7 @@ ast-grep run -l php -p 'add_action($HOOK, $$$REST)' --globs '!**/vendor/**' --gl
 ast-grep run -l php -p 'add_filter($HOOK, $$$REST)' --globs '!**/vendor/**' "$P/bcc-core"
 
 # Who hooks a specific action
-ast-grep run -l php -p "add_action('bcc_dispute_status_changed', \$\$\$REST)" --globs '!**/vendor/**' "$P"
+ast-grep run -l php -p "add_action('bcc_wallet_verified', \$\$\$REST)" --globs '!**/vendor/**' "$P"
 
 # REST routes: namespace, path and arguments (compare with docs/api-contract-v1.md §4)
 ast-grep run -l php -p 'register_rest_route($NS, $ROUTE, $$$REST)' --globs '!**/vendor/**' --globs '!**/tests/**' "$P/bcc-trust"
@@ -61,7 +61,7 @@ bash scripts/ast-grep-report.sh                     # from the umbrella; counts 
 ast-grep test -c scripts/ast-grep/sgconfig.yml --skip-snapshot-tests   # rule tests
 ```
 
-Nothing in the pack blocks. The report prints counts and writes full findings to `~/.agent-logs/ast-grep/`, outside every repo. **Some findings are security-relevant and the repos are public:** never paste findings, or per-rule counts from the real code, into a PR, issue, commit or CI log. Report them to the coordinator privately. The script exits 2 for a bad path and 3 if the scan itself failed, so a failed scan never reads as "0 findings".
+Nothing in the pack blocks. The report prints counts and writes full findings to `~/.agent-logs/ast-grep/`, outside every repo. **Some findings are security-relevant and the repos are public:** never paste findings, or per-rule counts from the real code, into a PR, issue, commit or CI log. Report them to the coordinator privately. The script exits 2 for a usage problem (a named path missing, nothing to scan, or no log folder) and 3 if the scan itself failed, so a failed scan never reads as "0 findings".
 
 ## Adding or changing a rule
 

@@ -53,6 +53,23 @@ rule:
       has:
         field: body
         regex: ^\{\s*\}$
-    - pattern: $P.catch(() => {})
-    - pattern: $P.catch(($E) => {})
-    - pattern: $P.catch(function () {})
+    # Promise .catch() whose first argument is a function with a truly empty
+    # body (any parameters, async or not). A comment-only body is not flagged.
+    - kind: call_expression
+      all:
+        - has:
+            field: function
+            kind: member_expression
+            has:
+              field: property
+              regex: ^catch$
+        - has:
+            field: arguments
+            has:
+              nthChild: 1
+              any:
+                - kind: arrow_function
+                - kind: function_expression
+              has:
+                field: body
+                regex: ^\{\s*\}$

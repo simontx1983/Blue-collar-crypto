@@ -16,7 +16,8 @@
 #
 # Exit status:
 #   0  report produced (findings never fail the run: reporting mode)
-#   2  usage problem: a path you named does not exist, or nothing to scan
+#   2  usage problem: a path you named does not exist, nothing to scan, or
+#      the log folder cannot be created
 #   3  the scan itself failed (bad rule file, ast-grep error). The counts
 #      would be meaningless, so none are printed.
 # A missing ast-grep binary prints a notice and exits 0 (optional tooling).
@@ -49,7 +50,7 @@ fi
 
 out_dir="${BCC_AGENT_LOG_DIR:-$HOME/.agent-logs}/ast-grep"
 mkdir -p "$out_dir" || { echo "ast-grep-report: cannot create $out_dir" >&2; exit 2; }
-find "$out_dir" -maxdepth 1 -type f \( -name '[0-9]*T[0-9]*Z-findings.jsonl' -o -name '[0-9]*T[0-9]*Z-parse-errors.jsonl' \) \
+find "$out_dir" -maxdepth 1 -type f \( -name '[0-9]*T[0-9]*Z-findings.jsonl' -o -name '[0-9]*T[0-9]*Z-parse-errors.jsonl' -o -name '[0-9]*T[0-9]*Z-scan-stderr.txt' \) \
   -mtime +30 -delete 2>/dev/null || true
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 out="$out_dir/$stamp-findings.jsonl"

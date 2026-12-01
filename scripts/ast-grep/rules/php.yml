@@ -196,9 +196,13 @@ severity: warning
 message: Raw request data ($_POST/$_GET/$_REQUEST/$_COOKIE/$_SERVER/$_FILES, or a WP_REST_Request's params, body or headers) passed to a log or dump call. It can carry passwords, tokens and personal data (an IP address is personal data).
 note: |
   Covers error_log/print_r/var_export/var_dump/trigger_error and the
-  project logger (Logger::*). Complements bcc-trust
-  scripts/endpoint-exposure-guard.php, which covers credential constants and
-  endpoints reaching outputs.
+  project logger (Logger::*). WP_REST_Request reads are matched on a
+  variable named $request/$req/$wp_request, so a response object's
+  get_headers() is not flagged. A nested call such as
+  error_log(print_r($_POST, true)) is reported once, on the outer call.
+  Complements bcc-trust scripts/endpoint-exposure-guard.php, which covers
+  credential constants and endpoints reaching outputs.
+  Blind spot: a request object held in a differently named variable.
 rule:
   any:
     - kind: function_call_expression
@@ -209,6 +213,18 @@ rule:
       has:
         field: scope
         regex: Logger$
+  not:
+    inside:
+      stopBy: end
+      any:
+        - kind: function_call_expression
+          has:
+            field: function
+            regex: ^\\?(error_log|print_r|var_export|var_dump|trigger_error)$
+        - kind: scoped_call_expression
+          has:
+            field: scope
+            regex: Logger$
   has:
     field: arguments
     has:
@@ -217,6 +233,10 @@ rule:
         - kind: variable_name
           regex: ^\$_(POST|GET|REQUEST|COOKIE|SERVER|FILES)$
         - kind: member_call_expression
-          has:
-            field: name
-            regex: ^(get_params|get_json_params|get_body_params|get_query_params|get_file_params|get_body|get_header|get_headers)$
+          all:
+            - has:
+                field: object
+                regex: ^\$(request|req|wp_request)$
+            - has:
+                field: name
+                regex: ^(get_param|get_params|get_json_params|get_body_params|get_query_params|get_file_params|get_body|get_header|get_headers)$

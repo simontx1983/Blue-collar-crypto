@@ -15,7 +15,7 @@ The report scans `bcc-core`, `bcc-trust`, `bcc-search` and `bcc-frontend/src` un
 
 **Findings stay private.** Several rules are security-relevant and these repositories are public. Never paste findings, or per-rule counts from the real code, into a PR, issue, commit message or CI log. That is why CI runs the rule *tests* (synthetic snippets) but not a scan of the real code.
 
-Exit status: 0 = report produced (findings never fail it); 2 = a named path doesn't exist; 3 = the scan itself failed, so no counts are printed. The report also prints how much PHP the grammar couldn't parse (inline-HTML admin templates), because no rule can see inside those regions.
+Exit status: 0 = report produced (findings never fail it); 2 = usage problem (a named path doesn't exist, nothing to scan, or the log folder can't be created); 3 = the scan itself failed, so no counts are printed. The report also prints how much PHP the grammar couldn't parse (inline-HTML admin templates), because no rule can see inside those regions.
 
 ## Rules
 
