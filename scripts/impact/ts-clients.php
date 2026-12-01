@@ -1360,7 +1360,8 @@ function ts_scan_clients(string $apiDir, callable $rel): array
     $unreached = [];
     $count = 0;
     foreach ($files as $path) {
-        if (substr($path, -8) === '.test.ts' || substr($path, -5) === '.d.ts') {
+        // glob() also returns directories named like a module.
+        if (!is_file($path) || substr($path, -8) === '.test.ts' || substr($path, -5) === '.d.ts') {
             continue;
         }
         $count++;
@@ -1432,6 +1433,8 @@ function ts_function_calls(TsModule $mod, array $fn, array $ctx, array $via, arr
         $pathToks = $args[$pathArg] ?? [];
         TsLimit::$hit = false;
         $paths = $pathToks === [] ? ts_par('?') : $mod->evaluate($pathToks, $callCtx);
+        // Read now: an overflowing method expression must not mark the path.
+        $truncated = TsLimit::$hit;
         $methods = $fixed !== null ? [$fixed]
             : $mod->methods($optArg === null ? null : ($args[$optArg] ?? null), $callCtx);
         $out[] = [
@@ -1443,7 +1446,7 @@ function ts_function_calls(TsModule $mod, array $fn, array $ctx, array $via, arr
             'raw'       => $ns === null,
             'paths'     => $paths,
             'methods'   => $methods,
-            'truncated' => TsLimit::$hit,
+            'truncated' => $truncated,
         ];
     }
     return $out;

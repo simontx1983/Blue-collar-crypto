@@ -74,6 +74,10 @@ json_ok() { printf '%s' "$OUT" | php -r 'json_decode(stream_get_contents(STDIN))
 
 ORDER_SEARCH="register_rest_route('bcc/v1', '/things/search', ['methods' => 'GET', 'callback' => [\$this, 'search'], 'permission_callback' => '__return_true']);"
 ORDER_ID="register_rest_route('bcc/v1', '/things/(?P<id>[a-z0-9-]+)', ['methods' => 'GET', 'callback' => [\$this, 'thing'], 'permission_callback' => '__return_true']);"
+# The same route string as ORDER_ID, registered for POST.
+ORDER_ID_POST="register_rest_route('bcc/v1', '/things/(?P<id>[a-z0-9-]+)', ['methods' => 'POST', 'callback' => [\$this, 'thingPost'], 'permission_callback' => '__return_true']);"
+# The same key as ORDER_ID (GET /bcc/v1/things/:id) under a regex that rejects "search".
+ORDER_ID_DIGITS="register_rest_route('bcc/v1', '/things/(?P<id>\d+)', ['methods' => 'GET', 'callback' => [\$this, 'thingById'], 'permission_callback' => '__return_true']);"
 
 echo "impact map: base fixture"
 R="$(new_root base)"
@@ -261,6 +265,38 @@ check "... and each route lists it as a possible caller only" \
   '[ "$RC" -eq 0 ] && has "frontend callers (src/lib/api only): 0" \
    && has "getThingSearch  bcc-frontend/src/lib/api/things-endpoints.ts:7  /bcc/v1/things/search  [client-order-dependent]"'
 
+# WordPress keys routes by their route string: a later registration of the
+# same string (any method) takes the FIRST one's place in the order.
+# Lines: 25 things/:id POST, 26 things/search GET, 27 things/:id GET.
+R="$(new_root order-slot)"
+replace "$R" "$ROUTES" "$ORDER_SEARCH" "$ORDER_ID_POST
+$ORDER_SEARCH"
+run "$R" client getThingSearch
+check "a route's order is set by the first registration of its exact path, whatever the method" \
+  '[ "$RC" -eq 0 ] && has "GET /bcc/v1/things/search  ->  GET /bcc/v1/things/:id" \
+   && has "GET /bcc/v1/things/:id at app/public/wp-content/plugins/bcc-trust/routes.php:27 (its path is first registered at :25); GET /bcc/v1/things/search at app/public/wp-content/plugins/bcc-trust/routes.php:26"'
+check "... a same-file registration for another method shows as the slot note, not as a site" \
+  '! has "POST /bcc/v1/things/:id at"'
+
+# WordPress's order is global: another file registering the same route
+# string (here for POST) may hold its slot first, depending on load order.
+R="$(new_root order-string-in-other-file)"
+printf '<?php\n%s\n' "$ORDER_ID_POST" > "$R/$PLUGINS/bcc-core/things-post.php"
+run "$R" unresolved --kind client-order-dependent
+check "a route string also registered in another file makes the call order-dependent, with all sites" \
+  '[ "$RC" -eq 0 ] && has "getThingSearch: GET /bcc/v1/things/search  | routes: GET /bcc/v1/things/:id, GET /bcc/v1/things/search; registered at app/public/wp-content/plugins/bcc-core/things-post.php:2, app/public/wp-content/plugins/bcc-trust/routes.php:25, app/public/wp-content/plugins/bcc-trust/routes.php:26"'
+
+# A key registered under two regexes: only the one that fits takes part.
+# Lines: 25 things/(?P<id>\d+) GET (does not fit "search"), 26 search, 27 things/:id GET.
+R="$(new_root order-unfit-regex)"
+replace "$R" "$ROUTES" "$ORDER_SEARCH" "$ORDER_ID_DIGITS
+$ORDER_SEARCH"
+run "$R" client getThingSearch
+check "a registration whose regex does not fit the path does not take part in the order" \
+  '[ "$RC" -eq 0 ] && has "GET /bcc/v1/things/search  ->  GET /bcc/v1/things/search" \
+   && has "GET /bcc/v1/things/search at app/public/wp-content/plugins/bcc-trust/routes.php:26; GET /bcc/v1/things/:id at app/public/wp-content/plugins/bcc-trust/routes.php:27" \
+   && ! has "routes.php:25"'
+
 R="$(new_root renamed-route)"
 replace "$R" "$ROUTES" "'/widgets/popular'" "'/widgets/trending'"
 run "$R" unresolved
@@ -313,6 +349,69 @@ check "a route registered after a class body is not attributed to that class" \
   '[ "$RC" -eq 0 ] && has "registered: bcc-trust  app/public/wp-content/plugins/bcc-trust/more-routes.php:20" && ! has "class FxMore"'
 run "$R" route "POST /bcc/v1/prefs"
 check "... while one inside the class still is" '[ "$RC" -eq 0 ] && has "more-routes.php:11  class FxMore"'
+
+echo "impact map: evaluator limits and notices"
+
+# chain <var> <prefix> <n>: `v === 1 ? "p1" : … : "pn"`, an n-way ternary.
+chain() {
+  local s="" i
+  for ((i = 1; i < $3; i++)); do s+="$1 === $i ? \"$2$i\" : "; done
+  printf '%s"%s%s"' "$s" "$2" "$3"
+}
+R="$(new_root overflow)"
+cat > "$R/bcc-frontend/src/lib/api/overflow-endpoints.ts" <<'TS'
+import { bccFetchAsClient } from "@/lib/api/client";
+
+export function getThingByKind(half: boolean, kind: number): Promise<unknown> {
+  return bccFetchAsClient(half ? (__KIND_CHAIN_A__) : (__KIND_CHAIN_B__));
+}
+
+export function getThingSearchFiltered(a: boolean, b: boolean, c: boolean, d: boolean, e: boolean, f: boolean): Promise<unknown> {
+  return bccFetchAsClient(`things/search?${a ? "a=1&" : ""}${b ? "b=1&" : ""}${c ? "c=1&" : ""}${d ? "d=1&" : ""}${e ? "e=1&" : ""}${f ? "f=1" : ""}`);
+}
+
+export function getThingOddMethod(pick: number): Promise<unknown> {
+  return bccFetchAsClient("things/search", { method: __METHOD_CHAIN__ });
+}
+TS
+# 17 + 16 = 33 path alternatives, each chain shallow enough for the
+# evaluator's nesting guard, so only the union (ts_dedupe) overflows.
+replace "$R" bcc-frontend/src/lib/api/overflow-endpoints.ts "__KIND_CHAIN_A__" "$(chain kind things/a 17)"
+replace "$R" bcc-frontend/src/lib/api/overflow-endpoints.ts "__KIND_CHAIN_B__" "$(chain kind things/b 16)"
+# Parenthesised: unbracketed, `a ? b : c || d ? e : f` is one 33-deep ternary
+# that hits the evaluator's nesting guard instead of overflowing.
+replace "$R" bcc-frontend/src/lib/api/overflow-endpoints.ts "__METHOD_CHAIN__" "($(chain pick m 17)) || ($(chain pick n 16))"
+run "$R" unresolved --kind client-truncated
+check "33 alternatives from ternaries alone (no concatenation) are reported as truncated" \
+  '[ "$RC" -eq 0 ] && has "overflow-endpoints.ts:4  getThingByKind"'
+check "a query string's 64 variants do not count against the cap" '! has "getThingSearchFiltered"'
+check "an overflowing method expression does not mark the path truncated" '! has "getThingOddMethod"'
+run "$R" client getThingSearchFiltered
+check "... and that path still resolves" '[ "$RC" -eq 0 ] && has "[mapped]" && has "GET /bcc/v1/things/search  ->  GET /bcc/v1/things/search"'
+run "$R" unresolved --kind client-method-unknown
+check "... while the unreadable method itself is reported" '[ "$RC" -eq 0 ] && has "getThingOddMethod: ? /bcc/v1/things/search"'
+
+# A notice raised while the tool runs must reach stderr, never stdout. It is
+# raised from an auto_prepend_file's shutdown function, which runs after the
+# tool's own ini_set(): the same on every OS, with a fixed marker, and no
+# test hook in the tool itself.
+R="$(new_root notice)"
+printf '<?php\nregister_shutdown_function(static function (): void { trigger_error("impact-test-notice", E_USER_NOTICE); });\n' \
+  > "$R/notice-prepend.php"
+# ./ resolves against the working directory on every OS, whatever include_path is.
+OUT="$(cd "$R" && php -d error_reporting=-1 -d display_errors=1 -d auto_prepend_file=./notice-prepend.php \
+  "$IMPACT" summary --json --root . 2>"$TMP/stderr")"
+RC=$?
+ERR="$(cat "$TMP/stderr")"
+check "a PHP notice goes to stderr and --json stays valid" \
+  '[ "$RC" -eq 0 ] && json_ok && printf "%s" "$ERR" | grep -qF "impact-test-notice"'
+
+# glob('*.ts') also returns a directory named like a module.
+R="$(new_root dir-named-ts)"
+mkdir -p "$R/bcc-frontend/src/lib/api/weird.ts"
+run_strict "$R" summary
+check "a directory named *.ts is not read as a client module" \
+  '[ "$RC" -eq 0 ] && [ -z "$ERR" ] && has "(in 5 modules)"'
 
 echo "impact map: fails closed"
 

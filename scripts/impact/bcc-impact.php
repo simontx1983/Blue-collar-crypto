@@ -52,7 +52,7 @@ const IMPACT_KINDS = [
     'client-method-mismatch' => 'frontend path that matches a route, but not with the HTTP method it sends',
     'client-method-unknown'  => 'frontend call whose HTTP method is not a readable literal',
     'client-ambiguous'       => 'frontend path that several routes match, depending on the value of a placeholder',
-    'client-order-dependent' => 'frontend path that several routes match; WordPress serves the first registered, and they register in different files',
+    'client-order-dependent' => 'frontend path that several routes match; WordPress serves the first registered, and they (or another registration of one of their paths) are in different files',
     'client-truncated'       => 'frontend path with more alternatives than the evaluator keeps; only the first ' . TS_MAX_ALTERNATIVES . ' were matched',
     'client-external'        => 'informational: frontend fetch() to a URL outside /wp-json/',
     'route-unresolved'       => 'register_rest_route() site whose namespace, path or methods could not be read',
@@ -323,7 +323,7 @@ function impact_routes(array $plugins, string $root): array
                     $set = count($endpoints[$key]['segments']) - 1;
                 }
                 $endpoints[$key]['registrations'][] = [
-                    'segment_set' => (int) $set,
+                    'segment_set' => (int) $set, 'route_string' => $wpPath,
                     'plugin' => $plugin, 'file' => $file, 'line' => $r['lineno'],
                     'config_line' => $c['line'] ?? $r['lineno'], 'class' => $r['class'] ?? null,
                     'callback' => $c['callback'] ?? null, 'permission_callback' => $c['permission_callback'] ?? null,
@@ -332,6 +332,31 @@ function impact_routes(array $plugins, string $root): array
             }
         }
     }
+    // WordPress keys routes by their full route string, and a later
+    // registration of the same string, whatever its method, merges into the
+    // first one's slot. So a route's place in the matching order is the
+    // first registration of its exact string: its `slot_line` within a file.
+    // That order is global, so every registration of the string, in any file
+    // and for any method, is kept as `string_sites`: when they span files,
+    // the order between files is unknown.
+    $slots = [];
+    $stringSites = [];
+    foreach ($endpoints as $key => $ep) {
+        foreach ($ep['registrations'] as $reg) {
+            $k = $reg['file'] . "\0" . $reg['route_string'];
+            $slots[$k] = min($slots[$k] ?? PHP_INT_MAX, (int) $reg['line']);
+            $stringSites[$reg['route_string']][] = ['route' => (string) $key, 'file' => $reg['file'], 'line' => (int) $reg['line']];
+        }
+    }
+    foreach ($endpoints as &$ep) {
+        foreach ($ep['registrations'] as &$reg) {
+            $reg['slot_line'] = $slots[$reg['file'] . "\0" . $reg['route_string']];
+            $reg['string_sites'] = array_map(static fn ($s) => $s + ['slot_line' => $slots[$s['file'] . "\0" . $reg['route_string']]],
+                $stringSites[$reg['route_string']]);
+        }
+        unset($reg);
+    }
+    unset($ep);
     ksort($endpoints);
     return ['endpoints' => $endpoints, 'unresolved' => $unresolved, 'sites' => count($raw)];
 }
@@ -398,10 +423,13 @@ function impact_join_contract(array &$endpoints, string $contractFile, string $r
 |      so it is taken not to be the literal (`feed/${id}` is
 |      `feed/(?P<id>…)`, not `feed/hot`). Losers are shown as `outranked`;
 |   3. routes left that have the same segment at every placeholder position
-|      all match the same request, so REGISTRATION ORDER decides. Within one
-|      file the earlier line wins (a file is taken to register top to
-|      bottom); across files the order depends on load order, so the call is
-|      `client-order-dependent`, with every registration site;
+|      all match the same request, so REGISTRATION ORDER decides. A route
+|      takes the place of the first call that registers its exact path,
+|      whatever the method (WordPress merges later handlers into that slot).
+|      Within one file the earlier slot wins (a file is taken to register top
+|      to bottom). Across files, including another file that registers one
+|      of those paths for another method, the order depends on load order,
+|      so the call is `client-order-dependent`, with every registration site;
 |   4. routes left that differ at a placeholder position depend on the
 |      value, so the call is AMBIGUOUS (`sitemap/${section}` against three
 |      literal routes, or two parameter routes with different regexes).
@@ -579,28 +607,59 @@ function impact_fits(array $endpoints, array $fe, bool $strict = false): array
 }
 
 /**
- * Registration sites of the routes in $keys whose regex fits, earliest first
- * within a file. `first` is the route WordPress serves when every site is in
- * one file (read top to bottom); null when they span files.
+ * Registration sites of the routes in $keys whose regex fits, in WordPress's
+ * matching order within a file: by `slot_line`, the first registration of
+ * the site's exact route string in that file, whatever its method. Every
+ * other registration of those route strings (any method, any file) is
+ * listed too, because it can hold the slot. `first` is the route WordPress
+ * serves when all of them are in one file (read top to bottom); null when
+ * they span files, whose load order is unknown.
  *
  * @param array<string, array<string, mixed>> $endpoints
  * @param array<string, array{score: list<int>, shape: list<string>, sets: list<int>}> $fits
  * @param list<string> $keys
- * @return array{first: ?string, sites: list<array{route: string, file: string, line: int}>}
+ * @return array{first: ?string, sites: list<array{route: string, file: string, line: int, slot_line: int}>}
  */
 function impact_registration_order(array $endpoints, array $fits, array $keys): array
 {
     $sites = [];
+    $first = [];
     foreach ($keys as $k) {
         foreach ($endpoints[$k]['registrations'] as $r) {
-            if (in_array($r['segment_set'], $fits[$k]['sets'], true)) {
-                $sites[] = ['route' => $k, 'file' => $r['file'], 'line' => (int) $r['line']];
+            if (!in_array($r['segment_set'], $fits[$k]['sets'], true)) {
+                continue;
+            }
+            $site = ['route' => $k, 'file' => $r['file'], 'line' => (int) $r['line'], 'slot_line' => (int) $r['slot_line']];
+            $first[] = $site;
+            $sites["{$site['file']}\0{$site['line']}\0{$k}"] = $site;
+            // A registration of the same route string in another file (any
+            // method) may hold the slot first: it makes the order unknown.
+            foreach ($r['string_sites'] as $s) {
+                if ($s['file'] !== $site['file']) {
+                    $sites["{$s['file']}\0{$s['line']}\0{$s['route']}"] = $s;
+                }
             }
         }
     }
-    usort($sites, static fn ($a, $b) => [$a['file'], $a['line'], $a['route']] <=> [$b['file'], $b['line'], $b['route']]);
+    $sort = static fn ($a, $b) => [$a['file'], $a['slot_line'], $a['line'], $a['route']]
+        <=> [$b['file'], $b['slot_line'], $b['line'], $b['route']];
+    $sites = array_values($sites);
+    usort($sites, $sort);
+    usort($first, $sort);
     $oneFile = count(array_unique(array_column($sites, 'file'))) === 1;
-    return ['first' => $oneFile ? $sites[0]['route'] : null, 'sites' => $sites];
+    return ['first' => $oneFile ? $first[0]['route'] : null, 'sites' => $sites];
+}
+
+/**
+ * One registration site as text, with the line that sets its matching order
+ * when an earlier call registered the same route string.
+ *
+ * @param array{route: string, file: string, line: int, slot_line: int} $s
+ */
+function impact_site_text(array $s, bool $withRoute = true): string
+{
+    $text = ($withRoute ? "{$s['route']} at " : '') . "{$s['file']}:{$s['line']}";
+    return $s['slot_line'] !== $s['line'] ? "{$text} (its path is first registered at :{$s['slot_line']})" : $text;
 }
 
 /**
@@ -958,7 +1017,7 @@ function impact_model(array $in, bool $withRoutes): array
                 $detail = $res['routes'] === [] ? "as written: {$call['written']}" : 'routes: ' . implode(', ', $res['routes']);
                 if ($res['order'] !== null) {
                     $detail .= '; registered at ' . implode(', ', array_map(
-                        static fn ($s) => "{$s['file']}:{$s['line']}", $res['order']['sites']));
+                        static fn ($s) => impact_site_text($s, false), $res['order']['sites']));
                 }
                 $u[] = ['kind' => $res['status'], 'file' => $fn['file'], 'line' => $call['line'],
                     'subject' => $fn['name'] . ': ' . ($res['method'] ?? '?') . ' ' . $res['path'], 'detail' => $detail];
@@ -1191,7 +1250,7 @@ function impact_cmd_route(array $model, string $query): array
     $orderNote = [];
     if ($how === 'pattern' && count($keys) > 1) {
         $order = impact_registration_order($endpoints, $fits, $keys);
-        $sites = implode('; ', array_map(static fn ($s) => "{$s['route']} at {$s['file']}:{$s['line']}", $order['sites']));
+        $sites = implode('; ', array_map(static fn ($s) => impact_site_text($s), $order['sites']));
         $orderNote = [$order['first'] !== null
             ? "Several routes match; WordPress serves the first registered (one file, read top to bottom): {$order['first']}. Sites: {$sites}"
             : "Several routes match; WordPress serves whichever registers first, and they register in different files: {$sites}", ''];
@@ -1269,7 +1328,7 @@ function impact_endpoint_view(array $ep): array
         'contract' => array_map(static fn ($c) => ['file' => $c['file'], 'line' => $c['lineno'],
             'heading' => $c['method'] . ' ' . $c['raw'], 'via' => $c['via'] ?? null], $ep['contract']),
         'registrations' => array_map(static function ($r) {
-            unset($r['editable_triple'], $r['segment_set']);
+            unset($r['editable_triple'], $r['segment_set'], $r['string_sites']);
             return $r;
         }, $ep['registrations']),
         'client_scope' => 'bcc-frontend/' . IMPACT_CLIENT_SCOPE,
@@ -1350,8 +1409,7 @@ function impact_cmd_client(array $model, string $name): array
                         . implode(', ', $res['outranked']);
                 }
                 if (($res['order'] ?? null) !== null) {
-                    $sites = implode('; ', array_map(static fn ($s) => "{$s['route']} at {$s['file']}:{$s['line']}",
-                        $res['order']['sites']));
+                    $sites = implode('; ', array_map(static fn ($s) => impact_site_text($s), $res['order']['sites']));
                     $lines[] = $res['order']['first'] !== null
                         ? "       registration order decides (one file, read top to bottom; WordPress serves the first match): {$sites}"
                         : "       WordPress serves whichever registers first, and they register in different files: {$sites}";
