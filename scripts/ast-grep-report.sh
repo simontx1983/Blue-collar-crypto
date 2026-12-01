@@ -14,13 +14,13 @@
 # commit or CI log. Triage them privately.
 #
 # Always exits 0. This is reporting mode; promotion to enforcement is a
-# separate, reviewed change (tools/ast-grep/README.md).
+# separate, reviewed change (scripts/ast-grep/README.md).
 #
 # Needs `ast-grep` on PATH (pinned 0.51.2), or AST_GREP=/path/to/ast-grep.
 
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-cfg="$root/tools/ast-grep/sgconfig.yml"
+cfg="$root/scripts/ast-grep/sgconfig.yml"
 AG="${AST_GREP:-ast-grep}"
 
 if ! command -v "$AG" >/dev/null 2>&1; then

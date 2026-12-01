@@ -53,11 +53,11 @@ ast-grep run -l php -p 'register_rest_route($NS, $ROUTE, $$$REST)' --json=stream
 
 ## The BCC rule pack (reporting mode)
 
-The rules live in `tools/ast-grep/` (see its README). They cover REST permission callbacks, interpolated SQL, possible N+1 queries, empty catch blocks, `@` suppression, deprecated functions, request data in logs, and frontend raw `fetch` and empty catch.
+The rules live in `scripts/ast-grep/` (see its README). They cover REST permission callbacks, interpolated SQL, possible N+1 queries, empty catch blocks, `@` suppression, deprecated functions, request data in logs, and frontend raw `fetch` and empty catch.
 
 ```bash
 bash scripts/ast-grep-report.sh                     # from the umbrella; counts only
-ast-grep test -c tools/ast-grep/sgconfig.yml --skip-snapshot-tests   # rule tests
+ast-grep test -c scripts/ast-grep/sgconfig.yml --skip-snapshot-tests   # rule tests
 ```
 
 Nothing in the pack blocks. The report prints counts and writes full findings to `~/.agent-logs/ast-grep/`, outside every repo. **Some findings are security-relevant and the repos are public:** never paste individual findings into a PR, issue, commit or CI log. Report them to the coordinator privately.
@@ -65,6 +65,6 @@ Nothing in the pack blocks. The report prints counts and writes full findings to
 ## Adding or changing a rule
 
 1. §11 first: make sure the check isn't already enforced. `arch-guardrails.sh` covers raw `$wpdb` outside repositories, `SELECT *` and unbounded queries; `endpoint-exposure-guard.php` covers credentials reaching outputs; `contract-parity-guard.php` covers routes against the contract.
-2. Add the rule to `tools/ast-grep/rules/*.yml` with a `message` and a `note` that states its blind spots. Severity `hint`, `info` or `warning` only.
-3. Add `valid` and `invalid` cases to `tools/ast-grep/rule-tests/rules-test.yml`, including the look-alikes it must not flag. Run `ast-grep test`.
+2. Add the rule to `scripts/ast-grep/rules/*.yml` with a `message` and a `note` that states its blind spots. Severity `hint`, `info` or `warning` only.
+3. Add `valid` and `invalid` cases to `scripts/ast-grep/rule-tests/rules-test.yml`, including the look-alikes it must not flag. Run `ast-grep test`.
 4. Run the report and sample the findings for precision before proposing promotion.

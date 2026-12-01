@@ -81,13 +81,13 @@ jobs:
       - name: Guard fail-closed regressions
         run: bash scripts/tests/guards-fail-closed.test.sh
 
-      # Rule tests for the ast-grep rule pack (tools/ast-grep, reporting mode).
+      # Rule tests for the ast-grep rule pack (scripts/ast-grep, reporting mode).
       # Synthetic snippets only: each rule must flag its `invalid` cases and
       # leave its look-alike `valid` cases alone. CI deliberately does NOT scan
       # the real plugin code; findings can be security-relevant and these logs
-      # are public (tools/ast-grep/README.md).
+      # are public (scripts/ast-grep/README.md).
       - name: ast-grep rule tests
-        run: npx --yes @ast-grep/cli@0.51.2 test -c tools/ast-grep/sgconfig.yml --skip-snapshot-tests
+        run: npx --yes @ast-grep/cli@0.51.2 test -c scripts/ast-grep/sgconfig.yml --skip-snapshot-tests
 
       # Static mode only (no DB env vars → the live-table/live-index checks
       # self-skip). Armed 2026-07-23 after the Tier-3 schema reconcile drove

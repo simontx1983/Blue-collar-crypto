@@ -1,0 +1,193 @@
+# PHP rules for the BCC WordPress plugins. REPORTING MODE: none of these blocks.
+# Each rule: what it flags, why, and its known blind spots.
+# Shared blind spot: admin view templates that mix inline HTML and PHP do not
+# parse cleanly, and rules can't see inside the broken parts.
+# scripts/ast-grep-report.sh prints that blind area on every run.
+
+id: rest-route-missing-permission-callback
+language: php
+severity: warning
+message: A REST endpoint definition (has 'callback') without a 'permission_callback' key.
+note: |
+  WordPress treats an endpoint without permission_callback as public and logs
+  a _doing_it_wrong notice. Every endpoint must state who may call it, even
+  when the answer is everyone (__return_true). Each endpoint array of a
+  multi-endpoint route is checked on its own.
+  Blind spot: endpoint arrays built in a variable or helper outside the call.
+rule:
+  kind: array_creation_expression
+  has:
+    kind: array_element_initializer
+    regex: ^['"]callback['"]
+  not:
+    has:
+      kind: array_element_initializer
+      regex: ^['"]permission_callback['"]
+  inside:
+    stopBy: end
+    kind: function_call_expression
+    has:
+      field: function
+      regex: ^register_rest_route$
+---
+id: rest-route-public
+language: php
+severity: info
+message: Endpoint with permission_callback => '__return_true'. Any authentication must be enforced inside the callback; confirm it is.
+note: |
+  Inventory, not a defect. This codebase often authenticates inside the
+  callback (BearerAuth, ownership checks), so a write route can legitimately
+  use __return_true. Use this list when reviewing what anonymous callers reach.
+rule:
+  kind: array_element_initializer
+  regex: ^['"]permission_callback['"]\s*=>\s*['"]__return_true['"]
+---
+id: wpdb-interpolated-sql
+language: php
+severity: warning
+message: SQL with a value interpolated or concatenated after a comparison, LIKE, IN, VALUES, LIMIT or OFFSET is passed straight to $wpdb. Use $wpdb->prepare() placeholders.
+note: |
+  Heuristic: flags a variable (or implode(...)) after =, <, >, LIKE '..., IN (,
+  VALUES (, LIMIT or OFFSET in a string given directly to query/get_results/
+  get_row/get_var/get_col. Table-name interpolation (FROM {$table}) and DDL
+  `CREATE TABLE ... LIKE $table` are not flagged.
+  Blind spot: SQL assembled in a variable first.
+  Integer-cast id lists are low risk but should still use %d placeholders
+  (implode(',', array_fill(0, count($ids), '%d'))), or carry an
+  `// ast-grep-ignore: wpdb-interpolated-sql` comment with a reason.
+rule:
+  kind: member_call_expression
+  all:
+    - has:
+        field: object
+        regex: wpdb$
+    - has:
+        field: name
+        regex: ^(query|get_results|get_row|get_var|get_col)$
+    - has:
+        field: arguments
+        has:
+          kind: argument
+          nthChild: 1
+          has:
+            any:
+              - kind: encapsed_string
+                regex: (?i)((=|<|>|\bin\s*\(|\bvalues\s*\(|\blimit\b|\boffset\b)\s*['"(]?|\blike\s*['"]%?)\s*\{?\$
+              - kind: binary_expression
+                regex: (?i)(=|<|>|\blike\b|\bin\s*\(|\blimit\b|\boffset\b)\s*['"(]?%?\s*['"]\s*\.\s*(\$|implode\s*\()
+---
+id: db-query-in-loop
+language: php
+severity: hint
+message: Database read inside a loop body. Possible N+1; prefer one batched read before the loop.
+note: |
+  Heuristic, never to be enforced: about half the remaining hits are
+  deliberate paginated batch loops, which syntax can't tell apart.
+  Excluded: loop headers, array_chunk() loops, closures defined inside loops,
+  $wpdb->query() (DDL, batched DELETEs, transactions), migrations and scripts.
+  Cached meta reads (get_post_meta, get_option) are deliberately not flagged.
+  Blind spot: N+1 behind a method call.
+ignores:
+  - "**/includes/database/**"
+  - "**/uninstall.php"
+  - "**/scripts/**"
+rule:
+  any:
+    - kind: member_call_expression
+      all:
+        - has:
+            field: object
+            regex: wpdb$
+        - has:
+            field: name
+            regex: ^(get_results|get_row|get_var|get_col)$
+    - kind: function_call_expression
+      has:
+        field: function
+        regex: ^(get_posts|get_users|get_comments|get_terms)$
+  inside:
+    stopBy:
+      any:
+        - kind: anonymous_function
+        - kind: arrow_function
+        - kind: method_declaration
+        - kind: function_definition
+    any:
+      - kind: compound_statement
+        inside:
+          any:
+            - kind: foreach_statement
+              not:
+                has:
+                  kind: function_call_expression
+                  regex: ^array_chunk
+            - kind: for_statement
+            - kind: while_statement
+            - kind: do_statement
+---
+id: empty-catch-php
+language: php
+severity: info
+message: Empty catch block swallows the error. Handle it, log it, or add a comment saying why ignoring it is safe.
+note: A catch body containing only a comment is not flagged (the comment documents intent).
+rule:
+  kind: catch_clause
+  has:
+    field: body
+    regex: ^\{\s*\}$
+---
+id: error-suppression
+language: php
+severity: hint
+message: The @ operator on a call whose result is thrown away. A failure (e.g. a protective file not written) goes unnoticed; check the result.
+note: |
+  `@` followed by an explicit result check is the correct idiom for functions
+  that warn AND return false (inet_pton, getimagesize, ...), and is not
+  flagged. Best-effort cleanup (@unlink, @rmdir, @fclose, @flock) is not
+  flagged either.
+rule:
+  kind: error_suppression_expression
+  inside:
+    kind: expression_statement
+  not:
+    has:
+      kind: function_call_expression
+      has:
+        field: function
+        regex: ^(unlink|rmdir|fclose|flock)$
+---
+id: deprecated-php-wp-functions
+language: php
+severity: warning
+message: Call to a function that is deprecated or removed in current PHP or WordPress.
+rule:
+  kind: function_call_expression
+  has:
+    field: function
+    regex: ^(create_function|each|money_format|utf8_encode|utf8_decode|strftime|gmstrftime|libxml_disable_entity_loader|mysql_query|mysql_real_escape_string|get_currentuserinfo|like_escape|wp_get_sites|get_settings|wp_specialchars|attribute_escape|clean_url|get_usermeta|update_usermeta|delete_usermeta|get_user_by_email|is_site_admin|wp_no_robots|get_page_by_title|seems_utf8)$
+---
+id: request-data-in-logs
+language: php
+severity: warning
+message: Raw request data ($_POST, $_GET, $_REQUEST, $_COOKIE, $_SERVER, $_FILES) passed to a log or dump call. It can carry passwords, tokens and personal data (an IP address is personal data).
+note: |
+  Covers error_log/print_r/var_export/var_dump/trigger_error and the
+  project logger (Logger::*). Complements bcc-trust
+  scripts/endpoint-exposure-guard.php, which covers credential constants and
+  endpoints reaching outputs.
+rule:
+  any:
+    - kind: function_call_expression
+      has:
+        field: function
+        regex: ^(error_log|print_r|var_export|var_dump|trigger_error)$
+    - kind: scoped_call_expression
+      has:
+        field: scope
+        regex: Logger$
+  has:
+    field: arguments
+    has:
+      kind: variable_name
+      regex: ^\$_(POST|GET|REQUEST|COOKIE|SERVER|FILES)$
+      stopBy: end
