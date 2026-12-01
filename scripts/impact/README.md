@@ -176,9 +176,12 @@ it reads the trees each time and writes nothing.
   its changed lines. Repeat it for several repos. This is the narrowest
   input, and the one to use for a branch. A deleted line counts at the
   nearest code lines before and after it in its hunk, so a statement
-  deleted before a blank line or a `}` still reaches its method. Import
-  lines that were only moved (a reorder) are not a change. A deleted file
-  is reported as not found.
+  deleted before a blank line or a `}` still reaches its method. A deleted
+  method, function, class constant or export is still reached (written
+  `~name@line` after the lines). The tests that call or import it are
+  run-now: they are the ones certain to break. Import lines that were only
+  moved (a reorder) are not a change. A deleted file is reported as not
+  found.
 - **A symbol:** `Class::method`, a class, a function, or a TS export.
 - **A route:** `"METHOD /path"`.
 - **A hook name.**
@@ -295,8 +298,9 @@ the list; they never drop a test.
   handler, hook, trait and in-class hops. A test that reaches the change
   only through a longer call chain is missed unless it names the code; the
   callers where the chain stops are listed (`php-caller-not-followed`).
-- A deleted method has no new-side lines: its deletion counts at the code
-  around it (the neighbouring methods), not at the deleted method's callers.
+- A deleted declaration is found by its `-` line (`function name(`, a
+  class `const`, a run-time `export`). A deleted declaration that doesn't
+  match those shapes counts only at the code around it.
 - Frontend importers stop at 3 hops; tests importing a hop-3 module are
   the last candidates (hop 4).
 - A change to a widely shared module (the API client, a response helper

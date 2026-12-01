@@ -539,6 +539,29 @@ check "tests: a deletion before a blank line is attributed to its method, not dr
   '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-core:src/FxRepo.php:34,36" \
    && has "narrowed by its changed lines to FxRepo::total()" && has "  run-now       tests/FxRepoTest.php"'
 
+# A deleted method or export is still reached: the test calling it will fail.
+printf '%s\n' '--- a/src/FxSorter.php' '+++ b/src/FxSorter.php' '@@ -12,8 +12,3 @@ final class FxSorter' \
+  '     }' ' ' '-    public static function legacy(): int' '-    {' '-        return 3;' '-    }' '-' \
+  '     private static function compareRows(int $a, int $b): int' > "$T/legacy.diff"
+run "$T" tests --diff bcc-core:legacy.diff
+check "tests: a deleted method is reached, so the test that calls it is run-now" \
+  '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-core:src/FxSorter.php:14~legacy@14" \
+   && has "deleted declaration(s), still reached so their callers'"'"' tests run: FxSorter::legacy()" \
+   && has "  run-now       tests/FxLegacyTest.php"'
+printf '%s\n' '--- a/src/lib/api/top-endpoints.ts' '+++ b/src/lib/api/top-endpoints.ts' '@@ -7,7 +7,3 @@' \
+  ' export function getUnrelated(): Promise<unknown> {' '   return bccFetchAsClient("fx-unrelated");' ' }' '-' \
+  '-export function getLegacy(): Promise<unknown> {' '-  return bccFetchAsClient("fx-legacy");' '-}' > "$T/legacy-ts.diff"
+run "$T" tests --diff bcc-frontend:legacy-ts.diff
+check "tests: a deleted export is reached, so its only importer is run-now" \
+  '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-frontend:src/lib/api/top-endpoints.ts:8~getLegacy@10" \
+   && has "  run-now       src/lib/api/legacy.test.ts"'
+printf '%s\n' '--- a/src/FxSorter.php' '+++ b/src/FxSorter.php' '@@ -14,4 +14,4 @@ final class FxSorter' \
+  '-    private static function compareRows(int $a, int $b): int' '+    private static function compareRows(int $a, int $b, bool $desc = false): int' \
+  '     {' '         return $a <=> $b;' '     }' > "$T/edited-sig.diff"
+run "$T" tests --diff bcc-core:edited-sig.diff
+check "tests: an edited signature is not a deleted declaration" \
+  '[ "$RC" -eq 0 ] && has "Candidate tests for: bcc-core:src/FxSorter.php:14" && ! has "~compareRows" && ! has "deleted declaration"'
+
 # Import lines that only moved are not a change.
 printf '%s\n' '--- a/app/FxTopEndpoint.php' '+++ b/app/FxTopEndpoint.php' '@@ -6,3 +6,3 @@' \
   '-use Fx\Core\FxRepo;' ' ' '+use Fx\Core\FxRepo;' > "$T/moved.diff"

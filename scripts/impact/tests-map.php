@@ -827,9 +827,16 @@ function it_target(array &$ctx, string $target): bool
     }
     // repo:path, or repo:path:LINES with the changed lines (`12-40,55`; `-`
     // when none of them is code), as --diff writes them.
-    if (preg_match('/^(bcc-core|bcc-search|bcc-trust|bcc-frontend):(.+?)(?::(-|\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*))?$/', $target, $m) === 1) {
+    // `~name@line,...`: declarations the change deleted (from --diff), and
+    // where they were.
+    if (preg_match('/^(bcc-core|bcc-search|bcc-trust|bcc-frontend):(.+?)(?::(-|\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*))?(?:~([A-Za-z_$][\w$]*@\d+(?:,[A-Za-z_$][\w$]*@\d+)*))?$/', $target, $m) === 1) {
+        $deleted = [];
+        foreach (isset($m[4]) && $m[4] !== '' ? explode(',', $m[4]) : [] as $d) {
+            [$name, $at] = explode('@', $d, 2);
+            $deleted[] = [$name, (int) $at];
+        }
         return it_target_file($ctx, $m[1], ltrim(str_replace('\\', '/', $m[2]), '/'),
-            isset($m[3]) && $m[3] !== '' ? it_parse_lines($m[3]) : null);
+            isset($m[3]) && $m[3] !== '' ? it_parse_lines($m[3]) : null, $deleted);
     }
     // METHOD /path
     if (preg_match('/^(GET|POST|PUT|PATCH|DELETE)\s+\S+$/i', $target) === 1) {
@@ -906,10 +913,15 @@ function it_classes_named(array $ctx, string $name): array
  * A file target: everything it declares, or, with $ranges (changed lines),
  * only the declarations those lines fall in.
  *
+ * $deleted: declarations the change removed, [name, line where they were];
+ * they are reached as changed too, so the tests that still call them (and
+ * will fail) are run-now.
+ *
  * @param array<string, mixed> $ctx
  * @param list<array{int, int}>|null $ranges
+ * @param list<array{string, int}> $deleted
  */
-function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges = null): bool
+function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges = null, array $deleted = []): bool
 {
     $abs = $ctx['repos'][$repo]['abs'] . '/' . $rel;
     if (!is_file($abs)) {
@@ -923,7 +935,7 @@ function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges =
     }
     $src = (string) file_get_contents($abs);
     $lines = $ranges === null ? null : it_code_lines($src, $ranges);
-    if ($lines === []) {
+    if ($lines === [] && $deleted === []) {
         $ctx['target_notes'][] = "{$repo}:{$rel}: no changed line is code (only comments, blank lines or moved imports); its name is still searched";
         return true;
     }
@@ -949,6 +961,24 @@ function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges =
                 continue;
             }
             $what = [];
+            $gone = [];
+            $nLines = substr_count($src, "\n") + 1;
+            foreach ($deleted as [$name, $at]) {
+                $where = it_php_context($f, min(max(1, $at), $nLines));
+                if ($where['class'] === null) {
+                    $sel['functions'][$name] ??= $at;
+                    $gone[] = "{$name}()";
+                } elseif (preg_match('/^[A-Z][A-Z0-9_]*$/', $name) === 1) {
+                    $sel['consts']["{$where['class']}::{$name}"] ??= $at;
+                    $gone[] = it_short($where['class']) . "::{$name}";
+                } else {
+                    $sel['methods']["{$where['class']}::{$name}"] ??= [$name, $at];
+                    $gone[] = it_short($where['class']) . "::{$name}()";
+                }
+            }
+            if ($gone !== []) {
+                $ctx['target_notes'][] = "{$repo}:{$rel}: deleted declaration(s), still reached so their callers' tests run: " . implode(', ', $gone);
+            }
             foreach ($sel['consts'] as $key => $line) {
                 it_reach_add($ctx, 'consts', $key, "changed at {$repo}:{$rel}:{$line}");
                 $what[] = it_short($key) . ' (constant)';
@@ -991,6 +1021,12 @@ function it_target_file(array &$ctx, string $repo, string $rel, ?array $ranges =
     }
     if ($repo === 'bcc-frontend' && isset($ctx['ts'][$rel])) {
         $symbols = $lines === null ? null : it_ts_narrow($ctx['ts'][$rel], $lines);
+        if ($deleted !== [] && $symbols !== null) {
+            // A deleted export is still reached: its importers break.
+            $gone = array_column($deleted, 0);
+            $symbols = array_values(array_unique(array_merge($symbols, $gone)));
+            $ctx['target_notes'][] = "{$repo}:{$rel}: deleted export(s), still reached so their importers' tests run: " . implode(', ', $gone);
+        }
         if ($symbols === []) {
             $ctx['target_notes'][] = "{$repo}:{$rel}: only imports changed, and they are type-only or used by no export; its name is still searched";
             return true;
@@ -1422,6 +1458,26 @@ function it_ts_import_bindings(array $toks, int $i): array
 }
 
 /**
+ * The name a diff line declares: a PHP method, function or class constant,
+ * or a run-time TS export (types are left out: no test runs them).
+ */
+function it_decl_name(string $path, string $line): ?string
+{
+    if (substr($path, -4) === '.php') {
+        if (preg_match('/^\s*(?:(?:public|protected|private|static|final|abstract)\s+)*function\s+&?\s*([A-Za-z_]\w*)\s*\(/', $line, $m) === 1
+            || preg_match('/^\s*(?:(?:public|protected|private|final)\s+)*const\s+(?:[\w\\\\|?]+\s+)?([A-Za-z_]\w*)\s*=/', $line, $m) === 1) {
+            return $m[1];
+        }
+        return null;
+    }
+    if (preg_match('/\.(tsx?|jsx?|mjs)$/', $path) === 1
+        && preg_match('/^\s*export\s+(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|abstract\s+class|enum)\s+([A-Za-z_$][\w$]*)/', $line, $m) === 1) {
+        return $m[1];
+    }
+    return null;
+}
+
+/**
  * Targets from a unified diff of one repo (`git diff`, `gh pr diff`): each
  * changed file as repo:path:LINES, the code lines on the new side. A deleted
  * code line counts at the nearest code lines before and after it in its
@@ -1502,6 +1558,9 @@ function it_diff_targets(string $repo, string $diff): array
         if ($l === '' || $l[0] === '\\') {
             continue;
         }
+        if (($l[0] === '+' || $l[0] === '-') && ($decl = it_decl_name((string) $cur, substr($l, 1))) !== null) {
+            $files[$cur][$l[0] === '+' ? 'added_decl' : 'deleted_decl'][$decl] ??= $line;
+        }
         if ($l[0] === '+') {
             $code = it_code_line(substr($l, 1)) && !$isMoved($cur, substr($l, 1));
             if ($code) {
@@ -1537,8 +1596,11 @@ function it_diff_targets(string $repo, string $diff): array
                 $ranges[] = [$n, $n];
             }
         }
+        // Declarations only on '-' lines were deleted (not just edited).
+        $gone = array_diff_key($f['deleted_decl'] ?? [], $f['added_decl'] ?? []);
         $out[] = "{$repo}:{$path}:" . ($ranges === [] ? '-'
-            : implode(',', array_map(static fn ($r) => $r[0] === $r[1] ? (string) $r[0] : "{$r[0]}-{$r[1]}", $ranges)));
+            : implode(',', array_map(static fn ($r) => $r[0] === $r[1] ? (string) $r[0] : "{$r[0]}-{$r[1]}", $ranges)))
+            . ($gone === [] ? '' : '~' . implode(',', array_map(static fn ($n, $at) => "{$n}@{$at}", array_keys($gone), $gone)));
     }
     return $out;
 }
