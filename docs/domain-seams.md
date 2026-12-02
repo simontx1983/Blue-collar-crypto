@@ -116,7 +116,7 @@ Disputes implements **none** of these — it consumes 1 (`TrustReadServiceInterf
 **Verified consumers of each interface**:
 - `TrustReadServiceInterface` ← `Domain/Disputes/Controllers/DisputeController`
 - `DisputeAdjudicationInterface` ← `Domain/Disputes/Services/DisputeScheduler`, `DisputeResolver`
-- (Other consumers route through `ServiceLocator::resolveX()` and aren't enumerated here — check `ServiceLocator.php` for the registry.)
+- (Other consumers route through `ServiceLocator::resolveX()` and aren't enumerated here — check `ServiceLocator.php` for the registry.) <!-- docs-guard: placeholder -->
 
 ---
 
@@ -173,7 +173,7 @@ The audit confirmed the cross-Domain coupling exists but bounded — it's exclus
 When you add a cross-Domain call:
 
 1. **Check existing contracts first.** Is there already an interface in [`bcc-core/src/Contracts/*`](../app/public/wp-content/plugins/bcc-core/src/Contracts/) that fits?
-   - **Yes** → resolve via `ServiceLocator::resolveX()`. Done.
+   - **Yes** → resolve via `ServiceLocator::resolveX()`. Done. <!-- docs-guard: placeholder -->
    - **No** → continue.
 
 2. **Decide deliberately:**

@@ -479,6 +479,89 @@ if [ "$RC" -eq 0 ]; then ok "report mode exits 0 with findings"; else fail "repo
 run_guard "$R" --strict >/dev/null; RC=$?
 if [ "$RC" -eq 1 ]; then ok "--strict exits 1"; else fail "--strict exit $RC, want 1"; fi
 
+# ── 14. an in-doc annotation excuses a symbol span, and ONLY its own line ─
+CASES=$((CASES + 1))
+echo "case 14: a docs-guard annotation excuses a symbol span, is counted, and does not leak"
+R="$TMP/marker"; make_root "$R" trees
+printf '# M\n\nIllustrative: `Logger::resolveX()` is a stand-in. <!-- docs-guard: placeholder -->\nReal citation: `Logger::alsoGone()` on the NEXT line.\n' \
+  > "$R/docs/m.md"
+OUT="$(run_guard "$R")"
+if echo "$OUT" | grep -q "Logger::resolveX"; then
+  fail "the annotated span was still reported"
+else
+  ok "annotated span not reported"
+fi
+# ⚠⚠ THE MUTANT THIS PINS: hoist the marker out of the per-line loop (or
+# make it file-scoped) and this assertion goes quiet — one annotation would
+# then excuse every citation after it. That is the quiet-silencer shape the
+# fence bug had, and it is worse than no marker at all.
+if echo "$OUT" | grep -q "Logger::alsoGone"; then
+  ok "the unannotated span on the next line is still reported"
+else
+  fail "the annotation leaked past its own line"
+fi
+# ⚠ An excuse that does not appear in the output is indistinguishable from
+# a check that was never written.
+if echo "$OUT" | grep -qE "[1-9][0-9]* symbol span\(s\) excused by an in-doc"; then
+  ok "the excuse is counted on its own line"
+else
+  fail "an annotation silenced a span without appearing in the output"
+fi
+if echo "$OUT" | grep -qE "[1-9][0-9]* annotated placeholder"; then
+  ok "and attributed in the breakdown"
+else
+  fail "the breakdown does not attribute the annotation"
+fi
+if echo "$OUT" | grep -q "UNATTRIBUTED"; then
+  fail "the not-checked breakdown stopped summing"
+else
+  ok "the breakdown still sums"
+fi
+
+# ── 15. the annotation is SYMBOL-scoped: it excuses no link or path ──────
+CASES=$((CASES + 1))
+echo "case 15: the annotation does not excuse a broken link on the same line"
+R="$TMP/markerlink"; make_root "$R" trees
+printf '# ML\n\n[x](./gone.md) beside `Logger::nope()`. <!-- docs-guard: placeholder -->\n' \
+  > "$R/docs/ml.md"
+OUT="$(run_guard "$R")"
+if echo "$OUT" | grep -q "gone.md"; then
+  ok "a broken link on an annotated line is still reported"
+else
+  fail "the annotation excused a broken link"
+fi
+if echo "$OUT" | grep -q "Logger::nope"; then
+  fail "the annotated symbol span was reported"
+else
+  ok "the symbol span on that line is excused"
+fi
+
+# ── 16. an unrecognised annotation value excuses NOTHING ─────────────────
+CASES=$((CASES + 1))
+echo "case 16: a misspelt or unknown docs-guard value excuses nothing"
+R="$TMP/markerbad"; make_root "$R" trees
+printf '# MB\n\n`Logger::stillGone()` <!-- docs-guard: plcaeholder -->\nAnd `Logger::alsoStillGone()` <!-- docs-guard -->\n' \
+  > "$R/docs/mb.md"
+OUT="$(run_guard "$R")"
+# ⚠ FAIL-CLOSED on the marker itself. A typo in an annotation must not
+# silence a citation: the quiet direction is the dangerous one, so an
+# unknown value is simply not a marker.
+if echo "$OUT" | grep -q "Logger::stillGone"; then
+  ok "a misspelt value does not excuse"
+else
+  fail "a misspelt annotation silenced a citation"
+fi
+if echo "$OUT" | grep -q "Logger::alsoStillGone"; then
+  ok "a valueless marker does not excuse"
+else
+  fail "a valueless annotation silenced a citation"
+fi
+if echo "$OUT" | grep -qE "[1-9][0-9]* annotated placeholder"; then
+  fail "an unknown value was counted as a placeholder"
+else
+  ok "nothing was counted as excused"
+fi
+
 echo "────────────────────────────────────────────────────────────────────"
 if [ "$FAILED" -eq 0 ]; then
   echo "PASS: $CASES case(s), all assertions held."
