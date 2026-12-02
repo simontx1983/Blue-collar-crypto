@@ -1497,7 +1497,8 @@ Feed items share an envelope and vary by `post_kind`.
   "social_proof": { "...": "see §2.2 — applies to feed posts per §O4" },
   "permissions": {
     "can_report": { "allowed": true, "unlock_hint": null },
-    "can_delete": { "allowed": false, "unlock_hint": null }
+    "can_delete": { "allowed": false, "unlock_hint": null },
+    "can_view_analytics": { "allowed": false, "unlock_hint": null }
   },
   "links": {
     "self":   "/u/simontx/post/aBcDeFgH",
@@ -1517,6 +1518,7 @@ Feed items share an envelope and vary by `post_kind`.
 - `external_id` is the module-specific FK (e.g. `wp_posts.ID` for status / blog / review backings, `bcc_watch_batches.id` for `watch_batch` posts (table name retains its legacy `watch_batches` form per §4.5.1), `bcc_onchain_claims.id` for `page_claim`, `0` for system-authored signals). Used by server-side hydrators and by the client as a stable React key. Treat as opaque.
 - `scope_tags` lists which feed-mode tabs (§N6) this post is eligible for. Used for client-side optimistic filtering when switching tabs without refetching.
 - `comment_count` is the number of visible (non-trashed) comments on the post at response-time. Server-computed via one batched COUNT(*) GROUP BY across the page. Clients MUST treat this as a count badge — the actual list is fetched separately via §4.13. Always present; `0` when there are no comments.
+- `permissions.can_view_analytics` *(v1.NEXT, F-324)* — may this viewer open the post's stats (`GET /me/posts/:id/analytics`, §4)? `allowed: true` for the post's **author only**: there is no administrator bypass (unlike `can_delete`). Everyone else, anonymous included, gets `{ "allowed": false, "unlock_hint": null }`, with no "Sign in to …" hint, because signing in would not unlock another member's stats. It is the same owner rule the route enforces, read from one server-side predicate, so the two cannot disagree. A client shows the stats panel only on `allowed`. It never compares the author with the viewer itself, and never fires the request just to learn the answer from a 404. Like every FeedItem permission it is the post-local 2-key entry, with **no `reason_code`** (the map stays homogeneous; decided 2026-11-24, see `can_repost` / `can_quote`). ⚠ On the shared, anonymously hydrated `/feed/hot` page it is `false` for every reader, as `can_report` and `can_delete` are there. The panel lives on the post's own page (`GET /feed/:id`, by act id or shortcode), which is answered for the viewer.
 - `group` is **omitted** (not `null`) when the post does NOT come from a PeepSo group. When present, the post is a wall post inside a group:
 - `page_context` *(v1.83)* is the validator page a status post was written for: `{ "id": 6599, "name": "Coinbase01", "handle": "coinbase01", "url": "/v/coinbase01", "label": "Operator of Coinbase01" }`, or `null` when the post carries no page marker or the page no longer resolves to a published page. *(since v1.192)* It is also `null` when the page is SECRET (`peepso_page_privacy = 2`) and the viewer may not see it (its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`), exactly as for a page that is no longer published; the post itself is unaffected. Present on every feed surface, including the permalink; a blog-tab item is always `null`. `label` is server-rendered (§A2): render it verbatim, linked to `url`. It describes the post, not the author's standing today, so it stays after the author stops being the page's operator. `name` is the validator's moniker, falling back to the page title. A cached hot feed can lack the key for a short time after a deploy, so clients read it as optional.
   - `id` — group_id (matches `group_id` in §4.7.x endpoints).
@@ -7311,6 +7313,10 @@ A client must not sum or blend them.
   NOT public, so a 403/404 split would have leaked it. There is nothing a
   client can do with "it exists but isn't yours" on an analytics read, so the
   distinction has no value to weigh against the leak.
+- **Knowing before asking** *(v1.NEXT)*: the post's FeedItem carries
+  `permissions.can_view_analytics` (§3.3), which is this route's own owner
+  rule. A client offers the stats only when it is `allowed`, and does not
+  call this route to find out.
 - **Response 200:**
   ```json
   {
@@ -10292,6 +10298,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-02 — additive — FeedItem `permissions.can_view_analytics` (F-324)
+
+Ships with bcc-trust #TRUST_PR. Merge this right after it.
+
+- **New FeedItem permission (§3.3):** `permissions.can_view_analytics`, on every FeedItem surface, including `GET /feed/:id`. `{ "allowed": true, "unlock_hint": null }` for the post's **author only**; `{ "allowed": false, "unlock_hint": null }` for everyone else, anonymous included. There is no administrator bypass and no "Sign in to …" hint.
+- **It is the analytics route's own rule** (`GET /me/posts/:id/analytics`, §4). One server-side predicate answers both, so a client that shows the stats panel on `allowed` never offers a panel the route refuses, nor hides one it would serve. Clients never compare the author with the viewer themselves, and never call the route just to learn the answer from a 404.
+- **Shape:** the post-local 2-key entry, with **no `reason_code`**, like every other FeedItem permission (decided 2026-11-24). `FeedItem.permissions` is already `Record<string, FeedItemPermission>` in `bcc-frontend/src/lib/api/types.ts`, so no type change is needed. A client reading an older backend sees the key absent and treats it as `false`.
+- ⚠ On the shared, anonymously hydrated `/feed/hot` page the entry is `false` for every reader, as `can_report` and `can_delete` are there. The panel belongs on the post's own page, which is answered for the viewer.
+- **Unchanged:** the analytics route itself (its auth, its single 404 for a foreign, missing or malformed post, and its response); every other permission.
 
 ### v1.NEXT — behaviour change — a group blog whose group details could not be saved stays a draft
 
