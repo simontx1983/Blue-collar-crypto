@@ -10062,6 +10062,7 @@ An attestation `kind` the repository gains later does **not** appear here by acq
 - the member is **suspended** — and a suspension read that cannot answer publishes **nothing at all**, not a filtered list;
 - the member's profile is not **public to a signed-out visitor** (§F-02). Only the public rung qualifies: "members only" does not, because this answer is served to readers who are not members. A profile level that cannot be read leaves the member out;
 - the member is **shadow-limited** (§O4.1 caution/risky);
+- the member turned on the **listing opt-out** — "hide me from member search" (`hide_from_search` / `discovery_optout`, §4.26). This panel names members publicly, so it honours that setting whatever the surface is called, and it reads it exactly as member search does, so the two cannot disagree about who opted out. ⚠ A setting that cannot be read leaves the member out **and** stops the response being share-cached, so an unreadable opt-out is never published to a second reader;
 - the **target page** is not visible to a signed-out visitor, or is not published — an unpublished page's title and slug are never read out here;
 - a member with no current handle, or a page whose type has no card kind, is left out rather than listed without a working link.
 
