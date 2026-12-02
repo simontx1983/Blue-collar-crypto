@@ -118,6 +118,7 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_post_shortcodes | 133 | Sidecar act_id → 8-letter public shortcode for post permalinks (`/u/{handle}/post/{code}`) | PostShortcodeRepository / schema-post-shortcodes.php | Active |
 | wp_bcc_trust_post_reach_daily | 0 | F-324 post analytics REACH: additive views / daily-unique-viewers / profile-visits per (post, UTC day, source). Day-keyed so no lifetime row goes hot; deliberately NO 'cold-start' source (FeedColdStartService forbids per-block comparison) | TableRegistry::postReachDaily / schema-post-reach-daily.php | Active |
 | wp_bcc_trust_post_view_dedupe | 0 | F-324 post analytics: 48-hour guard so one reader counts once per post per day. Holds a per-day-salted keyed HMAC, never an identity — the TTL IS the erasure story (no on-request delete path; the hash is not reversible to a user id) | TableRegistry::postViewDedupe / schema-post-view-dedupe.php | Active |
+| wp_bcc_trust_digest_sends | 0 | F-618: one row per (member, weekly digest window) recording that the §I1 email digest was mailed, so a retried, overlapping or resumed run cannot mail the same member twice. The PK collision IS the "already sent" answer. `window_start` is the weekly SLOT, not the run time — a stable bucket, or two runs minutes apart would both send | TableRegistry::digestSends / schema-digest-sends.php | Active |
 | wp_bcc_user_ranks | 0 | Awarded ranks per user — backed the never-built conferred-Foreman role | none (repo + schema deleted 2026-07-09); dropped by `includes/database/drop-user-ranks-table.php` | RETIRED |
 | wp_bcc_page_read_model | 2777 | Denormalized page read model for discovery/search | TableRegistry::pageReadModel / schema-project.php | Active |
 | wp_bcc_rm_dirty_queue | 0 | Dirty-page queue driving read-model recompute | TableRegistry::dirtyQueue | Active |
@@ -833,6 +834,41 @@ privacy guarantee.
 - viewer_hash · binary(16) · NO · PK (keyed HMAC, per-day salt — never an identity)
 - seen_at · datetime · NO
 - Indexes: PRIMARY (post_id,day,viewer_hash) [uq]; idx_seen_at (seen_at)
+
+#### wp_bcc_trust_digest_sends
+F-618. One row per (member, weekly digest window) recording that the §I1 email digest
+was actually mailed to that member for that window. The row IS the decision, not a note
+about it: `DigestSendLedgerRepository::claimOrUnknown()` does an INSERT IGNORE whose PK
+collision is the "already sent" answer, in one round-trip with no read-then-write race.
+Modelled on `PostReachRepository::claimDailyViewer()`.
+⚠ WHY A LEDGER AND NOT A CURSOR. DigestService selects CONTENT by timestamp (the
+trailing window of unread rows) and still does — a member who catches up between runs
+correctly gets nothing. What a content cursor cannot answer is "was this member already
+mailed for this window", and a send does not mark notifications read, so a repeated run
+composed the same email again. This table answers only the second question.
+⚠ THE SAFE DIRECTION IS THE OPPOSITE OF post_view_dedupe's. There, an undecidable
+claim counts the view as non-unique (under-counting beats over-counting). Here an
+undecidable claim means DO NOT SEND: a missed digest is one quiet week, a duplicate is a
+second email in a real person's inbox. Do not copy a caller across.
+⚠ EVERY DATETIME IS UTC, deliberately NOT the site-local `created_at` convention
+(F-87 L3): `window_start` is an identity, not an observation, and must not shift under a
+timezone change. `window_start` is the most recent occurrence of the admin-chosen weekday
++ hour at or before the run, derived from `DigestSettings::currentWindowStart()`. It
+follows the weekly SEND cadence, never the 1-30 day CONTENT lookback.
+One digest per member per week however it was sent — a manual "Run now" counts as that
+week's for the members it reached (owner decision, 2026-12-02).
+Retention per the post_view_dedupe contract: an age TTL (two windows) AND a row cap,
+swept in bounded batches by `bcc_trust_daily_cleanup`, registered in
+RetentionHealthRepository so a stalled prune has something watching it. The cap stays
+BELOW `RetentionHealthSnapshot::DEFAULT_ALARM_THRESHOLD` — a cap above the shared
+watermark makes a healthy table read as permanently overgrown (PostReachRepository
+shipped exactly that bug once). Unlike post_view_dedupe this table holds a real user_id:
+it records a mail the site sent, there is nothing to pseudonymise, and the row goes with
+the member on account erasure.
+- user_id · bigint unsigned · NO · PK (wp_users.ID)
+- window_start · datetime · NO · PK (UTC, the weekly slot — not the run time)
+- sent_at · datetime · NO (UTC)
+- Indexes: PRIMARY (user_id,window_start) [uq]; idx_window_start (window_start)
 
 #### wp_bcc_search_terms (bcc-search)
 Search-analytics aggregate: one row per (norm_term, vertical, day), UPSERT-collided on the
