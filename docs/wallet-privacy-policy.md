@@ -84,8 +84,7 @@ that requires shipping the wallets.
 ⚠ **"The only thing crossing" constrains WHICH wallet facts may cross a member
 boundary — not whether this one always does.** It is a ceiling, not a licence:
 the count still answers to the member's VERIFICATIONS switch. See
-[Permitted is not ungated](#-permitted-is-not-ungated) above. This sentence has
-been read the other way in source comments, which is what F-612 corrects.
+[Permitted is not ungated](#-permitted-is-not-ungated) above.
 
 ## Note on the profile settings migration (2026-07-23)
 
