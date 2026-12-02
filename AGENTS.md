@@ -84,7 +84,7 @@ Codex gets no automatic hooks, so also check that you have not edited `vendor/`,
 
 Before you stop:
 1. Push every branch.
-2. Fill in the **Handoff** section of each PR ([template](docs/ai/HANDOFF.md#handing-off-the-handoff-section)).
+2. Fill in the **Handoff** section of each PR ([template](docs/ai/HANDOFF.md#the-handoff-section-every-pr-update-it-every-time-you-stop)).
 3. Update `docs/ai/CURRENT_STATE.md` if a workstream changed.
 4. Leave a clean worktree.
 
