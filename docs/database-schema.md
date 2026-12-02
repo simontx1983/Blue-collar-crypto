@@ -856,7 +856,15 @@ timezone change. `window_start` is the most recent occurrence of the admin-chose
 + hour at or before the run, derived from `DigestSettings::currentWindowStart()`. It
 follows the weekly SEND cadence, never the 1-30 day CONTENT lookback.
 One digest per member per week however it was sent — a manual "Run now" counts as that
-week's for the members it reached (owner decision, 2026-12-02).
+week's for the members it reached (owner decision, 2026-12-02). TWO GUARDS, because this
+key is only one of them: `window_start` holds the rule only when the manual run comes
+AFTER the slot, since a manual run BEFORE it records the previous slot's key and the
+scheduled run then opens a new one (a Sun 18:00 "Run now" and the Mon 09:00 cron are
+different buckets, so the PK cannot see the duplicate). The run therefore also skips any
+member whose `sent_at` is inside `DigestSendLedgerRepository::MIN_RESEND_INTERVAL_SECONDS`
+(6 days — not 7, so a cron that fires early or across DST is not blocked for the week),
+which holds in both orders. The PK stays the backstop for the same-bucket case, for two
+overlapping runs, and for a run resumed after a crash — the only case it alone covers.
 Retention per the post_view_dedupe contract: an age TTL (two windows) AND a row cap,
 swept in bounded batches by `bcc_trust_daily_cleanup`, registered in
 RetentionHealthRepository so a stalled prune has something watching it. The cap stays
@@ -864,7 +872,8 @@ BELOW `RetentionHealthSnapshot::DEFAULT_ALARM_THRESHOLD` — a cap above the sha
 watermark makes a healthy table read as permanently overgrown (PostReachRepository
 shipped exactly that bug once). Unlike post_view_dedupe this table holds a real user_id:
 it records a mail the site sent, there is nothing to pseudonymise, and the row goes with
-the member on account erasure.
+the member on account erasure: the table is in `UserLifecycleService::deleteUserData()`'s
+purge map, so erasure removes it at once instead of waiting up to two windows for the TTL.
 - user_id · bigint unsigned · NO · PK (wp_users.ID)
 - window_start · datetime · NO · PK (UTC, the weekly slot — not the run time)
 - sent_at · datetime · NO (UTC)
