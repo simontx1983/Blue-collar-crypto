@@ -1,0 +1,3 @@
+# Store text files with LF line endings in the repository, whatever each
+# machine's core.autocrlf says. Every tracked file is already LF (2026-12-02).
+* text=auto eol=lf
