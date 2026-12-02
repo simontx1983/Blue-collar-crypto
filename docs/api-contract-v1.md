@@ -9918,7 +9918,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ### v1.NEXT — 2026-11-25 — behaviour change — a validator its chain no longer lists reads status `unknown`
 
-Ships with simontx1983/bcc-trust#TRUSTPR. Merge this right after it: the schema-drift column check reads trust main.
+Ships with simontx1983/bcc-trust#920. Merge this right after it: the schema-drift column check reads trust main.
 
 - **What changed:** `onchain_signals.status` (Card) and `validator_stats.status` (§4.7.4 discovery items, §4.7.5 detail, §4.7.8 items) also read `unknown` for a validator that the last two clean index runs of its chain did not return. Until now such a row (a validator that left the set, or one the chain's current endpoint no longer lists) kept its last reported status indefinitely, because nothing ever writes a row the index does not see.
 - **The directory `status` filter** (`GET /bcc/v1/cards`) matches, on a chain with that history, only validators one of its last two clean runs returned.
