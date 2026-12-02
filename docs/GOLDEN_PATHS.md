@@ -355,7 +355,7 @@ For each result, read the file at the cited line and confirm an explicit gate pr
 
 - `NftGroupGateService::joinIfEligible()` — eligibility check, opt-out, balance, chain → then `::join` (verified 2026-05-13).
 - `MyGroupsEndpoint::postJoin` — privacy=open check + closed/secret rejection → then `::join`.
-- `HallsService::setPrimary` — Halls are intentionally open-membership.
+- `HallsService::joinHall()` — Hall-type check + open-privacy check + already-a-member short-circuit + banned refusal → then `::join`. Halls are intentionally open-membership, so the gate's job is to prove the target really IS an open Hall rather than to check an invitation.
 
 **Failure means:** A new code path is calling `PeepSoGroupWriter::join` without a gate. This is the most dangerous regression in the platform. Stop, revert, and run the `peepso-write-guard` skill (the durable gate check; it replaced the retired `holder-groups-reviewer` agent).
 
