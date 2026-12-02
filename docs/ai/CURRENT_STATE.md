@@ -1,20 +1,22 @@
 # Current state
 
-**Snapshot: 2026-11-26.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-02.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 ## Where `main` is
 
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `bccc9585` | contract draft `v1.NEXT`; numeric version unassigned |
-| bcc-core | `9e1e19b8` | |
-| bcc-search | `ccab45cf` | |
-| bcc-trust | `f789f5be` | |
-| bcc-frontend | `3ef3054d` | Vercel production tracks `main` |
+| umbrella | `8f049c01` | contract draft `v1.NEXT`; numeric version unassigned |
+| bcc-core | `8e8efdef` | |
+| bcc-search | `150da448` | |
+| bcc-trust | `6aa6a8d9` | |
+| bcc-frontend | `d3c7444d` | Vercel production tracks `main` |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 **Staging frontend branch:** no branch is currently known or confirmed; verify Vercel settings before relying on a branch mapping.
+
+**Coordinator (all workstreams below):** the Claude Code "main agent" session, which also merges contract PRs. Codex (OpenAI) is a peer reached through the local agent mailbox.
 
 ## Active workstreams
 
@@ -22,21 +24,35 @@ Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live 
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| Topic Halls 2b (Hall cards, TOPIC HALL kicker, Validators stat) | trust#908 (draft), search#55 (draft) | in progress |
-| Card cover photo on the Card view-model | trust#897, umbrella#415 | open |
+| Real landing-page activity ("Floor ledger") | trust#942, umbrella#469, FE#490 | in review; merge order trust → umbrella → FE |
+| Community cards carry their group's cover photo | trust#938, umbrella#466 | in re-review; the contract merges right after the code |
+| Staff validator directory: `owner_unreadable` rows | trust#939, umbrella#467 | approved; core#204 merged first, so these two merge together |
+| Terms of Service: section 2 (a social platform, not financial advice) and the operator's trade name | FE#491 | in delta re-review |
+| Post analytics for authors (view counts, the owner-only stats panel) | FE#486 (draft) | backend merged (trust#941, umbrella#468); the frontend waits for the backend release and the owner's launch OK |
+| Topic Halls 3b: archive and bring back a Hall | trust#934 (draft), umbrella#464 | waiting on its core dependency |
+| Admin Halls screens | FE#469 | open |
+| Shared button roles (UI audit A9, phase 1a) | FE#492 (draft) | paused until next week |
 | Validator admin: public verification badge | FE#424 | open |
-| Validator admin: team, permissions and invites screens | FE#395 | open |
-| Validator admin: manual owner management | trust#911, trust#910, umbrella#432, FE#437 | staging rollout coordinated by Codex release_coordinator (OpenAI) |
-| Shared detail layout for validator, project and creator pages ("D2") | FE#435 (draft) | in progress |
+| Validator admin: team, permissions and invites screens | FE#395 | open; the team service merged (trust#940); its follow-ups are paused |
+| Signup age eligibility; weekly digest opt-outs; privacy and copyright drafts | trust#912–#914, FE#437–#441, umbrella#433–#437 (all drafts) | drafts from Codex |
 | Reposts frontend | FE#326 (draft) | in progress |
-| "Show on profile" switches and Edit About (profile redesign PR4) | FE#295 | open |
 | My Groups home tab | FE#330 (draft) | backend has shipped; PR title hold is stale |
 | Mobile "open in wallet app", stage 0 | FE#401 | open |
 | Wallet sign-up keeps a typed email | FE#354 (draft) | PR title hold is stale |
-| Subsystem-count guard: map-to-docs direction | umbrella#428 | open |
-| Dependency updates | FE#303–#306, FE#308, FE#376 | FE#308 and FE#376 both bump `next` to 15.5.29 |
+| Symbol-citation guard annotation | umbrella#463 | open |
+| Dependency updates | FE#305, FE#306, FE#445–#467 (Dependabot) | being worked through in the agreed order |
 
-**Merged on 2026-11-25:** umbrella#429 (shared AI-agent knowledge base) and umbrella#430 (contract decision-reference clarification).
+## Recently shipped (2026-11-26 → 12-02, merged to `main`)
+
+Feature work only; hardening work is tracked privately.
+
+| Area | Highlights |
+|---|---|
+| Detail pages and UI audit | One shared detail layout replaced the old hero card (FE#482 docs); decoded page handles on screen (FE#477); selected-chip style and hidden zero-count stats (FE#479); a jailed validator's warning chip jumps to its Facts (FE#487); the card crest's dead edit path removed (FE#485); accent text tokens for contrast (FE#484, FE#476); the corner-radius scale written into the doctrine (FE#488) |
+| Next.js boundary | A guard so a client-module export can't be called from a server component (FE#470, FE#483) |
+| Posts | The `can_view_analytics` permission: author only, no admin bypass (trust#941, contract via umbrella#468) |
+| Validators | The validator team service (trust#940); the staff directory's inconsistent-owner row (core#204) |
+| Topic Halls | Hall cards 2b (trust#908) |
 
 ## Recently shipped (2026-11-04 → 11-25, merged to `main`)
 
@@ -66,6 +82,7 @@ Fix these opportunistically in small, separate PRs. The PR that added this page 
 - A claim is described as "a wallet signature"; since v1.258 the claim request takes no signature.
 
 **Other umbrella docs:**
+- The docs-staleness guard reports about 30 stale symbol citations (renamed or removed classes and methods) across `api-contract-v1.md`, `trust-attestation-layer.md`, `TODO.md`, `domain-seams.md`, `cron-registry.md`, `database-schema.md` and `v2-roadmap.md`. Check each surrounding sentence, not just the symbol. A sweep is queued.
 - `domain-seams.md`: stale line counts, and a link to the deleted `DisputeParticipationService.php`.
 - `cron-registry.md`: stale line references.
 - `database-schema.md`:
