@@ -9884,6 +9884,7 @@ type AdminValidatorOwner = AdminOwnerSummary & {
       page_id: number; title: string; slug: string; chain: AdminValidatorChain;
       operator_addresses: string[]; state: AdminValidatorState;
       owner: AdminOwnerSummary | null;
+      owner_unreadable: boolean;
       uncovered_validator_count: number; wallet_claim_possible: boolean;
     }>;
     pagination: { next_cursor: string | null; has_more: boolean };
@@ -9897,7 +9898,8 @@ type AdminValidatorOwner = AdminOwnerSummary & {
 - One row per non-trash validator page, ordered by ascending page ID. The cursor selects page IDs greater than it. `chain`, `state` and `q` filter the rows; the selected chain supplies the row's chain reference, otherwise its first recognized binding does. `operator_addresses` is deduplicated across the page's recognized bindings. This information is private to the admin route.
 - `chains` and `total_counts` describe the full directory, independently of row filters and pagination. A page counts once per chain in a chain facet, and once overall in `total_counts`. A page bound across several chains must not be double-counted in overall totals; summing chain facets is not an overall total.
 - Ownership comes from the canonical strict page-owner resolver, with actual verified operator claims checked against recognized validator bindings. `conflict` has no single `owner`; it is not unclaimed. `uncovered_validator_count` counts distinct bound validators not covered by the resolved claims. `wallet_claim_possible` is server-computed using existing chain claim support.
-- The directory read admits at most **5000 binding rows**, not 5000 returned pages. Exceeding this bound is `503 bcc_unavailable`, not a truncated directory or partial counts. Unavailable ownership/identity reads also return `503`.
+- **v1.NEXT, `owner_unreadable`:** `true` when this page's verified owner claim references a record that cannot be resolved: the claimant's account or the claim row is gone, or the claim no longer matches the page's bindings. That row then has `owner: null` whatever `state` says (`state` still comes from the claims), and `uncovered_validator_count` counts the bound validators that no claim row names: a claim whose row is gone covers nothing, while one whose row exists covers the validator it names, even if its account is gone or it no longer matches the page. Every other row has `false`. The page's `GET …/relationships` still answers `503 bcc_unavailable` and its owner actions stay unavailable until the record is repaired, so clients render the row as "owner record missing" and offer no owner action. The server logs the page ID and the reason, and counts it as `validator_relationships/directory_owner_unreadable`.
+- The directory read admits at most **5000 binding rows**, not 5000 returned pages. Exceeding this bound is `503 bcc_unavailable`, not a truncated directory or partial counts. A failed ownership or identity READ also returns `503`; one page's inconsistent owner record does not (v1.NEXT, `owner_unreadable` above).
 - **Mapping:** `AdminValidatorReadEndpoint::directory` → `AdminValidatorReadService::directory`, reusing strict claim resolution.
 
 #### `GET /bcc/v1/admin/validator-pages/:pageId/relationships`
@@ -10298,6 +10300,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-02 — additive — staff validator directory: one inconsistent owner record no longer fails the whole page (`owner_unreadable`)
+
+Ships with simontx1983/bcc-trust#939. Admin-only route.
+
+- **What changed:** `GET /bcc/v1/admin/validator-pages` items gain `owner_unreadable: boolean`. A page whose verified owner claim references a record that cannot be resolved (the claimant's account or the claim row is gone, or the claim no longer matches the page's bindings) used to make the WHOLE directory answer `503`. Now that row alone has `owner: null` and `owner_unreadable: true`, and every other row loads as before with `owner_unreadable: false`.
+- **Unchanged:** a failed READ still answers `503` for the whole directory; that page's `GET …/relationships` and its owner actions stay `503`/unavailable until the record is repaired; `state` still comes from the claims; every other field, the facets and the totals.
+- **Clients:** add `owner_unreadable: boolean` to the directory item type (`src/lib/api/types.ts`) and render such a row as "owner record missing", with no owner action. A client that ignores the field shows the row with no owner.
 
 ### v1.NEXT — 2026-12-02 — additive — FeedItem `permissions.can_view_analytics` (F-324)
 
