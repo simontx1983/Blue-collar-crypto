@@ -10548,7 +10548,6 @@ Ships with bcc-trust **#882**, after bcc-search's `kind` (F-589). bcc-trust only
 - **`GET /search` `type`, doc corrected:** it is a PeepSo page-category slug (one of the `categories` slugs), not a page kind. To filter by kind, use `kind`.
 - **Unchanged:** the suggestion shape, the All-scope allocation, `incomplete`, and the member and community verticals.
 
-### v1.244 — 2026-11-24 — display change — holder and delegator communities read "GROUP" (F-100)
 ### v1.244 — 2026-11-24 — display change — holder and delegator communities read "GROUP" (F-579 row 12; F-588)
 
 Ships with bcc-trust #883 **and** bcc-search #52. ⚠⚠ Both plugins must go out
