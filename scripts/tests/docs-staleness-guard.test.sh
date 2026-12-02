@@ -562,6 +562,64 @@ else
   ok "nothing was counted as excused"
 fi
 
+# ── 17. the member match is EXACT: whole-word and case-sensitive ─────────
+CASES=$((CASES + 1))
+echo "case 17: a prefix of a real member, and a wrong-case member, are both reported"
+R="$TMP/exact"; make_root "$R" trees
+# The fixture's Logger declares warning() and nothing else.
+printf '# E\n\nPrefix: `Logger::warn()`.\nWrong case: `Logger::WARNING()`.\nReal: `Logger::warning()`.\n' \
+  > "$R/docs/e.md"
+OUT="$(run_guard "$R")"
+# ⚠⚠ BOTH OF THESE PASSED SILENTLY under the old substring match
+# (`stripos($hay, $member) === false`): "warn" is inside "warning", and
+# stripos ignores case. The failure direction was to MISS drift, so these
+# two assertions are the whole point of the exact match.
+if echo "$OUT" | grep -q "Logger::warn is not in"; then
+  ok "a prefix of a real member is reported"
+else
+  fail "a prefix of a real member was satisfied by the longer name"
+fi
+if echo "$OUT" | grep -q "Logger::WARNING is not in"; then
+  ok "a wrong-case member is reported"
+else
+  fail "a wrong-case member was satisfied case-insensitively"
+fi
+# ⚠ THE CONTROL. Without it, "always report" passes both assertions above
+# and the guard becomes noise on every correct citation in the corpus.
+if echo "$OUT" | grep -q "Logger::warning is not in"; then
+  fail "the real member was reported — exact matching is too strict"
+else
+  ok "the real member is still accepted"
+fi
+
+# ── 18. an unreadable owning file DECLINES with a reason ─────────────────
+CASES=$((CASES + 1))
+echo "case 18: an empty or unreadable owning file is counted as not checked, not as checked"
+R="$TMP/unreadable"; make_root "$R" trees
+: > "$R/app/public/wp-content/plugins/bcc-core/src/Log/Hollow.php"
+printf '# U\n\n`Hollow::anything()` names a file we cannot read.\n' > "$R/docs/u.md"
+OUT="$(run_guard "$R")"
+# ⚠ A finding drawn from a file that was never read would be a confident
+# wrong answer, so the guard declines...
+if echo "$OUT" | grep -q "Hollow::anything"; then
+  fail "reported a finding from a file it could not read"
+else
+  ok "declines rather than guessing"
+fi
+# ...but ⭐ it must not count as CHECKED either, which is what the old
+# `$hay !== ''` guard did: the "symbols checked" total silently included
+# files that were never read.
+if echo "$OUT" | grep -qE "[1-9][0-9]* unreadable file"; then
+  ok "counted with a reason"
+else
+  fail "an unreadable file was not attributed in the breakdown"
+fi
+if echo "$OUT" | grep -q "UNATTRIBUTED"; then
+  fail "the not-checked breakdown stopped summing"
+else
+  ok "the breakdown still sums"
+fi
+
 echo "────────────────────────────────────────────────────────────────────"
 if [ "$FAILED" -eq 0 ]; then
   echo "PASS: $CASES case(s), all assertions held."

@@ -357,6 +357,7 @@ $counts = [
     'sym_ambiguous'    => 0,
     'sym_no_trees'     => 0,
     'sym_placeholder'  => 0,
+    'sym_unreadable'   => 0,
     'sym_historical'   => 0,
     'lines_in_fence'   => 0,
 ];
@@ -687,9 +688,42 @@ foreach ($docFiles as $rel) {
                 continue;
             }
 
-            $counts['symbols']++;
             $hay = (string) @file_get_contents($REPO_ROOT . '/' . $owner[0]);
-            if ($hay !== '' && stripos($hay, $sym['member']) === false) {
+            if ($hay === '') {
+                // ⚠ Unreadable or empty. A confident finding drawn from a
+                // file we could not read is worse than no finding, so this
+                // still declines — but it is now counted WITH a reason
+                // instead of being tallied as CHECKED, which is what the
+                // old `$hay !== ''` guard did: the "symbols checked" figure
+                // silently included files that were never read.
+                $counts['symbols_unchecked']++;
+                $counts['sym_unreadable']++;
+                continue;
+            }
+
+            $counts['symbols']++;
+
+            // ⚠⚠ EXACT MEMBER MATCH, case-sensitive and whole-word.
+            //
+            // This was `stripos($hay, $member) === false` — a
+            // case-insensitive SUBSTRING search over the file's whole text.
+            // Note which way that failed: it made the guard MISS drift, not
+            // invent it. `Logger::warn()` was satisfied by `warning()`, and
+            // `Logger::WARNING()` by `warning()`, so a citation could name a
+            // member that does not exist and read as present.
+            //
+            // ⚠ Expect this to ADD findings on the real corpus. That is the
+            // point, and it is safe precisely because the guard is
+            // report-only: it cannot turn a merge red, so a burst of newly
+            // visible drift is information rather than an outage.
+            //
+            // ⚠ WHAT IT STILL CANNOT SEE: a member named only in a COMMENT
+            // reads as present, because the haystack is raw file text. A
+            // comment-stripping pass would need `token_get_all` for PHP and
+            // something else for the `.ts`/`.tsx` files this index also
+            // covers, so it is deliberately left as a follow-up rather than
+            // half-done for one language.
+            if (preg_match('/\b' . preg_quote($sym['member'], '/') . '\b/', $hay) !== 1) {
                 finding($rel, $lineNo, 'missing-symbol', sprintf(
                     '%s::%s is not in %s',
                     $sym['class'],
@@ -818,16 +852,18 @@ printf(
 // contradicted, because the guard did not print it.
 $symReasons = $counts['sym_no_class'] + $counts['sym_no_file']
     + $counts['sym_ambiguous'] + $counts['sym_no_trees']
-    + $counts['sym_placeholder'] + $counts['sym_historical'];
+    + $counts['sym_placeholder'] + $counts['sym_historical']
+    + $counts['sym_unreadable'];
 printf(
     "  symbols not checked: %d no class in the citation, %d no file of that name, %d ambiguous name, "
-    . "%d sibling tree absent, %d annotated placeholder, %d annotated historical.\n",
+    . "%d sibling tree absent, %d annotated placeholder, %d annotated historical, %d unreadable file.\n",
     $counts['sym_no_class'],
     $counts['sym_no_file'],
     $counts['sym_ambiguous'],
     $counts['sym_no_trees'],
     $counts['sym_placeholder'],
-    $counts['sym_historical']
+    $counts['sym_historical'],
+    $counts['sym_unreadable']
 );
 
 // ⚠⚠ THE HAND-WRITTEN EXCEPTIONS GET THEIR OWN LINE, so nobody has to read
