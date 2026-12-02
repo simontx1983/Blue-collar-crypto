@@ -823,7 +823,7 @@ foreach (($dm["degradation_metrics"]["subsystems"] ?? []) as $name => $events) {
 
 - `throttle` (1 event — `activation`; every switch into rate-limit fail-closed mode)
 - `null_trust_read` (3 events — `activation`, plus the fail-closed `is_suspended` and `lock_active_vote_for_dispute`) + 9 other `null_*` NullService activations (each a single `activation` event; listed by name in `scripts/subsystem-count-allowlist.php`)
-- `peepso_absence` (23 events — the newest two are F-542, 2026-11-24, bcc-core `OrphanedPostRepair`: `orphan_repair_unconfirmed` (a post the hijack guard destroyed, whose removal could not be CONFIRMED because the read that would confirm it is the read that had already failed, so a pinned best-effort trash ran and a bounded retry was queued) and `orphan_repair_abandoned` (that retry gave up with the post still unconfirmed). ⚠ Neither event means "the post is still there" — only that nobody could prove it is gone, so both need the §12.3 check rather than a count alone; expected steady state zero)
+- `peepso_absence` (23 events — the newest two are F-542, 2026-11-24, bcc-core `OrphanedPostRepair`: `orphan_repair_unconfirmed` (a post the hijack guard destroyed, whose removal could not be CONFIRMED because the read that would confirm it is the read that had already failed, so a pinned best-effort trash ran and a bounded retry was queued) and `orphan_repair_abandoned` (that retry gave up with the post still unconfirmed). Since the F-615 follow-up the same two events also count the repair's draft target: a group post left published outside its group, put back to draft; the log line's `target` field tells them apart. ⚠ Neither event means "the post is still there" — only that nobody could prove it is gone, so both need the §12.3 check rather than a count alone; expected steady state zero)
 - `search_lkg` (2 events)
 - `search_ft_index` (1 event — FT-eligible query served by title-prefix fallback because the FULLTEXT index is missing; added 2026-07-19)
 - `search_trust` (1 event — `enrichment_unavailable`; a search or trending result served WITHOUT trust enrichment: text-only ranking, no impersonation guard; tagged `system_degraded`, cached 10 s, never as LKG; added 2026-11-11, F-24)
@@ -875,29 +875,48 @@ curl -s "http://blue-collar-crypto-custom.local/wp-json/bcc/v1/system/health" | 
 ### 12.3 Orphaned-post repair — unconfirmed lines must be chased by hand
 
 `orphan_repair_unconfirmed` and `orphan_repair_abandoned` count something no
-other subsystem does: a post the platform tried to remove and **could not
-prove it removed**. `AsyncDispatcher::scheduleSingle()` returns `void`, so a
-retry that was never queued leaves NO trace in the queue. The file log is the
-only durable record, which is why `OrphanedPostRepair` writes it **before** it
-touches the database or the scheduler.
+other subsystem does: a post the platform tried to take out of view and
+**could not prove it did**. `AsyncDispatcher::scheduleSingle()` returns
+`void`, so a retry that was never queued leaves NO trace in the queue. The
+file log is the only durable record, which is why `OrphanedPostRepair` writes
+it **before** it touches the database or the scheduler.
+
+The repair has two targets, and each log line names its own in a `target`
+field:
+- **`trash`:** a post the platform refused to serve and tried to destroy (F-542). Lines written before the `target` field existed are all this kind.
+- **`draft`:** a group post that was published but could not be attached to its group, and could not be put back to draft either (F-615 follow-up, private tracker). The repair puts it back to draft, so the author's work is kept.
 
 ```bash
 # PROD logs live under domains/<site>/bcc-logs; STAGING under public_html/bcc-logs.
 # The filename carries a per-site secret, so glob it — never print or paste it.
 grep -h 'orphaned post repair' bcc-logs/bcc-*.log bcc-logs/bcc-*.log.*.old 2>/dev/null \
   | grep -oE '"post_id":[0-9]+' | sort -u
+# Which of those are draft-target leads:
+grep -h 'orphaned post repair' bcc-logs/bcc-*.log bcc-logs/bcc-*.log.*.old 2>/dev/null \
+  | grep '"target":"draft"' | grep -oE '"post_id":[0-9]+' | sort -u
 ```
 
 **Expected:** no output.
 
 **Failure means:** each `post_id` printed is a **lead, not a verdict**. Check
-that post's current status and act on it:
+that post's current status and act on it. For a **trash-target** lead (every
+lead not in the second list):
 
 | current status | what it means | action |
 |---|---|---|
 | no such post | the repair, or the original destroy, worked after all | none |
 | `trash` | the repair worked on a later attempt | none |
 | anything else | ⛔ a live orphan — a post the guard refused to serve, still published | trash it by hand, then find out why five attempts could not |
+
+For a **draft-target** lead, also check whether the post is in a group
+(`wp post meta get <post_id> peepso_group_id`, a positive id):
+
+| current status | what it means | action |
+|---|---|---|
+| `draft` | the repair worked | none |
+| no such post, or `trash` | removed by someone; the repair never brings back a trashed post | none |
+| `publish`, in a group | the author published it properly afterwards | none |
+| `publish` with no group, or anything else | ⛔ still readable outside its group | set it to draft by hand (status only; keep its content), then find out why five attempts could not |
 
 ⚠⚠ **Do NOT read "no `orphan_repair_abandoned`" as "resolved."** A retry chain
 can stop without ever abandoning: if the *reschedule* fails, the chain simply
@@ -909,7 +928,10 @@ it.
 from the first unconfirmed outcome. An administrator who deliberately restores
 one of these posts inside that window should expect it to be re-trashed by a
 pending attempt; restore it after the window, or confirm the chain has ended
-first.
+first. A draft-target chain is different: it leaves a post alone once it is a
+draft, in the trash, or published in a group. So an author who publishes the
+post properly inside the window keeps it published. A post that has no group
+yet still goes back to draft.
 
 ---
 
