@@ -20,7 +20,8 @@
 // Commands the shell runs on the way are checked the same way: command substitutions
 // ($(…), `…`, and the expansions in an unquoted heredoc), PowerShell ( ), $( ) and
 // { } blocks, eval, Invoke-Expression, bash/sh -c, cmd /c, powershell/pwsh -Command or
-// -EncodedCommand, gh alias set, and scripts/run-logged.sh. Nesting deeper than 8
+// -EncodedCommand, gh alias set, and scripts/run-logged.sh. Runner options are
+// parsed before checking the command they wrap. Nesting deeper than 8
 // levels, or a command that expands into too many commands to check, is blocked.
 //
 // REPORTS ONLY (never blocks): a test/lint/type-check command piped into
@@ -42,9 +43,10 @@
 // a command (eval "$(…)", bash -c "$(… | base64 -d)", source <(…)); brace expansion
 // (environment{s,}); word splitting of a variable's value (X="DELETE …"; gh api -X $X);
 // the values of positional parameters. A `gh api` endpoint built from variables is checked
-// on its literal parts, and a non-GET call with a variable where a protected path could
-// go is blocked. Windows PowerShell's `curl`/`wget` aliases are read
-// as Invoke-WebRequest only in a PowerShell command or next to -Uri, so from Bash,
+// on its literal parts. Unverifiable writes to protected paths are blocked,
+// including Actions writes whose operation is unresolved. Windows PowerShell's
+// `curl`/`wget` aliases are read as Invoke-WebRequest only in a PowerShell
+// command or next to -Uri, so from Bash,
 // `curl -Me Delete <url>` is read as real curl (which it is there).
 //
 // Manual and test use:  node .claude/hooks/bash-guard.mjs --check '<command>'
@@ -460,11 +462,15 @@ function normalize(words) {
     if (PREFIX_WORDS.has(w) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) { k += 1; continue; }
     if (w === 'function') { k += 2; continue; }     // function NAME { …; }: the body is a command
     if (Object.hasOwn(RUNNERS, w)) {
+      const runner = RUNNERS[w];
       k += 1;
       while (k < words.length && words[k].startsWith('-')) {
         if (words[k] === '--') { k += 1; break; }
         const opt = words[k];
-        const takesValue = (opt.length === 2 && RUNNERS[w].short.includes(opt[1])) || RUNNERS[w].long.includes(opt);
+        // The first short option that takes a value owns the rest of the
+        // token. It consumes the next word only when it ends the cluster.
+        const shortValueAt = opt.startsWith('--') ? -1 : [...opt].findIndex((flag) => runner.short.includes(flag));
+        const takesValue = runner.long.includes(opt) || shortValueAt === opt.length - 1;
         k += takesValue ? 2 : 1;
       }
       // `watch 'cmd args'` hands a single string to sh -c.
@@ -674,7 +680,7 @@ function ghViolations(allArgs, ctx) {
     }
     const effective = method ?? (hasBody ? 'POST' : 'GET');
     if (endpoint) v.push(...protectedWrite(`gh api ${effective} ${endpoint}`, endpoint, effective));
-    if (endpoint && effective !== 'GET' && effective !== 'HEAD' && endpointUnchecked(endpoint)) {
+    if (endpoint && effective !== 'GET' && effective !== 'HEAD' && endpointUnchecked(endpoint, effective)) {
       v.push(`\`gh api ${effective} ${endpoint}\` writes to an endpoint the shell fills in, which this hook cannot check; write the endpoint out`);
     }
     if (endpoint === 'graphql' || /\/graphql(\?|$)/.test(endpoint ?? '')) {
@@ -687,8 +693,8 @@ function ghViolations(allArgs, ctx) {
 // Collections whose items are never protected settings: a variable naming an item in
 // one (pulls/$n, git/refs/heads/$b) can't point a write at a protected endpoint.
 const SAFE_PARENTS = new Set(['pulls', 'issues', 'comments', 'reviews', 'requested_reviewers', 'labels', 'milestones',
-  'releases', 'git', 'refs', 'heads', 'tags', 'statuses', 'check-runs', 'check-suites', 'assignees', 'contents', 'commits',
-  'runs', 'jobs', 'artifacts', 'caches', 'workflows']);           // a run's pending_deployments is matched literally
+  'releases', 'git', 'refs', 'heads', 'tags', 'statuses', 'check-runs', 'check-suites', 'assignees', 'contents', 'commits']);
+const ACTIONS_ITEM_PARENTS = new Set(['runs', 'jobs', 'artifacts', 'caches', 'workflows']);
 // What can follow environments/<name> or branches/<b>/protection: a variable repo followed by
 // one of these could be writing an environment's secrets, variables or branch rules, or a
 // branch's protection.
@@ -698,11 +704,18 @@ const BRANCH_PROTECTION_PARTS = ['required_status_checks', 'required_pull_reques
 const ENV_CHILDREN = new Set(['secrets', 'variables', 'deployment-branch-policies', 'deployment_protection_rules',
   ...BRANCH_PROTECTION_PARTS, 'contexts', 'apps', 'teams', 'users']);
 // A write whose endpoint has a shell variable where a protected path could go.
-function endpointUnchecked(endpoint) {
+function endpointUnchecked(endpoint, method) {
   const segs = endpoint.split('?')[0].split('/').filter((x) => x !== '');
   return segs.some((seg, k) => {
     if (!EXPANSION.test(seg)) return false;
-    if (k > 0 && SAFE_PARENTS.has(segs[k - 1])) return false;
+    const parent = segs[k - 1];
+    if (SAFE_PARENTS.has(parent)) return false;
+    if (ACTIONS_ITEM_PARENTS.has(parent)) {
+      // protectedWrite already checks literal protected segments. Keep item
+      // deletions and require other writes to name a literal operation.
+      const child = segs[k + 1];
+      return method !== 'DELETE' && (child === undefined || EXPANSION.test(child));
+    }
     // repos/<owner>/<repo>/…: a variable owner or repo is fine when a literal part follows
     // that is not something an environment has.
     if (segs[0] === 'repos' && (k === 1 || k === 2)) {
