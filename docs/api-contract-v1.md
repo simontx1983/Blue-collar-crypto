@@ -1246,11 +1246,13 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
     `cover_photo_url`, read through the same cached seam, so a member's
     card and their profile cannot show different covers.
   - **validator / project / creator** — the page's stored cover.
-  - **community** — `null` in v1.NEXT. The key is shape-stable from this
-    release; a group's cover follows in a second change, supplied by the
-    producers rather than read inside the card composer (which is
-    contractually query-free). Until then a community card renders the
-    dot pattern.
+  - **community** — the group's own cover upload. PRODUCER-SUPPLIED:
+    the discovery list and the detail response each read it once per
+    request and pass it in, because the card composer is contractually
+    query-free and a read inside it would be one query per card in a
+    bounded loop. A group with no cover is `null`, and so is a group
+    whose cover could not be read — both render the dot pattern, and
+    the server never guesses a URL.
   - Absolute URL per §1.7, and WP-hosted media in every case — no card
     sends a viewer's browser to a third-party host.
   - ⚠ **No field-level visibility gate, deliberately.** It matches §3.1,
@@ -1365,10 +1367,10 @@ Communities (PeepSo groups: `nft` / `hall` / `system` / `user`) converge onto th
 
 Locked field rules:
 
-- **`cover_photo_url`:** present and `null` as of v1.NEXT — see the
-  §3.2 field rule. A group's own cover follows in a second change,
-  producer-supplied, because this card is composed with zero extra
-  queries.
+- **`cover_photo_url`:** present, and the group's own cover upload as
+  of v1.NEXT — see the §3.2 field rule. Producer-supplied, because
+  this card is composed with zero extra queries; `null` both for a
+  group with no cover and for one whose cover could not be read.
 - **Trust placeholders (shape-stable, never rendered as trust):** communities have no trust system. `trust_score: 0`, `reputation_tier: "neutral"`, `reputation_tier_label: null`, `rank_label: null`, `is_in_good_standing: true`, `flags: []`. The community face does not render a trust dial; the values exist only to keep the envelope shape-stable.
 - **`kicker` = server-owned group-type kicker** (§L5 — supersedes the frontend `KICKER_BY_TYPE` map). Until v1.57 this rode on `tier_label`, overloading a trust field to carry a category word; it now has its own field: `nft` → `"HOLDER GROUP"`, `validator` → `"DELEGATOR GROUP"`, `hall` → by the Hall's kind *(v1.NEXT, topic Halls)*: `"CHAIN HALL"` (a chain Hall), `"TOPIC HALL"` (a topic Hall), `"HALL"` when its kind is unknown (never a guessed kind), `system` → `"SYSTEM COMMUNITY"`, `user` → `"COMMUNITY"`. Unknown kinds fall back to `"COMMUNITY"`.
   *(v1.52: `HOLDERS GROUP` → `HOLDER COMMUNITY` and `SYSTEM GROUP` → `SYSTEM COMMUNITY` as part of the Communities vocabulary convergence — display-only, `type` values unchanged; `validator` added the same release.)*
@@ -10369,16 +10371,15 @@ Ships with bcc-trust #942. Additive: one new route, no change to any existing fi
 - ⚠ **No ids, timestamps or counts in the payload**, and none are coming: timing is the privacy question on this surface, so the list's order is the only time signal and it is coarse by design. Wallet verification, page claims and group joins are excluded outright under the 2026-11-24 rule.
 - ⚠ **A failure is an empty list with 200, never an error.** A client cannot tell a quiet week from an unreadable gate, and both mean *render nothing*. The panel is omitted below five items.
 - The privacy gates are resolved for the anonymous viewer: suspension, §F-02 public-rung visibility, §O4.1 shadow limiting, the target page's visibility, and — for reviews only — the author's §F-341 Reviews switch. Three of those call the existing readers; ⚠ **§F-02 needed a NEW viewer-independent one**, because the house list gate resolves the viewer as the request's user and would have let whoever warmed the shared cache decide what logged-out readers see (§4.36).
-- **A vouch is deliberately not section-gated**: §F-341 has no Vouches section and attestations are public by design (§4.22).
-
+- **A vouch is deliberately not section-gated**: §F-341 has no Vouches section and attestations are public by design (§4.22).
+
 ### v1.NEXT — 2026-12-02 — additive — staff validator directory: one inconsistent owner record no longer fails the whole page (`owner_unreadable`)
 
 Ships with simontx1983/bcc-trust#939. Admin-only route.
 
 - **What changed:** `GET /bcc/v1/admin/validator-pages` items gain `owner_unreadable: boolean`. A page whose verified owner claim references a record that cannot be resolved (the claimant's account or the claim row is gone, or the claim no longer matches the page's bindings) used to make the WHOLE directory answer `503`. Now that row alone has `owner: null` and `owner_unreadable: true`, and every other row loads as before with `owner_unreadable: false`.
 - **Unchanged:** a failed READ still answers `503` for the whole directory; that page's `GET …/relationships` and its owner actions stay `503`/unavailable until the record is repaired; `state` still comes from the claims; every other field, the facets and the totals.
-- **Clients:** add `owner_unreadable: boolean` to the directory item type (`src/lib/api/types.ts`) and render such a row as "owner record missing", with no owner action. A client that ignores the field shows the row with no owner.
-
+- **Clients:** add `owner_unreadable: boolean` to the directory item type (`src/lib/api/types.ts`) and render such a row as "owner record missing", with no owner action. A client that ignores the field shows the row with no owner.
 
 ### v1.NEXT — 2026-12-02 — additive — FeedItem `permissions.can_view_analytics` (F-324)
 
@@ -10389,7 +10390,6 @@ Ships with bcc-trust #941. Merge this right after it.
 - **Shape:** the post-local 2-key entry, with **no `reason_code`**, like every other FeedItem permission (decided 2026-11-24). `FeedItem.permissions` is already `Record<string, FeedItemPermission>` in `bcc-frontend/src/lib/api/types.ts`, so no type change is needed. A client reading an older backend sees the key absent and treats it as `false`.
 - ⚠ On the shared, anonymously hydrated `/feed/hot` page the entry is `false` for every reader, as `can_report` and `can_delete` are there. The panel belongs on the post's own page, which is answered for the viewer.
 - **Unchanged:** the analytics route itself (its auth, its single 404 for a foreign, missing or malformed post, and its response); every other permission.
-
 
 ### v1.NEXT — behaviour change — a group blog whose group details could not be saved stays a draft
 
@@ -10479,7 +10479,9 @@ Ships with bcc-trust #915. No shape change: the same fields, with different answ
 
 ### v1.NEXT — 2026-11-24 — additive — `Card.cover_photo_url` (F-579 row 17)
 
-Ships with bcc-trust. One plugin, no endpoint change.
+Ships with bcc-trust, in two changes to the same field within this
+release: the member and page kinds first, the community kind second.
+One plugin, no endpoint change.
 
 - **§3.2 `Card.cover_photo_url`** (`string|null`, always present): the
   card's cover image, or `null` when there is none. `null` is the
@@ -10488,16 +10490,28 @@ Ships with bcc-trust. One plugin, no endpoint change.
 - **member** reads the same stored cover the profile serves as §3.1's
   `cover_photo_url`, through the same cached seam, so the two surfaces
   cannot disagree. **Pages** read the page's stored cover.
-- **community** is `null` in this release. The key is shape-stable from
-  here; a group's cover follows in a second change, supplied by the
-  producers rather than read inside the card composer, which is
-  contractually query-free.
+- **community** carries the group's own cover upload, PRODUCER-SUPPLIED:
+  the discovery list and the detail response each read it once per
+  request and pass it in, rather than reading inside the card composer,
+  which is contractually query-free — a read there would be one query
+  per card in a bounded loop. `null` both for a group with no cover and
+  for one whose cover could not be read; the server never guesses a URL.
+  ⚠ This arrived as the SECOND of the two changes above. An earlier
+  revision of this entry said community was `null` in this release,
+  which was true of the first change alone and would have shipped as a
+  false statement.
 - ⚠ **No field-level visibility gate**, matching §3.1 — the F-341
   section switches do not cover the profile's cover photo, so adding a
   gate on the card would make the two surfaces contradict each other.
   Whatever hides a member entirely still removes the card upstream.
 - WP-hosted media in every case; no card sends a viewer's browser to a
-  third-party host.
+  third-party host. ⚠⚠ For pages AND groups this is ENFORCED, not
+  assumed: both stored values are full URLs built from `content_url()`
+  at upload time, so a row written before the headless cutover carries a
+  host that may no longer serve the content directory. The server
+  re-emits the path on the CURRENT content origin and refuses anything
+  whose path does not sit under it. One rule, one implementation, three
+  surfaces.
 - **Clients:** additive. A client that ignores the field is unaffected.
 
 ⚠ **A correction to v1.250 (row 16), recorded here rather than by
