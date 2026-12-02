@@ -71,6 +71,37 @@ jobs:
       - name: Dead-file scan
         run: php scripts/dead-file-scan.php
 
+      # ⚠⚠ THE FIRST REPORT-ONLY STEP IN THIS JOB. Every other step here is
+      # blocking; this one must never be. Documentation drift is worth
+      # seeing and is not worth stopping a merge for.
+      #
+      # TWO LAYERS, deliberately: the script exits 0 in report mode whatever
+      # it finds, AND this step carries continue-on-error. Either alone
+      # would do today, but together a later change to one cannot quietly
+      # turn doc drift into a merge blocker.
+      #
+      # ⚠ Do NOT add --strict here. That flag exists for a human at a
+      # terminal, or for promoting this on purpose one day.
+      #
+      # The four sibling checkouts above are what let the repo:path and
+      # cited-symbol classes run at all; run locally in a bare umbrella
+      # worktree they report SKIPPED instead.
+      - name: Docs-staleness report (report-only, never blocking)
+        run: php scripts/docs-staleness-guard.php
+        continue-on-error: true
+        # ⚠ continue-on-error covers a non-zero exit, NOT a hang, and this
+        # step sits in the required guards job. A bound makes "never blocks a
+        # merge" literally true rather than true of exit codes only.
+        timeout-minutes: 2
+
+      # Blocking, unlike the step above. The guard cannot fail CI, so its
+      # own correctness has to be pinned here: every finding type caught on
+      # a fixture that has it, a clean fixture reporting zero, a truncated
+      # tree exiting 1 rather than reporting clean, and the clock injected
+      # so the snapshot cases cannot rot as the calendar moves.
+      - name: Docs-staleness guard regressions
+        run: bash scripts/tests/docs-staleness-guard.test.sh
+
       # Fail-closed regressions for the three guards above. Each must FAIL,
       # not pass over nothing, when a plugin root is missing, a parse yields
       # zero items, or a register_rest_route() site is unresolved. Also pins
