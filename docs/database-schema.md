@@ -872,8 +872,9 @@ BELOW `RetentionHealthSnapshot::DEFAULT_ALARM_THRESHOLD` — a cap above the sha
 watermark makes a healthy table read as permanently overgrown (PostReachRepository
 shipped exactly that bug once). Unlike post_view_dedupe this table holds a real user_id:
 it records a mail the site sent, there is nothing to pseudonymise, and the row goes with
-the member on account erasure: the table is in `UserLifecycleService::deleteUserData()`'s
-purge map, so erasure removes it at once instead of waiting up to two windows for the TTL.
+the member on account erasure: the table is in the purge map
+`UserLifecycleService::onUserDeleted()` hands to `PageReadModelRepository::deleteUserData()`,
+so erasure removes it at once instead of waiting up to two windows for the TTL.
 - user_id · bigint unsigned · NO · PK (wp_users.ID)
 - window_start · datetime · NO · PK (UTC, the weekly slot — not the run time)
 - sent_at · datetime · NO (UTC)
