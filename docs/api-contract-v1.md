@@ -10301,7 +10301,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ### v1.NEXT — 2026-12-02 — additive — FeedItem `permissions.can_view_analytics` (F-324)
 
-Ships with bcc-trust #TRUST_PR. Merge this right after it.
+Ships with bcc-trust #941. Merge this right after it.
 
 - **New FeedItem permission (§3.3):** `permissions.can_view_analytics`, on every FeedItem surface, including `GET /feed/:id`. `{ "allowed": true, "unlock_hint": null }` for the post's **author only**; `{ "allowed": false, "unlock_hint": null }` for everyone else, anonymous included. There is no administrator bypass and no "Sign in to …" hint.
 - **It is the analytics route's own rule** (`GET /me/posts/:id/analytics`, §4). One server-side predicate answers both, so a client that shows the stats panel on `allowed` never offers a panel the route refuses, nor hides one it would serve. Clients never compare the author with the viewer themselves, and never call the route just to learn the answer from a 404.
