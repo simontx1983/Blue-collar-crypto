@@ -63,10 +63,16 @@ value nor any other rendering of the same count — including the `identity_meta
 
 The rule for a surface publishing such a fact: ask the section gate
 `ProfileSectionVisibility::hides()` (bcc-trust `app/Domain/Core/Support/ProfileSectionVisibility.php`) **once**,
-and apply that one answer to every place the response emits the fact.
-Resolving it per-site lets one response apply the switch in one block and not
-another, and the difference is itself a signal — it is what makes a HIDDEN
-section distinguishable from an empty one.
+and apply that one answer to every place **that surface** emits the fact.
+Resolving it per-site within a surface lets one payload apply the switch in one
+block and not another, and the difference is itself a signal — it is what makes
+a HIDDEN section distinguishable from an empty one.
+
+⚠ A response assembled from several surfaces may therefore resolve the switch
+more than once — the profile payload and the member card each resolve it for
+their own copy of the count. What the rule requires is that **every** copy
+answers to the switch, not that one read serves the whole response; see the
+`identity_meta` scope note in the contract's §10 entry.
 
 ## Design consequence
 
