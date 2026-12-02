@@ -2776,6 +2776,17 @@ Full User view-model.
   `live_shift` (recent-activity events for the hero panel), `tabs`
   (counts strip). `reviews` and `disputes` ship as empty arrays in
   V1; lazy-load list endpoints for those tabs land in V1.5.
+- **`identity_meta` has NO FIXED ROW SET.** It is a list of
+  `{label, value}` facts and a client must render whatever rows arrive,
+  in order, rather than expecting a particular label. A row is omitted
+  when its fact is absent (no home Hall, no rank) — and, ⚠ *v1.NEXT
+  (F-612)*, when the member's **VERIFICATIONS** switch hides the fact
+  from this viewer: the "Wallets" row is derived from
+  `verifications.wallets_verified`, so a viewer that section is hidden
+  from receives neither. The strip carries **no marker** distinguishing
+  a row withheld from a row that never applied, by design. The switch is
+  resolved once per response, so the strip and the `verifications` block
+  always agree.
 - **`indexable`** *(v1.228, F-518)*: `true` when a search engine may index this profile page, by the same rule `GET /bcc/v1/sitemap/members` lists members with (§4.33), so a profile is in the sitemap exactly when its page is indexable. It is the anonymous answer whoever asks, the owner included, and `false` whenever a read behind it fails. Clients set the page's robots tag from it and never derive it from `flags`, `profile_visibility` or the handle.
 
   `tabs` entries are `{key, label, count, hidden}`. **v1.49 split:**
@@ -10237,6 +10248,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change (privacy) — the identity strip's wallet count follows the VERIFICATIONS switch (F-612)
+
+Ships with bcc-trust #924. No field name or type changes; one strip row may be absent where it previously was not.
+
+- ⚠⚠ **A viewer the VERIFICATIONS section is hidden from no longer receives the `identity_meta` "Wallets" row** on `GET /bcc/v1/users/:handle`. `verifications.wallets_verified` has reported `0` to that viewer since F-341, but the identity strip published the same count unconditionally — so a single response applied the switch in one block and not the other. The count is a VERIFICATIONS fact, so it now answers to that switch everywhere the response emits it.
+- **No shape change.** `identity_meta` is a label/value strip with **no fixed row set** (§4), so a client already handles a row being absent — it is what a member with no verified wallet sends, and it is exactly what a gated viewer now receives. There is **no `hidden` marker**, deliberately: a marker would tell the viewer that something is hidden, which is the difference the switch exists to remove. `bcc-frontend/src/lib/api/types.ts` is unchanged.
+- ⭐ **The switch is resolved ONCE per response and applied to both blocks.** That is a behavioural guarantee, not an implementation note: an unreadable switch memoizes nothing (see the F-610 entry below), so two separate evaluations could answer differently *inside one response* and reintroduce the mismatch. Resolved once, the strip and `verifications` cannot disagree.
+- **Inherited unchanged from the F-341 gate:** the owner always sees their own strip; a §F-02-exempt admin is unaffected; the exemption resolves for the **viewer being served**, not the signed-in user; and an unreadable switch reports the section hidden, so the row is withheld rather than published on a failed read.
+- **Unchanged:** every other `identity_meta` row (Joined, Home Hall, Rank); `verifications.wallets_verified` itself; and the rule that this count is the only wallet signal permitted to cross a member boundary. ⚠ `docs/wallet-privacy-policy.md` is clarified in the same release: "permitted" is a ceiling on **which** wallet facts may cross, not a licence to publish one ungated.
 
 ### v1.NEXT — behaviour change (privacy) — the section switches and the per-Hall hide list fail closed (F-610)
 

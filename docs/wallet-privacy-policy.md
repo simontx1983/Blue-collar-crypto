@@ -47,6 +47,27 @@ Also forbidden on any non-self surface:
 - the user's **own** wallets, on their own account surface, sourced from the
   session-scoped `GET /me/wallets` — never from another member's profile payload
 
+### ⚠ Permitted is not ungated
+
+Everything in the list above is permitted to **cross a member boundary**. That
+is a statement about the fact's *identifiability* — it cannot be used to
+reconstruct a member↔wallet relationship — and not about whether a given member
+wants it shown. Where a permitted fact is also one of a profile **section's**
+facts, it still follows that member's section switch everywhere it is
+published.
+
+`verifications.wallets_verified` is the worked example. It is a VERIFICATIONS
+fact, so a viewer that section is hidden from receives neither the field's real
+value nor any other rendering of the same count — including the `identity_meta`
+"Wallets" row, which is derived from it (F-612, private tracker).
+
+The rule for a surface publishing such a fact: ask the section gate
+`ProfileSectionVisibility::hides()` (bcc-trust `app/Domain/Core/Support/ProfileSectionVisibility.php`) **once**,
+and apply that one answer to every place the response emits the fact.
+Resolving it per-site lets one response apply the switch in one block and not
+another, and the difference is itself a signal — it is what makes a HIDDEN
+section distinguishable from an empty one.
+
 ## Design consequence
 
 The canonical non-identifying signal already exists and should be the only thing
@@ -59,6 +80,12 @@ verifications.wallets_verified: int
 If a surface needs "does this member have a verified wallet", it uses that. It
 does not receive an array of wallet objects and count them client-side, because
 that requires shipping the wallets.
+
+⚠ **"The only thing crossing" constrains WHICH wallet facts may cross a member
+boundary — not whether this one always does.** It is a ceiling, not a licence:
+the count still answers to the member's VERIFICATIONS switch. See
+[Permitted is not ungated](#-permitted-is-not-ungated) above. This sentence has
+been read the other way in source comments, which is what F-612 corrects.
 
 ## Note on the profile settings migration (2026-07-23)
 
