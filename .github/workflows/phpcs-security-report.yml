@@ -58,17 +58,27 @@ jobs:
         working-directory: scripts/phpcs
         run: composer install --no-interaction --no-progress --no-ansi
 
+      # `shell: bash` runs this with `-eo pipefail`, so a PHPCS processing
+      # error (report.sh exits 3 or more) turns the step red instead of
+      # being hidden by `tee`. Every plugin is still counted first: each
+      # status is kept in `rc`, and the group exits with it. The group is
+      # the subshell on the left of the pipe, so `exit` has to be inside
+      # it for pipefail to see the status. The job stays non-blocking
+      # (continue-on-error, not a required check).
       - name: Counts by sniff (bcc-core, bcc-search, bcc-trust)
+        shell: bash
         run: |
           {
+            rc=0
             echo '## PHPCS security report: counts by sniff'
             echo
             for plugin in bcc-core bcc-search bcc-trust; do
               echo "### ${plugin}"
               echo
               echo '```'
-              bash scripts/phpcs/report.sh ci "app/public/wp-content/plugins/${plugin}"
+              bash scripts/phpcs/report.sh ci "app/public/wp-content/plugins/${plugin}" || rc=$?
               echo '```'
               echo
             done
+            exit "$rc"
           } | tee -a "$GITHUB_STEP_SUMMARY"
