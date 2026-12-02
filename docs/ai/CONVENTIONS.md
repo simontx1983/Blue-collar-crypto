@@ -159,7 +159,7 @@ For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell to
   - The reviewer of each such PR confirms in the review that the diff is version-reference-only.
   - For a **major** version, the reviewer also reads the action's release notes: a major can change behaviour, such as how credentials are handled or the runtime, behind a one-line diff.
   - **Deploy workflows are excluded (owner's decision, 2026-12-01):** a Dependabot PR that touches a deploy workflow (`deploy.yml`, which uses production secrets) is not covered by the standing approval and always needs the owner's OK, even for a version-reference-only change.
-  - Only deploy workflows are excluded. A scheduled workflow that reads production secrets but does not deploy, such as the umbrella's `site-url-guard.yml`, is covered by the standing approval.
+  - A Dependabot PR that touches any other workflow reading production secrets, such as the umbrella's scheduled `site-url-guard.yml`, which doesn't deploy, needs the owner's OK until he rules otherwise.
   - Anything else needs the owner's explicit OK under gate 5.
   - Other Dependabot PRs (npm, composer) are reviewed like any other PR: an independent review recorded on the PR, two for bcc-frontend; the coordinator merges. Nobody merges or closes one without the coordinator.
 - **Audits:** `bash scripts/dependency-audit.sh` runs `composer audit` per plugin and `npm audit` for bcc-frontend against `origin/main`.
