@@ -59,8 +59,10 @@
  *
  *   # With the live DB (adds live-table + live-index drift checks).
  *   # Connection params come from env first, then local-site.json:
- *   BCC_DB_HOST=127.0.0.1 BCC_DB_PORT=10005 \
- *   BCC_DB_USER=root BCC_DB_PASS=root BCC_DB_NAME=local \
+ *   # (the BCC_LOCAL_MYSQL_* values are the ones docs/dev-setup.md sets up)
+ *   BCC_DB_HOST="${BCC_LOCAL_MYSQL_HOST:-127.0.0.1}" BCC_DB_PORT="$BCC_LOCAL_MYSQL_PORT" \
+ *   BCC_DB_USER="$BCC_LOCAL_MYSQL_USER" BCC_DB_PASS="$BCC_LOCAL_MYSQL_PASS" \
+ *   BCC_DB_NAME="${BCC_LOCAL_MYSQL_DB:-local}" \
  *     php scripts/schema-drift-guard.php
  *
  * ── EXIT CODES ────────────────────────────────────────────────────────

@@ -41,6 +41,20 @@ checked where.
 - **[Local by Flywheel](https://localwp.com/)** running this site (`Blue Collar Crypto`,
   host `blue-collar-crypto-custom.local`). Bundled services on this install:
   **PHP 8.2.30**, **MySQL 8.0.35**, nginx, Mailpit (catches outbound mail).
+- **Local database settings for the `mysql` MCP server** (Claude Code only). `.mcp.json` reads
+  them from your environment, so no database login is kept in the repo. Set these as user
+  environment variables, then restart your editor or terminal (a new variable only reaches
+  programs started after it is set):
+  - `BCC_LOCAL_MYSQL_PORT`: the port on Local's **Database** tab. Local can change it, so update
+    the variable if the `mysql` server stops connecting.
+  - `BCC_LOCAL_MYSQL_USER` and `BCC_LOCAL_MYSQL_PASS`: the user and password on the same tab.
+  - Optional: `BCC_LOCAL_MYSQL_HOST` (default `127.0.0.1`) and `BCC_LOCAL_MYSQL_DB` (default
+    `local`).
+
+  If a variable is missing, Claude Code warns about it in `claude mcp list` and `/mcp`, but still
+  starts the server with the unexpanded `${...}` text, so the server can't reach the database
+  until you set the variable. Nothing else is affected. The server stays read-only: its
+  `ALLOW_*` flags are kept in `.mcp.json`.
 - **Composer** (for the PHP plugins) and **Node 20+** / npm (for the frontend).
 - **wp-cli** — Local ships `wp-cli.phar` under its data dir. The portable invocation (and the
   Windows/Local path-hash gotcha) is documented in
@@ -129,8 +143,8 @@ CI is **two-tier**, because the repos are separate. Full detail: [ci-topology.md
 
 - **Per-repo "real" gates live in each code repo's own CI:** `bcc-trust` runs PHPStan L8 +
   PHPUnit + arch-guardrails + a MySQL-backed integration job; `bcc-core` runs PHPStan L8 +
-  PHPUnit; `bcc-frontend` runs `tsc` + `next lint` + Vitest; `bcc-search` has **no** test/type
-  CI of its own (only the notify shim).
+  PHPUnit; `bcc-frontend` runs `tsc` + `next lint` + Vitest; `bcc-search` runs PHP syntax,
+  PHPStan L8 and PHPUnit in its own CI (plus a deploy-workflow guard).
 - **The umbrella repo owns the cross-repo static guards** (contract-parity, subsystem-count,
   cadence-pressure, dead-file). It reassembles the WP layout in the runner so these
   path-spanning scripts work.
@@ -148,12 +162,13 @@ them — link them):
 
 | You want… | Read |
 |---|---|
+| Orientation for an AI agent or new engineer (system picture, decisions, conventions, handoff) | [ai/README.md](ai/README.md) |
 | Verify any subsystem / diagnose a failure | [GOLDEN_PATHS.md](GOLDEN_PATHS.md) (evergreen runbook) |
 | Architecture / which Domain owns what | [domain-seams.md](domain-seams.md) |
 | Canonical implementation patterns | [pattern-registry.md](pattern-registry.md) |
 | Domain language (trust tier, rank, vouch, …) | [glossary.md](glossary.md) |
 | REST API contract (envelope, errors, view-models) | [api-contract-v1.md](api-contract-v1.md) |
-| **Coding standards** (§1–§11 guardrails) | [root CLAUDE.md](../CLAUDE.md) + [bcc-trust CLAUDE.md](../app/public/wp-content/plugins/bcc-trust/CLAUDE.md) + the `scripts/*guard*` checks |
+| **Coding standards** (§1–§11 guardrails) | [ai/CONVENTIONS.md](ai/CONVENTIONS.md) (tracked home of §1–§9) + [root CLAUDE.md](../CLAUDE.md) (§11) + the `scripts/*guard*` checks |
 | wp-config constants / env vars | [environment.md](environment.md) |
 | CI / what blocks merge where | [ci-topology.md](ci-topology.md) |
 | Cron jobs | [cron-registry.md](cron-registry.md) |
@@ -161,6 +176,9 @@ them — link them):
 | Current debt / what's parked | [TODO.md](TODO.md) |
 | Historical audits & shipped plans | [archive/](archive/) |
 
-> There is intentionally **no** separate "architecture map" or "coding standards" doc — those
-> already live in `domain-seams.md`/`pattern-registry.md` and the two `CLAUDE.md` files
-> respectively. Per §11 (cross-codebase reuse), we link the source of truth rather than fork it.
+> [`docs/ai/`](ai/README.md) is a **map layer**, not a second source of truth: its
+> ARCHITECTURE page gives the system-wide picture and links `domain-seams.md` /
+> `pattern-registry.md` for detail, and its CONVENTIONS page is the tracked home of the
+> backend §1–§9 rules (previously only in the gitignored `bcc-trust/CLAUDE.md`, invisible to
+> fresh clones). Per §11 (cross-codebase reuse), it links the canonical docs rather than
+> forking them — when the two disagree, the canonical doc wins and `docs/ai/` gets fixed.

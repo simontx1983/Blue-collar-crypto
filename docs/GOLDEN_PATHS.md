@@ -32,13 +32,16 @@ If a procedure in this document fails on the current branch and you cannot expla
   PHP="<lightning-services>/php-8.2.30+1/bin/win64/php.exe"
   PHPINI="<Local-run-conf>/conf/php/php.ini"
   WPCLI="<Studio/server-files>/wp-cli.phar"
-  "$PHP" -c "$PHPINI" -d mysqli.default_port=10014 "$WPCLI" eval 'echo "ok\n";'
+  # The port is per-site (Local's Database tab); docs/dev-setup.md has you
+  # set it once as BCC_LOCAL_MYSQL_PORT. Unset, this stops with that reason
+  # instead of letting PHP fall back to 3306.
+  "$PHP" -c "$PHPINI" -d mysqli.default_port="${BCC_LOCAL_MYSQL_PORT:?set BCC_LOCAL_MYSQL_PORT, see docs/dev-setup.md}" "$WPCLI" eval 'echo "ok\n";'
   ```
 
   If running into "No such file or directory," the Local paths have changed (Local rotates the conf-dir hash). Use:
   - `find "$HOME/AppData/Roaming/Local" -name "wp-cli.phar"` (Windows)
   - `find "$HOME/Library/Application Support/Local" -name "wp-cli.phar"` (macOS)
-  - The MySQL port is per-site and lives in Local's site UI. Pass via `-d mysqli.default_port=<port>`.
+  - The MySQL port is per-site and lives in Local's site UI (Database tab). Keep `BCC_LOCAL_MYSQL_PORT` set to it (docs/dev-setup.md); the example passes it as `-d mysqli.default_port=…`.
 
   Throughout this document, commands are written as `wp eval '...'` for brevity. Substitute the full PHP+phar invocation if running on Windows.
 
@@ -849,6 +852,7 @@ foreach (($dm["degradation_metrics"]["subsystems"] ?? []) as $name => $events) {
 - `validator_index` (1 event — `solana_shared_identity` (a Solana identity named more than one vote account in `getVoteAccounts`, so its row keeps no `vote_account` and it can't be self-claimed until that resolves; counted once per identity per run); bcc-trust `SolanaFetcher`, F-550, 2026-11-23; expected rare)
 - `cosmos_tx_proof` (3 events — `endpoint_disagreement` (the two proof operators returned different bytes, height, result code or block time for one transaction hash), `network_mismatch` (a proof node or a block header it served named a network other than the pinned one) and `contact_disagreement` (the operators returned different `security_contact` values, so no warning email is sent); bcc-trust `CosmosTxInclusionFetcher`, the validator memo claim's inclusion check. Each leaves the claim "not yet" or the email unsent; expected steady state zero)
 - `validator_memo_claim` (2 events — `crowded_valoper` (a challenge was issued while 5 or more members hold live challenges on the same validator, which looks like a phishing campaign against that operator; the paired warning names the validator; flag for staff) and `valoper_backstop` (a new member was refused because 50 challenges are already live on one validator, the denial-of-service backstop); bcc-core `ValidatorMemoChallenge::issue()`, design A2, 2026-11-24; expected steady state zero for both)
+- `db_transaction` (3 events — `probe_unknown` (the probe could not tell whether a transaction is open, so the write was refused), `nested_start_refused` (code that starts its own transaction was called while one was open, and refused) and `required_missing` (code that must run inside a transaction was called outside one, and refused); for bcc-trust's transaction guard, which will ask bcc-core `DB\TransactionState::current()` (F-599 P3/P4; registered ahead of it). Steady state zero)
 - `wallet_challenge` (1 event — `tx_probe_unknown` (`ChallengeRepository::transactionState()`, the SAVEPOINT / RELEASE probe `consume()` and `consumeInTransaction()` ask first, could not tell whether a transaction is open: any error other than 1305, read by number, so the consume was refused); bcc-core, design A2, 2026-11-24; expected steady state zero; a sustained count means wallet sign-in and linking are failing, a P1)
 
 **Failure means:** A registered subsystem dropped out of the canonical map in `bcc-core/bcc-core.php`. New subsystems wired into `DegradationMetrics::record()` MUST register here — the map is the only place future agents discover which events are even possible.
