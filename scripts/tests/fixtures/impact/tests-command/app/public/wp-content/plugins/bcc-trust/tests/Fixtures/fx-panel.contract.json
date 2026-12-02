@@ -1,0 +1,4 @@
+{
+  "contract": "GET /bcc/v1/fx-panel",
+  "response": {"items": []}
+}

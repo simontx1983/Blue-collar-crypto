@@ -62,8 +62,9 @@ should point at exactly one source-of-truth class or method per concept.
   - bech32 → `BCC\Core\Crypto\Bech32`: `encode()` and a STRICT
     `decode()` (checksum, case, charset, length, padding)
     ([Bech32.php](../app/public/wp-content/plugins/bcc-core/src/Crypto/Bech32.php)).
-    bcc-trust's `Onchain\Support\Bech32` is a lenient older copy;
-    moving it onto core's is an open follow-up.
+    It is the only Bech32 implementation: bcc-trust's lenient
+    `Onchain\Support\Bech32` was removed (simontx1983/bcc-trust#906), and
+    every Cosmos address caller there decodes through this one.
   - Cosmos address from a key → `BCC\Core\Crypto\CosmosAddress::bytesFromPubKey()`
     (RIPEMD-160(SHA-256), or Keccak-256 for the Ethermint chains in
     `ETHERMINT_HRPS`: Injective)
@@ -618,9 +619,9 @@ The platform is intentionally resilient — fail-closed throttles, fail-open cac
 
   **Currently wired** (Phases 1 + 1.5 + 1.6 observability initiative, 2026-05-09):
 
-  - `throttle` / `activation` — every transition into rate-limit fail-closed mode (bcc-core `Throttle::markSharedDegraded`).
+  - `throttle` / 1 event (`activation`) — every transition into rate-limit fail-closed mode (bcc-core `Throttle::markSharedDegraded`).
   - **NullService activations** — every fallback NullObject in `bcc-core/src/NullServices/*` records when bcc-trust isn't bound. 10 of 11 NullServices instrumented (the 11th, `NullRecalcQueueRead`, returns null which the inline health endpoint already detects as `recalcSource: 'unavailable'`):
-    - `null_trust_read` / `activation` (4 read methods) + `is_suspended` (fail-closed) + `lock_active_vote_for_dispute` (fail-closed). Per-method events because security postures differ. (The `eligible_panelists` event retired with the §D5 panel and `TrustReadServiceInterface::getEligiblePanelistUserIds` — Rank Phase 6.)
+    - `null_trust_read` / 3 events: `activation` (4 read methods) + `is_suspended` (fail-closed) + `lock_active_vote_for_dispute` (fail-closed). Per-method events because security postures differ. (The `eligible_panelists` event retired with the §D5 panel and `TrustReadServiceInterface::getEligiblePanelistUserIds` — Rank Phase 6.)
     - `null_dispute_adjudication`, `null_score_read`, `null_score_contributor`, `null_page_owner`, `null_wallet_link_read`, `null_wallet_link_write`, `null_wallet_signal_write`, `null_onchain_data_read`, `null_trending_data` — all use a single `activation` event per service. The "is this NullService active?" signal is operationally useful; per-method breakdown is recoverable from logs.
   - `peepso_absence` / 23 events — every BCC writer/repo on the PeepSo boundary contributes a unique event name (the eight F-272 group request/invite doors share one, `group_writer_pending`; added 2026-11-12 with `group_writer_create`, which `createPlainGroup` had recorded since V1.6 without being registered, so /system/health never showed it — a bcc-core test now fails on any recorded event missing from the map). Phase 1.5 (2026-05-09) expanded coverage to all 18 V-11 guards across `bcc-core/src/PeepSo/*` + `bcc-core/src/Repositories/PeepSoMessageRepository`; Rank Phase 7 (2026-08-04) added `group_writer_transfer` (`PeepSoGroupWriter::transferOwnership`, the §21.2 community-custody write), 18 → 19; F-542 (2026-11-24) added `orphan_repair_unconfirmed` and `orphan_repair_abandoned` (`bcc-core/src/PeepSo/OrphanedPostRepair`, the bounded repair behind `PeepSoAddPostGuard::failClosedIfHijacked()`: that path destroys a post it cannot vouch for and cannot read whether the destroy worked, because it is reached BECAUSE a read already failed — `orphan_repair_unconfirmed` is recorded when the destroy could not be confirmed, so a pinned best-effort trash ran and a bounded retry was queued; `orphan_repair_abandoned` when that retry gave up with the post still unconfirmed. An UNREADABLE confirmation counts as unconfirmed and queues, so neither event means "the post is still there" — only that nobody could prove it is gone), 21 → 23. Events: `status_writer_create`, `comment_writer_add`, `gif_writer_create`, `photo_writer_create`, `follow_writer_follow`, `follow_writer_unfollow`, `group_writer_join`, `group_writer_leave`, `group_writer_transfer`, `group_writer_create`, `group_writer_pending`, `notification_writer_send`, `reaction_writer_set`, `reaction_writer_remove`, `message_writer_send_new`, `message_writer_send_in_conversation`, `message_repo_unread_count`, `message_repo_is_participant`, `message_repo_root_conversation_id`, `message_repo_participants`, `message_repo_mark_viewed`, `orphan_repair_unconfirmed`, `orphan_repair_abandoned`. Counter is per-call (not dedup'd) so `/system/health` shows "the comment writer silently no-opped 1247 times in the last hour" not "we logged it once."
   - `search_lkg` / `served`, `search_lkg` / `unavailable_503` — bcc-search breaker-tripped responses (`SearchController::breakerTrippedResponse`).
@@ -793,12 +794,12 @@ The two-counter-class split is intentional and not a §V.17–§V.21 violation �
 ## Operational patterns
 
 - **Production-cron staleness detection** (admin notice + degraded
-  banner when `DISABLE_WP_CRON !== true` AND a critical hook is
+  banner when `DISABLE_WP_CRON` **is** set AND a critical hook is
   overdue) →
-  `BCC\Trust\Core\Services\CronService::admin_notices` lines 690–705
-  ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CronService.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CronService.php#L690-L705)).
-  Mirrored at [`bcc-trust.php#L1175-L1180`](../app/public/wp-content/plugins/bcc-trust/bcc-trust.php#L1175)
-  and [`DisputeScheduler.php#L857-L870`](../app/public/wp-content/plugins/bcc-trust/app/Domain/Disputes/Services/DisputeScheduler.php#L857).
+  `BCC\Trust\Core\Services\CronService::systemRequirementsNotice`
+  ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CronService.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CronService.php)).
+  Mirrored at [`bcc-trust.php#L2705-L2725`](../app/public/wp-content/plugins/bcc-trust/bcc-trust.php#L2705)
+  and [`DisputeScheduler.php#L667-L683`](../app/public/wp-content/plugins/bcc-trust/app/Domain/Disputes/Services/DisputeScheduler.php#L667).
   Pattern: detect `DISABLE_WP_CRON`, check `wp_next_scheduled($hook)
   < time() - $threshold`, render notice with `*/N * * * * curl -s
   {site_url}/wp-cron.php?doing_wp_cron >/dev/null 2>&1`. Threshold
@@ -936,7 +937,7 @@ Standard buckets (per-user, 60s window):
 | Irreversible (account delete) | 3 |
 
 Pattern is established at
-`WalletController::rest_unlink_wallet`, `AuthEndpoint::walletLink`,
+`WalletController::rest_unlink_wallet`, `WalletAuthController::walletLink`,
 and across all 10 endpoints touched in commit `6c78b87`.
 
 **3. Storage idempotency is the canonical replay defense.** Prefer

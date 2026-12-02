@@ -1,0 +1,6 @@
+{
+  "scripts": {
+    "test": "phpunit",
+    "test:integration": "phpunit -c phpunit-integration.xml.dist"
+  }
+}

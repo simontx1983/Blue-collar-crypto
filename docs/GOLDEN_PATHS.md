@@ -32,13 +32,16 @@ If a procedure in this document fails on the current branch and you cannot expla
   PHP="<lightning-services>/php-8.2.30+1/bin/win64/php.exe"
   PHPINI="<Local-run-conf>/conf/php/php.ini"
   WPCLI="<Studio/server-files>/wp-cli.phar"
-  "$PHP" -c "$PHPINI" -d mysqli.default_port=10014 "$WPCLI" eval 'echo "ok\n";'
+  # The port is per-site (Local's Database tab); docs/dev-setup.md has you
+  # set it once as BCC_LOCAL_MYSQL_PORT. Unset, this stops with that reason
+  # instead of letting PHP fall back to 3306.
+  "$PHP" -c "$PHPINI" -d mysqli.default_port="${BCC_LOCAL_MYSQL_PORT:?set BCC_LOCAL_MYSQL_PORT, see docs/dev-setup.md}" "$WPCLI" eval 'echo "ok\n";'
   ```
 
   If running into "No such file or directory," the Local paths have changed (Local rotates the conf-dir hash). Use:
   - `find "$HOME/AppData/Roaming/Local" -name "wp-cli.phar"` (Windows)
   - `find "$HOME/Library/Application Support/Local" -name "wp-cli.phar"` (macOS)
-  - The MySQL port is per-site and lives in Local's site UI. Pass via `-d mysqli.default_port=<port>`.
+  - The MySQL port is per-site and lives in Local's site UI (Database tab). Keep `BCC_LOCAL_MYSQL_PORT` set to it (docs/dev-setup.md); the example passes it as `-d mysqli.default_port=…`.
 
   Throughout this document, commands are written as `wp eval '...'` for brevity. Substitute the full PHP+phar invocation if running on Windows.
 
@@ -64,7 +67,7 @@ echo "Expected: 604800 (7 days) for V1." . PHP_EOL;
 
 **Expected:** `JWT TTL_SECONDS = 604800 (7.0 days)`.
 
-**Failure means:** Someone tightened or relaxed the JWT lifetime without filing a refresh-flow plan. Per `AuthEndpoint::JWT_TTL_SECONDS` docblock, tightening requires (a) `/auth/refresh` endpoint, (b) NextAuth silent-refresh, (c) rotating refresh-token store. None of those exist in V1.
+**Failure means:** Someone tightened or relaxed the JWT lifetime without filing a refresh-flow plan. Per `AuthSupport::JWT_TTL_SECONDS` docblock, tightening requires (a) `/auth/refresh` endpoint, (b) NextAuth silent-refresh, (c) rotating refresh-token store. None of those exist in V1.
 
 ### 1.2 Sign in via the SPA
 
@@ -818,8 +821,8 @@ foreach (($dm["degradation_metrics"]["subsystems"] ?? []) as $name => $events) {
 
 **Expected (verified 2026-05-13):** at minimum these subsystems registered:
 
-- `throttle`
-- `null_trust_read` + 9 other `null_*` NullService activations
+- `throttle` (1 event — `activation`; every switch into rate-limit fail-closed mode)
+- `null_trust_read` (3 events — `activation`, plus the fail-closed `is_suspended` and `lock_active_vote_for_dispute`) + 9 other `null_*` NullService activations (each a single `activation` event; listed by name in `scripts/subsystem-count-allowlist.php`)
 - `peepso_absence` (23 events — the newest two are F-542, 2026-11-24, bcc-core `OrphanedPostRepair`: `orphan_repair_unconfirmed` (a post the hijack guard destroyed, whose removal could not be CONFIRMED because the read that would confirm it is the read that had already failed, so a pinned best-effort trash ran and a bounded retry was queued) and `orphan_repair_abandoned` (that retry gave up with the post still unconfirmed). ⚠ Neither event means "the post is still there" — only that nobody could prove it is gone, so both need the §12.3 check rather than a count alone; expected steady state zero)
 - `search_lkg` (2 events)
 - `search_ft_index` (1 event — FT-eligible query served by title-prefix fallback because the FULLTEXT index is missing; added 2026-07-19)
@@ -851,6 +854,9 @@ foreach (($dm["degradation_metrics"]["subsystems"] ?? []) as $name => $events) {
 - `validator_memo_claim` (2 events — `crowded_valoper` (a challenge was issued while 5 or more members hold live challenges on the same validator, which looks like a phishing campaign against that operator; the paired warning names the validator; flag for staff) and `valoper_backstop` (a new member was refused because 50 challenges are already live on one validator, the denial-of-service backstop); bcc-core `ValidatorMemoChallenge::issue()`, design A2, 2026-11-24; expected steady state zero for both)
 - `db_transaction` (3 events — `probe_unknown` (the probe could not tell whether a transaction is open, so the write was refused), `nested_start_refused` (code that starts its own transaction was called while one was open, and refused) and `required_missing` (code that must run inside a transaction was called outside one, and refused); for bcc-trust's transaction guard, which will ask bcc-core `DB\TransactionState::current()` (F-599 P3/P4; registered ahead of it). Steady state zero)
 - `wallet_challenge` (1 event — `tx_probe_unknown` (`ChallengeRepository::transactionState()`, the SAVEPOINT / RELEASE probe `consume()` and `consumeInTransaction()` ask first, could not tell whether a transaction is open: any error other than 1305, read by number, so the consume was refused); bcc-core, design A2, 2026-11-24; expected steady state zero; a sustained count means wallet sign-in and linking are failing, a P1)
+- `nft_indexer` (1 event — `dense_block_stall`; bcc-trust's `NftEthIndexerWorker` could not make forward progress over a block range, see pattern-registry.md)
+- `auth_mail` (4 events — `verify_email_send_failed` (`/auth/signup`, `/auth/resend-verification`), `welcome_email_send_failed` (`/auth/verify-email`, after confirmation), `step_up_email_send_failed` (bcc-trust's validator staff step-up code, so the admin cannot confirm the change) and `validator_log_mail_failed` (bcc-trust's relationship-log health alert to administrators); a send failed and nothing else changed)
+- `polkadot_verify` (5 events — `secret_missing` (`BCC_INTERNAL_VERIFY_SECRET` not defined), `frontend_url_missing` (`BCC_FRONTEND_ORIGIN` not defined), `route_unreachable`, `route_error_status` and `route_malformed_body`; bcc-core's `PolkadotSignatureVerifier` delegates sr25519 checks to the frontend's internal route, and any of these refuses the signature (fails closed), so Polkadot wallets cannot link or sign in)
 
 **Failure means:** A registered subsystem dropped out of the canonical map in `bcc-core/bcc-core.php`. New subsystems wired into `DegradationMetrics::record()` MUST register here — the map is the only place future agents discover which events are even possible.
 

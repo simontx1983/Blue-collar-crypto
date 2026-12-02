@@ -1,0 +1,75 @@
+# TypeScript/TSX rules for bcc-frontend. REPORTING MODE: none of these blocks.
+# .ts files are parsed with the TSX grammar (see sgconfig.yml languageGlobs).
+
+id: fe-raw-fetch
+language: tsx
+severity: warning
+message: Raw fetch() outside the typed API client (src/lib/api). Use bccFetch / the endpoint modules.
+note: |
+  bcc-frontend rule: no raw fetch outside the API client.
+  Deliberate exceptions, excluded: server route handlers (src/app/api/**/route.ts),
+  the NextAuth <-> WordPress auth bridge (src/lib/auth.ts), and same-origin
+  NextAuth endpoints (fetch('/api/auth/...')). Anything new here is a real
+  exception to argue in review, or a call to move into src/lib/api.
+files:
+  - "**/src/**"
+ignores:
+  - "**/src/lib/api/**"
+  - "**/src/app/api/**/route.ts"
+  - "**/src/lib/auth.ts"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+rule:
+  any:
+    - pattern: fetch($$$ARGS)
+    - pattern: window.fetch($$$ARGS)
+    - pattern: globalThis.fetch($$$ARGS)
+  not:
+    has:
+      field: arguments
+      has:
+        nthChild: 1
+        any:
+          - kind: string
+          - kind: template_string
+        regex: ^["'`]/api/auth/
+---
+id: fe-empty-catch
+language: tsx
+severity: info
+message: Empty catch block or empty promise .catch() handler swallows the error. Handle it, report it, or add a comment saying why ignoring it is safe.
+note: |
+  A catch body containing only a comment is not flagged.
+  The files glob expects to scan the repo (or src's parent), not `.` from
+  inside src.
+files:
+  - "**/src/**"
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+rule:
+  any:
+    - kind: catch_clause
+      has:
+        field: body
+        regex: ^\{\s*\}$
+    # Promise .catch() whose first argument is a function with a truly empty
+    # body (any parameters, async or not). A comment-only body is not flagged.
+    - kind: call_expression
+      all:
+        - has:
+            field: function
+            kind: member_expression
+            has:
+              field: property
+              regex: ^catch$
+        - has:
+            field: arguments
+            has:
+              nthChild: 1
+              any:
+                - kind: arrow_function
+                - kind: function_expression
+              has:
+                field: body
+                regex: ^\{\s*\}$
