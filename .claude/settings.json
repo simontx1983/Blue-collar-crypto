@@ -10,6 +10,15 @@
             "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/block-protected-files.sh\"; [ -n \"$CLAUDE_PROJECT_DIR\" ] && [ -f \"$f\" ] || { echo \"hook not found: $f (is CLAUDE_PROJECT_DIR set?)\" >&2; exit 2; }; bash \"$f\""
           }
         ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/bash-guard.mjs\"; [ -n \"$CLAUDE_PROJECT_DIR\" ] && [ -f \"$f\" ] || { echo \"hook not found: $f (is CLAUDE_PROJECT_DIR set?)\" >&2; exit 2; }; node \"$f\""
+          }
+        ]
       }
     ],
     "PostToolUse": [

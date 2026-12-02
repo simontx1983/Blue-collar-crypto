@@ -37,7 +37,7 @@ HARNESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS="$(cd "$HARNESS_DIR/.." && pwd)"
 
 command -v php >/dev/null 2>&1 || { echo "harness: php not available" >&2; exit 2; }
-for g in contract-parity-guard dead-file-scan subsystem-count-guard; do
+for g in contract-parity-guard dead-file-scan subsystem-count-guard lib/rest-routes; do
   [ -f "$SCRIPTS/$g.php" ] || { echo "harness: cannot find $SCRIPTS/$g.php" >&2; exit 2; }
 done
 
@@ -56,9 +56,11 @@ PLUGINS_REL="app/public/wp-content/plugins"
 # plugin dirs (empty). Prints the root path.
 new_root() {
   local root="$TMP/$1"
-  mkdir -p "$root/scripts" "$root/docs"
+  mkdir -p "$root/scripts/lib" "$root/docs"
   cp "$SCRIPTS/contract-parity-guard.php" "$SCRIPTS/dead-file-scan.php" \
      "$SCRIPTS/subsystem-count-guard.php" "$root/scripts/"
+  # contract-parity-guard.php requires its parsers from scripts/lib/.
+  cp "$SCRIPTS/lib/rest-routes.php" "$root/scripts/lib/"
   for p in bcc-core bcc-search bcc-trust; do mkdir -p "$root/$PLUGINS_REL/$p"; done
   printf '%s' "$root"
 }

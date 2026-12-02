@@ -1,9 +1,9 @@
 # BCC API View-Model Contract — V1
 
-**Status:** Draft v1.261 · 2026-11-12 · Phase 1 deliverable
+**Status:** v1.264 · 2026-11-26 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
-**Source of truth for decisions referenced as `§Xn`:** `C:\Users\simon\.claude\plans\snazzy-wiggling-muffin.md`.
+**Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
 
 This is a **contract**, not an implementation guide. It does not prescribe controller class names, table layouts, or PHP. It prescribes **shapes**.
 
@@ -74,21 +74,23 @@ Three modes:
 | **Bearer** | Authenticated reads + writes | `Authorization: Bearer <jwt>` minted by the JWT plugin via NextAuth |
 | **Wallet-signed** | One-time challenge-response (claim flow, wallet linking) | `POST` with `{ wallet, signature, nonce }` payload |
 
-JWT lifetime: 1h access, 30d refresh. Refresh handled by NextAuth.
+BCC bearer JWT lifetime: 7 days (`expires_in: 604800`). The same JWT may be refreshed during the 24-hour grace period after expiry; there is no separate 30-day refresh token. Refresh is handled by NextAuth.
 Anonymous endpoints **must still respect privacy** (per K2): if a user's watchlist is hidden, anonymous reads see "Watchlist is private," not the contents.
 
 *(since v1.186)* **Members authenticate with the bearer token only.** On every `bcc` route (`bcc/v1`, `bcc-trust/v1`), a non-admin whose request was authenticated by anything else (a WordPress cookie plus `X-WP-Nonce`, an application password) gets `401 bcc_unauthorized` with the message "Sign in at the app.". Members also cannot sign in through WordPress itself: `wp-login.php`, XML-RPC and other `wp_signon()` callers refuse a member account, with the one answer every failed sign-in gets too, whatever the role, so it reveals neither the password nor which logins are admins. A signed-in member is sent from wp-admin to the app, and admin-ajax answers 403. Admins (`manage_options`) are otherwise unaffected. `POST /auth/forgot-password` is the only way to reset a password, for every role: WordPress's own lost-password form and PeepSo's recover-password page get no reset key. The frontend sends WordPress no cookies (`credentials: "omit"`), so clients need no change.
 
 ### 1.3 Headers
 
-**Request (always):**
+**Request:**
 - `Accept: application/json`
 - `Content-Type: application/json` (writes only)
 - `Authorization: Bearer <jwt>` (authed only)
+- `X-Request-Id: <uuid>` (optional; canonical request-id header)
+- `X-BCC-Request-Id: <uuid>` (optional inbound alias for `X-Request-Id`)
 
 **Response (always):**
 - `Content-Type: application/json; charset=utf-8`
-- `X-BCC-Request-Id: <uuid>` — for log correlation
+- `X-Request-Id: <uuid>` — canonical response header for log correlation
 - `X-BCC-Cache: HIT|MISS|STALE` — see §1.6
 - `Cache-Control: ...` per endpoint
 - `X-RateLimit-Limit: <n>` / `X-RateLimit-Remaining: <n>` / `X-RateLimit-Reset: <unix>` — on rate-limited endpoints
@@ -584,6 +586,7 @@ profile shows a chip (New Member · Neutral tier), not a hole.
     "decay":   { "active": false, "points": 0 },
     "recovery": null,
     "findings": [],
+    "findings_unavailable": false,
     "quests": {
       "completed_count": 4,
       "total_count": 7,
@@ -659,6 +662,7 @@ profile shows a chip (New Member · Neutral tier), not a hole.
   server-rendered sentence (§A2); deadline-framed, never a §2.7
   schedule nudge. Recovery state is own-view only (§22.3 — nothing
   recovery-related appears on any public surface).
+- `findings_unavailable` *(v1.262, F-539)* (bool, always present beside `findings`): `true` when the member's findings could not be loaded. `findings` is then `[]` and must NOT be shown as "no findings"; show that they couldn't be loaded and offer a retry. It is all or nothing, so a partial list is never sent. `false` means `findings` is the real list, and `[]` then means genuinely none.
 - `findings` — **NEW at v1.63 (Rank Phase 8, spec §15)**: the member's
   own misconduct findings — active ones plus reversals from the last
   30 days; `[]` when clean. Own-view only (§22.3): this list exists
@@ -1004,6 +1008,14 @@ The full member view-model. Returned by `GET /users/:handle` and embedded everyw
   //     it unfiltered made the switch cosmetic on the most-read surface.
   // `reviews` is enforced the same way on the Activity tab, for the
   // reviews the member WROTE.
+  //
+  // ⚠ AN UNREADABLE SWITCH REPORTS THE SECTION HIDDEN (v1.NEXT, F-270 for
+  // `halls`; the other four since their gates were made fail-closed). A
+  // switch whose stored value cannot be READ is not the same as one that was
+  // never set: absent still means SHOWN, while a read that cannot be trusted
+  // reports `false` here. So a client that omits the tab is doing the right
+  // thing in both cases, and must not infer from a `false` that the member
+  // chose to hide it.
   //
   // ⚠ NOT a content privacy control, by DECISION. A hidden post stays in
   // the ordinary feeds and keeps working at its own permalink. Use the
@@ -3303,7 +3315,7 @@ Claims a validator or collection page with a wallet the member has **already lin
   - There is no `card`, `celebration` or `next_steps`: refetch the card for `is_claimed`.
 - **Errors:** the complete set this route can emit, each with its HTTP status. Corrected and completed in **v1.86** against the implementation; see the changelog for what was wrong and why it mattered.
   - `bcc_unauthorized` **401** — not signed in.
-  - `bcc_invalid_request` **400** — missing or malformed `page_id` or `entity_id`, or an `entity_type` outside the accepted set (`validator`, `collection`).
+  - `bcc_invalid_request` **400** — a present but invalid `entity_type` (not `validator` / `collection`) or `entity_id` (not ≥ 1). A request that **omits** either is refused earlier by WordPress (`rest_missing_callback_param` **400**), before the sign-in check, so an anonymous caller gets that 400 rather than 401. `id` comes from the path (`\d+`), so it is never missing. *(Corrected in v1.263; this said "missing or malformed".)*
   - `bcc_forbidden` **403** — six distinct causes behind one code, each with its own message and, **since v1.137, a machine-readable `error.data.reason`** a client MUST branch on instead of the message:
     - `suspended` — the account is suspended (`Your account is suspended.`). **Final**: no wallet or retry will help.
     - `entity_not_bound` — the entity is **not bound to this page** (`That entity is not attached to this page.`).
@@ -3323,7 +3335,7 @@ Claims a validator or collection page with a wallet the member has **already lin
 - **Erratum resolved (v1.258):** the v1.86 erratum said the Body and Response blocks above described a signature flow this endpoint does not implement. They, the status code, the rate limit and the Mapping below now describe the implementation.
 - **Cache:** `Cache-Control: no-store`
 - **Mapping** *(corrected in v1.258)*: `PagesEndpoint::claim` → `ClaimService::claim`.
-  - In order: signed in, rate limit, not suspended, a published `peepso-page` (else 404), the entity bound to this page (else 403 `entity_not_bound`).
+  - In order: WordPress first refuses a request that omits `entity_type` or `entity_id` (`rest_missing_callback_param` 400, before any sign-in check); then the handler checks signed in, rate limit, not suspended, a present but invalid `entity_type` (not `validator` / `collection`) or `entity_id` (not ≥ 1) (else 400 `bcc_invalid_request`), a published `peepso-page` (else 404), the entity bound to this page (else 403 `entity_not_bound`). *(Both 400 steps added in v1.263; v1.258's list skipped them.)*
   - If the member already holds the verified claim → `already_verified`, as above.
   - Otherwise the member's **verified** linked wallets on the entity's chain are matched. **Validator:** a wallet whose address is the validator's operator address (Cosmos: the same bytes under the account and `valoper` prefixes; delegators never match). **Collection:** the contract's owner or creator (a holder is refused, `holder_not_owner`).
   - Single claim wins: a validator claim goes through `ValidatorRelationshipService::claimByWallet`, a collection claim through `ClaimRepository::createExclusiveClaim`, and a page row mirrors either one.
@@ -3365,14 +3377,15 @@ viewers, `signin_required` when anonymous, and `not_applicable` on member cards
 
 ### 4.7 Halls
 
-Halls are **auto-provisioned, one per active chain** — system-created, `open`,
-first-admin-owned. They are **not** member-created and **not** numbered. A group
-is a Hall iff it carries `_bcc_group_kind = 'hall'` meta; its chain is read from a
-`_bcc_chain_tag` meta FK (there is no `Local NNN` title-prefix convention any
-more). A daily `bcc_hall_provision` cron reconciles exactly one Hall per active
-chain, and admins can force a pass via **Provision Halls now**. Membership lives
-in PeepSo's `peepso_group_members` (single graph rule, §E3); BCC stores only a
-`bcc_primary_hall_group_id` usermeta pointer for the viewer's primary Hall.
+Exactly one canonical chain Hall is created for each successful chain
+registration. There is no periodic Hall provisioning. Additional Halls,
+including topic Halls, are admin-created. Chain Halls are system-created,
+`open`, and first-admin-owned; they are not member-created or numbered. A group
+is a Hall iff it carries `_bcc_group_kind = 'hall'` meta; its chain is read from
+a `_bcc_chain_tag` meta FK (there is no `Local NNN` title-prefix convention any
+more). Membership lives in PeepSo's `peepso_group_members` (single graph rule,
+§E3); BCC stores only a `bcc_primary_hall_group_id` usermeta pointer for the
+viewer's primary Hall.
 
 #### `GET /bcc/v1/halls`
 
@@ -3732,8 +3745,10 @@ Cross-kind list of all PeepSo groups a target user is an active member of: holde
 - **Errors:** `bcc_not_found` **404** (invalid or unknown handle) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.91)* — the owner's `profile_visibility` does not admit this viewer, **or the account is suspended** *(v1.112)*. *(This block carried no `Errors:` line before v1.91; the 404 above was documented in prose only.)*
 - **Privacy filtering (server-authoritative):**
   - ⚠ *v1.91:* the per-group filtering below is **unchanged and still applies**, but it is now reached only after the profile gate admits the viewer. The two are separate: the gate asks "may this viewer see this person", the filtering asks "which of their groups may this viewer see". Previously only the second question was asked, so a stranger could confirm an "only me" profile's open-group memberships.
-  - ⚠ *v1.127 (F-270):* the member's own **`show_groups_on_profile`** preference is applied FIRST. When it is off, a viewer other than the owner (and other than an admin) sees **only Halls** — every other group is omitted. Halls are auto-provisioned one-per-chain with open membership, so they disclose nothing, and keeping them preserves the home-Hall chip. The owner always sees all of their own groups.
+  - ⚠ *v1.127 (F-270):* the member's own **`show_groups_on_profile`** preference is applied FIRST. When it is off, a viewer other than the owner (and other than an admin) sees **only Halls** — every other group is omitted. Chain Halls have open membership, and keeping them preserves the home-Hall chip. The owner always sees all of their own groups.
+  - ⚠⚠ *v1.NEXT (F-270):* **a switch that cannot be READ is treated as off**, so a failed read narrows the list to Halls rather than publishing every group. Absent still means on; only an unreadable read behaves this way. ⚠ *v1.NEXT (F-610)* then adds that **the per-Hall hide list is a separate read**: if it too cannot be read, the Halls go as well and nothing is returned. A failure that takes only one of the two is narrower — see the F-610 changelog entry for all three cases. The owner and a §F-02-exempt admin are answered before either read and are never affected, and that **exemption is the viewer's own** — not the signed-in user's, which is what it was read from before. ⚠ Several stored rows for the key now resolve **strictest-first**: any row that does not read as on narrows the list. Before v1.NEXT only the first row was read.
   - ⚠ *v1.181 (F-341 PR 3):* individual **Halls** the owner has hidden (`hidden_hall_ids` on `/me/profile-prefs`) are omitted for every viewer but the owner and a §F-02-exempt admin — **even while the Halls section itself is shown**, and **in both states of `show_groups_on_profile`**. That last part is the opposite of what a reader tends to assume: with the toggle OFF a non-owner sees *only* Halls, so the hidden ones are the only choice still doing any work. Scoped to Halls; every other group type follows the section switch. An absent list hides nothing.
+  - ⚠⚠ *v1.NEXT (F-610):* **an UNREADABLE hide list withholds every Hall.** Absent still hides nothing — that is a member who hid nothing — but a read that failed is not an empty deny list, and answering as though it were published every Hall on it. Applies to this list, the `halls` block and the home-Hall chip.
   - ⚠ *v1.183 (F-401):* the same hide list also withholds the **home-Hall chip** (`primary_hall` on the user view-model and `member_dossier.primary_hall` on the member card) when the hidden Hall is the member's primary. v1.127 keeps Halls visible through the groups toggle specifically so the chip survives it; per-Hall hiding is the one control that does blank it, and leaving the chip rendered would have defeated the choice in the most prominent place that Hall appears.
   - ⚠ *v1.127 (F-270):* **NFT-holder (`type: "nft"`) and delegator (`type: "validator"`) groups are returned only to a SIGNED-IN viewer**, even when `show_groups_on_profile` is on. Membership of either discloses an on-chain financial position — that the member holds a qualifying NFT on a named chain, or delegates to a named validator — and the rows carry `chain_slug`. Anonymous callers receive neither kind.
   - `secret` groups → included **only if the viewer is also a member**
@@ -4520,6 +4535,12 @@ Top-N search suggestions for the §G1 nav-bar autocomplete. Smaller per-item sha
 
 Direct bcc-search project search and trending mode — the upstream that `cards/search` wraps. The frontend uses this **directly** on the `/search` results page so the Projects tab gets the full project shape (tier badge text, verified, endorsements, category) — fields the §A2 cards wrapper trims away. The autocomplete dropdown still goes through `cards/search`.
 
+**Wire envelope (all three search verticals):** `GET /bcc/v1/search`,
+`GET /bcc/v1/search/users` and `GET /bcc/v1/search/groups` return successful
+responses in the standard `{ "data": ..., "_meta": ... }` envelope. Examples
+below show each endpoint's inner payload. Errors use the canonical `error`
+envelope; the listed codes describe the inner error.
+
 - **Auth:** Anonymous OR Bearer (token silently ignored by handler; sent only so viewer-aware ranking signals stay warm when the user is signed in)
 - **Query:**
   - `q` (string) — 2..100 chars (server returns empty for shorter; `QueryQualityGate` rejects pure-stopword / low-entropy queries to empty too). **Over 100 chars → `rest_invalid_param` 400** at the REST validation layer (v1.47) — previously undefined behaviour, now rejected before any handler work.
@@ -4552,7 +4573,7 @@ Direct bcc-search project search and trending mode — the upstream that `cards/
   ```
 - **Optional degradation fields (v1.98):** `stale: true` marks a response served from the last-known-good mirror while the upstream is unavailable; `system_degraded: true` marks one served from that mirror, or (F-24) built WITHOUT trust enrichment — text-only ranking, no impersonation guard — because the trust engine is unbound. Both are absent on a normal response; a client may show a "results may be incomplete" hint but must not treat either as an error. A trust-less response is cached only 10 s and never mirrored to LKG.
 - **`categories` scope (v1.46):** the full category list ships only on result-bearing responses. Empty-result short-circuits (query under 2 / over 100 chars, junk-gate rejection, unknown `type`) return `categories: []` — autocomplete fires these per keystroke and nothing reads categories off an empty response.
-- **Errors (legacy WP shape — not §L5 envelope):**
+- **Inner error codes:**
   - `bcc_rate_limited` (HTTP 429) — `10 req / 5s` per subnet *(doc corrected 2026-08-05: the previously listed `rate_limit_exceeded` never existed in code)*
   - `dependency_unavailable` (HTTP 503) — PeepSo plugin not loaded
   - `bcc_upstream_unavailable` (HTTP 503; `Retry-After: 5`) — covers category fetch failure, FULLTEXT rebuild in progress ("Trending is warming up" in trending mode), and enrichment-pipeline degradation *(supersedes the fictional `categories_unavailable` / `rebuild_in_progress` / `score_enrichment_failed` codes)*
@@ -4560,7 +4581,7 @@ Direct bcc-search project search and trending mode — the upstream that `cards/
   - `rest_invalid_param` (HTTP 400) — WP arg validation (`q` over 100 chars)
   - `bcc_invalid_request` (HTTP 400) — `kind` is not `validator`, `project` or `creator` *(v1.243)*
 - **Cache:** server-side `60s` (per-query results) + LKG mirror for 503 fallback. Trending mode: `300s` (5 min) + LKG.
-- **Envelope note (doc corrected 2026-08-05 — the wire has been enveloped since 2026-05):** although bcc-search's handlers *emit* raw `{ results, categories }` (or `{ results, meta }` in trending mode), bcc-trust's §1.4 Envelope wraps every `/bcc/v1/*` response — so the wire carries `{ data: { results, … }, _meta }` on success and `{ error: { code, message, status } }` on failure. The shapes documented above are the **inner payload**. The bcc-frontend client (`bccSearchFetchAsClient`) is shape-tolerant: it unwraps the envelope when present and still maps a raw legacy body, so `err.code` branching per Phase γ stays uniform either way.
+- **Envelope note:** bcc-search's handlers emit raw inner payloads; bcc-trust's §1.4 Envelope wraps every `/bcc/v1/*` response. The bcc-frontend client (`bccSearchFetchAsClient`) unwraps the canonical envelope.
 
 #### `GET /bcc/v1/search/users`
 
@@ -4586,12 +4607,12 @@ Users vertical — separate cache + rate-limit bucket from project search so the
     "meta": { "count": 1, "query": "simon" }
   }
   ```
-- **Errors (legacy WP shape):**
+- **Inner error codes:**
   - `bcc_rate_limited` (HTTP 429)
   - `bcc_upstream_unavailable` (HTTP 503; `Retry-After: 5`): the search could not run. Retryable. *(v1.202, F-432)* This now includes a member-matching read or PeepSo's privacy read that did not run. Before, those answered **200 with no results**, the same as a search that matched nobody.
   *(doc corrected 2026-08-05: the previously listed `rate_limit_exceeded` / `user_search_unavailable` codes never existed in code)*
 - **Cache:** server-side `45s` per-query. A 503 is never cached.
-- **Envelope note (doc corrected 2026-08-05):** §1.4-enveloped on the wire like every `/bcc/v1` route — the shape above is the inner payload; same client routing as `GET /bcc/v1/search` above.
+- **Envelope note:** the response shape above is the inner payload; the wire uses the standard envelope described above.
 
 #### `GET /bcc/v1/search/groups`
 
@@ -4623,12 +4644,12 @@ Groups vertical — separate cache + rate-limit bucket. Returns PeepSo group row
 - **`kind` (v1.70)** ∈ {`hall`, `nft`, `validator`, `system`, `user`} — the §3.2.4 community-kind vocabulary, resolved from `_bcc_group_kind` post-meta (raw values `hall` / `holders` / `delegators` / `system`; absent → `user`).
 - **`kind_label` (v1.70)** — the pre-rendered §A2 display string, exactly the §3.2.4 kicker vocabulary (`CHAIN HALL`, `HOLDER GROUP` and `DELEGATOR GROUP` as of v1.244, `SYSTEM COMMUNITY`, `COMMUNITY`). Frontend renders it verbatim, never maps `kind` → words.
 - **`group_url`** is a **relative** Next.js route (rendered verbatim by the frontend; an absolute URL would navigate off the headless app) and **`/communities/{slug}` for every kind**, Halls included *(v1.248, F-594; v1.70 to F-594 sent `hall` to `/halls/{slug}`)*, matching `CardUrlMap::groupUrl`'s canonical mapping (v1.68). *(Supersedes v1.68's "not hall-aware" caveat — that release fixed the absolute-URL drift but had no kind projected; now the vertical projects `kind`, halls route to their flavored surface. Non-hall kinds still resolve on the cross-kind `/communities/[slug]` page.)*
-- **Errors (legacy WP shape):**
+- **Inner error codes:**
   - `bcc_rate_limited` (HTTP 429)
   - `bcc_upstream_unavailable` (HTTP 503; `Retry-After: 5`)
   *(doc corrected 2026-08-05: the previously listed `rate_limit_exceeded` / `group_search_unavailable` codes never existed in code)*
 - **Cache:** server-side `45s` per-query.
-- **Envelope note (doc corrected 2026-08-05):** §1.4-enveloped on the wire like every `/bcc/v1` route — the shape above is the inner payload; same client routing as `GET /bcc/v1/search` above.
+- **Envelope note:** the response shape above is the inner payload; the wire uses the standard envelope described above.
 
 ### 4.10 Notifications (§I1)
 
@@ -5311,7 +5332,9 @@ Profile-wide visibility + post-on-my-wall default + birthday-year toggle.
   - `hide_from_search` *(documented v1.64 — shipped earlier)* → `peepso_is_hide_profile_from_user_listing` user_meta, "1"/"0" — "1" excludes the user from directory + member search (direct profile links still work). **Since v1.133 (F-257) this is THE one hidden-from-search flag:** `/me/privacy`'s `discovery_optout` is an alias that reads and writes it, so the two always agree. *(Since v1.235, F-519)* Directory and member search exclude the user when ANY stored row of this key reads as on: `1`, `true`, `on` or `yes`, in any case. The strictest row wins. BCC itself writes only `"1"`/`"0"`. The legacy `bcc_privacy_discovery_optout` counts only until the F-257 fold has completed, as before. Its old rows stay in place, so reading them afterwards would hide again a member who has since turned visibility back on.
   - `default_post_audience` *(documented v1.64 — shipped earlier; `friends` added v1.121)* → `peepso_last_used_post_privacy` user_meta (int 10/20/30/40 ↔ public/members/friends/private) — defaults PeepSo's audience picker; PeepSo itself overwrites it on every post, so this is a default, not a lock. ⚠ The column is not a validated enum, so a value with no token at all is reported as `members`.
   - `show_groups_on_profile` *(v1.127 — F-270)* -> `bcc_show_groups_on_profile` user_meta, "1"/"0". Read/write bool. **⚠ ABSENT MEANS `true`.** The default preserves the pre-F-270 behaviour, so an account that has never touched the setting keeps listing its groups; only an explicit falsey value hides them. This is the only *permissive* default among the privacy prefs here.
+    - ⚠⚠ *v1.NEXT (F-270):* **ABSENT AND UNREADABLE ARE DIFFERENT ANSWERS.** Absent means `true`, as above. A read that could not be TRUSTED reports **`false`** — the same answer the profile gate is giving at that moment, so the switch cannot claim the groups are listed while they are being withheld. The field is read through the gate's own reader (as `hide_from_search` and `hidden_hall_ids` are) and applies the **strictest stored row**: with several rows for the key, any row not reading as on reports `false`.
   - `hidden_hall_ids` *(v1.181 — F-341 PR 3)* → `bcc_hidden_hall_ids` user_meta, a **list of group ids** (not a bool). Read/write. The individual Halls the owner has hidden from their profile while the Halls **section** stays shown. **Absent or `[]` means nothing is hidden**, the same permissive default as the rest of F-341, so no existing profile changes until its owner opts out.
+    - ⛔ *v1.NEXT (F-610):* **when this list cannot be read, BOTH verbs answer 503 `bcc_unavailable`** rather than reporting it. There is no honest empty value for a deny list: `[]` round-trips into a write that un-hides every Hall. Retryable. The PATCH refuses in its validation phase, **before any write** (F-97), so a 503 writes nothing; and it writes this key only when the request names it.
     - ⚠⚠ **It is NOT dominated by `show_groups_on_profile`, and the direction surprises people.** Toggle OFF leaves Halls — and only Halls — visible to others, so with it off these hidden ids are the only remaining choice that does anything. The two controls are independent and both apply.
     - ⚠ **Halls only**, by product decision. Other group types follow the section switch. The stored values are plain group ids, so widening the scope later is a small change — but it would be a decision, not a drift, because the field name would then be misleading.
     - **PATCH semantics:** omitting the field leaves the stored list untouched; sending `[]` **clears** it (the only way to un-hide the last Hall). Ids may be sent as JSON numbers or as numeric strings (a form-encoded body sends strings); they are stored as ints and **de-duplicated**, so a `GET` round-trips exactly what was stored.
@@ -5319,6 +5342,7 @@ Profile-wide visibility + post-on-my-wall default + birthday-year toggle.
     - **Validation:** the value must be a JSON array (an object, a bare number or a string → 422) of **positive integers** (`0`, a negative, a float, a bool, `null`, a nested array or a non-numeric string → 422). ⚠ The **write refuses** a malformed id while the **read skips** one: a client sending junk has a bug and should hear about it, but a corrupt stored row must never blank a member's profile.
     - ⚠ Ids are **not** checked against the member's actual Hall memberships. An id they do not belong to simply matches nothing, so it discloses nothing; requiring membership would cost a query per PATCH and would break hiding a Hall before joining it, or re-hiding one after a leave and rejoin.
   - `show_<section>_on_profile` *(v1.151 — F-341)* → the profile **SECTION** switches: `show_about_on_profile`, `show_verifications_on_profile`, `show_operator_on_profile`, `show_blogs_on_profile`, `show_reviews_on_profile`, `show_disputes_on_profile`. Read/write bools, **all ABSENT MEANS `true`**, so no existing profile changes until its owner opts out.
+    - ⚠⚠ *v1.NEXT (F-610):* **ABSENT AND UNREADABLE ARE DIFFERENT ANSWERS** for the four `bcc_show_*` switches (`about`, `verifications`, `operator`, `blogs`), as they already are for `show_groups_on_profile`. Absent means `true`; a read that could not be TRUSTED reports **`false`** — the answer the section gate is giving at that moment, so the switch cannot claim a section is shown while it is being withheld. `show_reviews_on_profile` and `show_disputes_on_profile` are inverted reads of the §K2 flags and already fail closed through that reader.
     - ⚠ **THREE storage conventions behind one vocabulary.** Do not infer storage from the field name:
       - `about` / `verifications` / `operator` / `blogs` → new `bcc_show_*_on_profile` user_meta, `"1"`/`"0"`;
       - **HALLS has no `show_halls_on_profile` field.** Its switch is `show_groups_on_profile` above (v1.127, F-270) — a deliberate exception to the naming pattern, because renaming a live field breaks clients for no behavioural gain;
@@ -6744,7 +6768,7 @@ Set the cover-photo crop position (drag-to-position). Registered as `WP_REST_Ser
 Read the signed-in viewer's privacy toggles (§K2 + §G1 discovery opt-out).
 
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized 401`.
-- **Response 200:** `data` is a flat map of **9 boolean** keys (`PrivacySettings::ALL_KEYS`), missing meta defaults to `false`:
+- **Response 200:** `data` is a flat map of **8 boolean** keys (`PrivacySettings::ALL_KEYS`), missing meta defaults to `false`:
   ```json
   { "data": { "watching_hidden": false, "reviews_hidden": false, "disputes_hidden": false, "delegations_hidden": false, "follower_count_hidden": false, "real_name_hidden": false, "email_hidden": false, "discovery_optout": false } }
   ```
@@ -6757,8 +6781,8 @@ Read the signed-in viewer's privacy toggles (§K2 + §G1 discovery opt-out).
 Partial-update privacy toggles. Registered as `WP_REST_Server::EDITABLE` (also POST/PUT). Only keys present in the body change.
 
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized 401`.
-- **Body (JSON):** a partial bag — every key optional, each a boolean. Accepted keys = `PrivacySettings::ALL_KEYS` (the 9 above). Unknown keys silently dropped.
-- **Response 200:** the full post-write state — identical shape to `GET /me/privacy` (all 9 keys).
+- **Body (JSON):** a partial bag — every key optional, each a boolean. Accepted keys = `PrivacySettings::ALL_KEYS` (the 8 above). Unknown keys silently dropped.
+- **Response 200:** the full post-write state — identical shape to `GET /me/privacy` (all 8 keys).
 - **Errors:** `bcc_unauthorized` (401) · `bcc_invalid_request` (422, no recognized keys) · **`rest_invalid_param` (400)** for a key whose value is not a boolean *(documented v1.158, F-294; long-standing behaviour)*. The route declares each key `type: boolean`, so **WordPress's** REST validation refuses it before the handler runs; the envelope (§1.4) reshapes it into the usual `{ error: { code: "rest_invalid_param", message, status: 400, data: { params, … } } }`. Clients should treat it like a 422.
 - **Mapping:** `MyPrivacyEndpoint::patch` (route `MyPrivacyEndpoint.php:61`, EDITABLE) → `PrivacySettings::writePartial` then `readAll`. FE `privacy-endpoints.ts:updateMyPrivacy`.
 
@@ -9747,6 +9771,181 @@ Edit a Hall's `name`, `description` or `topic_label` (send only what changes), w
   - `503 bcc_unavailable`: the Hall could not be read, or the write failed.
 - **Mapping:** `AdminHallsEndpoint::update` → `AdminHallsService::update` (`PeepSoGroup::update` for name and description, `HallRepository::writeTopicLabel` for the label).
 
+### 4.35 Admin validator owners — manual owner management *(v1.264)*
+
+This section covers validator owner management. Route availability depends on the Trust version deployed in the target environment.
+
+Every route below requires a signed-in **site administrator** (`manage_options`), checked before work: anonymous `401 bcc_unauthorized`, signed-in non-admin `403 bcc_forbidden`. Responses use the canonical success/error envelopes (§1.4–§1.5); the shapes below are the inner `data`. Read responses, including the POST user search, carry `Cache-Control: private, no-store`; write and step-up responses carry `Cache-Control: no-store`. These guarantees also apply to handler error responses.
+
+Identifiers are positive integers. Path and query identifiers use canonical decimal strings; zero, negatives, fractions, leading-zero forms, arrays and integer overflow are `422 bcc_invalid_request`. JSON user identifiers must be positive JSON integers. Path identifiers come from the matched route; query or JSON fields cannot replace them. Write fields and credentials come from JSON, with no query-string credential fallback.
+
+**Shared shapes:**
+
+```ts
+type AdminUserRef = {
+  user_id: number; handle: string; display_name: string; avatar_url: string | null;
+};
+type AdminValidatorState = "unclaimed" | "wallet_verified" | "staff_verified" | "conflict";
+type AdminValidatorCounts = {
+  unclaimed: number; wallet_verified: number; staff_verified: number; conflict: number;
+};
+type AdminValidatorChain = { slug: string; name: string };
+type AdminOwnerVerification = {
+  kind: "wallet" | "staff" | "node_key";
+  method: string; label: string; verified_at: string;
+};
+type AdminOwnerSummary = {
+  user: AdminUserRef; verification: AdminOwnerVerification; locked_for_staff: boolean;
+};
+type AdminValidatorOwner = AdminOwnerSummary & {
+  link_id: number;
+  linked_by: AdminUserRef | null; linked_at: string;
+  evidence_type: "website" | "keybase" | "manual" | null;
+  evidence_note: string | null; evidence_ref: string | null;
+  cancellable: boolean;
+};
+```
+
+- `AdminUserRef` never returns an email address or login. Public handle/display-name sanitization applies; this private staff surface retains the established admin real-name visibility policy.
+- Verification `method` is the stored method: currently `wallet`, `siws`, `solana_identity` or `staff`. A staff link reads back as `kind: "staff", method: "staff"`; its form evidence type is returned separately as `evidence_type`. Clients display the server's `label`.
+- `locked_for_staff` is the authority for offering staff revoke/cancel: it is `false` only for a staff verification, and `true` for proof or unknown methods. Missing or malformed lock data must be treated as locked. `kind` is display information, not permission.
+- `owner.link_id` is the **canonical validator operator claim ID**, used for revoke/cancel. It is not a history event ID or a history sequence cursor. Clients treat all three as separate opaque identifiers.
+- Dates are ISO 8601 UTC strings; historical relationship dates without a usable stored value may be `""`. `linked_by` and evidence fields are null for proof owners. Evidence is **plain text**, never HTML and never rendered as an active link; a client may offer a copy action for `evidence_ref`.
+
+#### `GET /bcc/v1/admin/validator-pages`
+
+- **Query:** `chain` (optional lowercase chain slug, at most 100 characters, letters/digits/hyphens), `state` (optional `AdminValidatorState`), `q` (optional UTF-8 title or operator-address substring, at most 200 characters; trimmed), `limit` (default 25, maximum 100), `cursor` (optional positive page ID).
+- **Response 200:**
+
+  ```ts
+  {
+    items: Array<{
+      page_id: number; title: string; slug: string; chain: AdminValidatorChain;
+      operator_addresses: string[]; state: AdminValidatorState;
+      owner: AdminOwnerSummary | null;
+      uncovered_validator_count: number; wallet_claim_possible: boolean;
+    }>;
+    pagination: { next_cursor: string | null; has_more: boolean };
+    chains: Array<AdminValidatorChain & {
+      wallet_claim_possible: boolean; counts: AdminValidatorCounts;
+    }>;
+    total_counts: AdminValidatorCounts;
+  }
+  ```
+
+- One row per non-trash validator page, ordered by ascending page ID. The cursor selects page IDs greater than it. `chain`, `state` and `q` filter the rows; the selected chain supplies the row's chain reference, otherwise its first recognized binding does. `operator_addresses` is deduplicated across the page's recognized bindings. This information is private to the admin route.
+- `chains` and `total_counts` describe the full directory, independently of row filters and pagination. A page counts once per chain in a chain facet, and once overall in `total_counts`. A page bound across several chains must not be double-counted in overall totals; summing chain facets is not an overall total.
+- Ownership comes from the canonical strict page-owner resolver, with actual verified operator claims checked against recognized validator bindings. `conflict` has no single `owner`; it is not unclaimed. `uncovered_validator_count` counts distinct bound validators not covered by the resolved claims. `wallet_claim_possible` is server-computed using existing chain claim support.
+- The directory read admits at most **5000 binding rows**, not 5000 returned pages. Exceeding this bound is `503 bcc_unavailable`, not a truncated directory or partial counts. Unavailable ownership/identity reads also return `503`.
+- **Mapping:** `AdminValidatorReadEndpoint::directory` → `AdminValidatorReadService::directory`, reusing strict claim resolution.
+
+#### `GET /bcc/v1/admin/validator-pages/:pageId/relationships`
+
+- **Response 200:** `{ page: { page_id, title, slug, chain: AdminValidatorChain }, state: AdminValidatorState, owner: AdminValidatorOwner | null, conflict_users: Array<{ user: AdminUserRef, verification: AdminOwnerVerification }>, revoke_reasons: Array<{ key: string, label: string }> }`.
+- Competing resolved users produce `state: "conflict"`, `owner: null` and `conflict_users`; no arbitrary winner is selected. Staff evidence follows the actual selected validator claim, including pages with several bindings.
+- `revoke_reasons` is the server's ordered allowlist: `linked_in_error`, `evidence_withdrawn`, `owner_requested`, `ownership_disputed`, each with display copy. Send its key on revoke; render its label.
+- **Errors:** `404 bcc_not_found` for a missing/non-validator page; `503 bcc_unavailable` for unreadable or inconsistent references.
+- **Mapping:** `AdminValidatorReadEndpoint::relationships` → `AdminValidatorReadService::relationships`.
+
+#### `POST /bcc/v1/admin/users/search`
+
+- **JSON body:** `{ q: string }`. UTF-8; at least one character after trimming, at most 200 characters before trimming. `q` is never taken from the URL query string.
+- Matches a handle/display-name substring or an exact email/login. **Response 200:** `{ items: AdminUserRef[] }`, at most **10** results, ordered by user ID. Matching an email/login does not return that credential.
+- Limited to **30 valid searches per administrator per 60 seconds**. Exhaustion is `429 bcc_rate_limited` with `Retry-After: 60` and `error.data.retry_after: 60`, not an empty successful result. Unavailable reads are `503 bcc_unavailable`.
+- **Mapping:** `AdminValidatorReadEndpoint::searchUsers` → `AdminValidatorReadService::searchUsers`.
+
+#### `POST /bcc/v1/admin/validator-pages/:pageId/step-up`
+
+- **JSON body:** `{ action: "link_owner" | "revoke_owner" | "cancel_link", target_user_id: number, current_password: string }`.
+- V1 requires the acting administrator's current password and an emailed six-digit code. This route fixes the bound role to `owner`. The grant is bound to the acting administrator, action, page, target user and role. For revoke/cancel the target must match the page's current owner, and that owner must be staff-manageable.
+- **Response 200:** `{ step_up_id: string, expires_in: 600, resend_after: 60 }`. The ID is an opaque 32-character lowercase hex string. The destination email address is never returned.
+- Password verification and email limits remain those of the existing step-up service: 10 password checks and five code emails per administrator per 15 minutes. Rate errors carry `Retry-After`.
+- **Mapping:** `AdminValidatorWriteEndpoint::start` → `ValidatorStepUpService::start`, with JSON-only password confirmation.
+
+#### `POST /bcc/v1/admin/validator-pages/step-up/:stepUpId/resend`
+
+- Resends the code for the acting administrator's owner-action grant. It never creates an unrelated action grant or changes its bindings.
+- **Response 200:** `{ expires_in: number, resend_after: 60 }` in seconds. A resend offers up to 600 seconds of remaining validity without extending beyond 1800 seconds from the original start. The existing service's resend window, email limit, spent state and attempt cap apply.
+- If WordPress rejects sending the code on start or resend, the endpoint returns `503 bcc_unavailable` with `error.data.reason: "mail_unavailable"`. The dialog returns to password confirmation for a fresh attempt. Sending success reflects acceptance by the configured mail transport.
+- **Mapping:** `AdminValidatorWriteEndpoint::resend` → `ValidatorStepUpService::resend`.
+
+#### `POST /bcc/v1/admin/validator-pages/:pageId/relationships`
+
+- **JSON body:** `{ user_id: number, role: "owner", verification_method: "website" | "keybase" | "manual", evidence_note: string, evidence_ref: string, step_up_id: string, code: string }`.
+- `evidence_note` and `evidence_ref` are required, nonblank UTF-8 strings, at most **2000** and **500** characters respectively. The reference requires an HTTP(S) scheme and a nonempty host. Values are preserved as text. The form's `verification_method` names evidence, not the stored verification method.
+- `code` is six decimal digits, kept as a string. The existing code service counts checks, caps attempts at five and consumes the correctly bound grant in the write transaction. Its locked relationship service remains authoritative for target eligibility, existing owners, proof protection and concurrency.
+- Manual linking applies to an unowned page. It does not replace an existing owner. A proof owner or an unknown verification method cannot be removed by this API.
+- **Response 201:** `{ link_id: number, owner: AdminValidatorOwner }`, with the saved canonical claim ID and a re-read owner projection.
+- **Mapping:** `AdminValidatorWriteEndpoint::link` → `ValidatorRelationshipService::linkOwnerByStaff`; existing audit, relationship log and post-commit alignment/notification behavior is reused.
+
+#### `POST /bcc/v1/admin/validator-pages/:pageId/relationships/:linkId/revoke`
+
+- **JSON body:** `{ reason: string, note?: string, step_up_id: string, code: string }`. `reason` must be a key from `revoke_reasons`; `note` is optional and may be blank, but must be UTF-8 text of at most 2000 characters when supplied. The same code/grant rules apply.
+- The current owner claim must match `linkId`; the grant's target must match that claim's user, with action `revoke_owner`. A matching staff-manageable claim is rechecked under the existing write locks.
+- **Response 200:** `{ revoked: true }`.
+- **Mapping:** `AdminValidatorWriteEndpoint::revoke` → `ValidatorRelationshipService::revokeOwnerByStaff`.
+
+#### `POST /bcc/v1/admin/validator-pages/:pageId/relationships/:linkId/cancel`
+
+- **JSON body:** `{ note?: string, step_up_id: string, code: string }`, with the same optional-note/code constraints. Any site administrator may cancel a current staff link with their own action-bound step-up; it is not restricted to the original linking administrator.
+- The current owner claim must match `linkId`; the grant's target must match that claim's user, with action `cancel_link`.
+- **Response 200:** `{ cancelled: true, restored_owner: null }`. Cancellation removes the mistaken staff link. Since manual links are created only on unowned pages, this operation does not restore a previously replaced owner.
+- **Mapping:** `AdminValidatorWriteEndpoint::cancel` → `ValidatorRelationshipService::cancelLinkByStaff`.
+
+**Shared owner-write errors:** clients use `error.code` and `error.data`, never message matching.
+
+| Status / code | Data and handling |
+|---|---|
+| `422 bcc_invalid_request` | Invalid input carries `field` where available. An ineligible link target carries `reason: "target_not_eligible", field: "user_id"`. |
+| `403 bcc_step_up_required` | No step-up proof supplied; obtain a grant. |
+| `403 bcc_step_up_failed` | `reason` is `password`, `code`, `expired`, `used` or `mismatch`. `used` includes a spent grant or exhausted attempt cap; `mismatch` includes wrong bindings or malformed IDs. Restart the grant when it cannot be reused. |
+| `404 bcc_not_found` | Page/current owner claim not found or no longer matches the requested relationship. Refresh the reads. |
+| `409 bcc_conflict` | `reason` is `wallet_owner_present`, `owner_exists`, `validator_has_operator`, `already_cancelled` or `not_cancellable`, as reported by the authoritative service. Refresh ownership before another action. |
+| `429 bcc_rate_limited` | `Retry-After` header and `data.retry_after` seconds. Wait before retrying. |
+| `503 bcc_unavailable` | A required read/write could not be completed; no internal error detail is returned. A special saved-result outcome is described below. |
+
+If the owner link commits but its returned projection cannot be verified/read, the response is **`503 bcc_unavailable` with `{ reason: "result_unavailable", committed: true }` in `error.data`**. Its message states that the change was saved and the latest result could not be read. Close the write flow and refresh ownership/history; **do not blindly repeat the write**. A failure to read the result is not a rollback claim.
+
+#### `GET /bcc/v1/admin/validator-pages/:pageId/history`
+
+- **Query:** optional `user_id`, `cursor` and `limit` (default 25, maximum 100). The route page takes precedence over a query page filter. A missing/non-validator route page is `404 bcc_not_found`.
+- **Response 200:** the history shape below, restricted to the page.
+
+#### `GET /bcc/v1/admin/validator-relationships/history`
+
+- **Query:** optional `page_id`, `user_id`, `cursor` and `limit` (default 25, maximum 100). `user_id` matches the subject **or** actor.
+- Both history routes return newest first:
+
+  ```ts
+  {
+    items: Array<{
+      id: number; created_at: string; action: string;
+      subject: AdminUserRef | null; actor: AdminUserRef | null;
+      page: { page_id: number; title: string };
+      prev: { role: string | null; status: string | null; method: string | null };
+      new: { role: string | null; status: string | null; method: string | null };
+      reason: string | null; reason_label: string | null;
+      evidence_note: string | null; evidence_ref: string | null;
+      step_up: "password" | "password+code" | null;
+    }>;
+    pagination: { next_cursor: string | null; has_more: boolean };
+  }
+  ```
+
+- `id` identifies the **history event**. Pagination uses the log's separate monotonic **sequence**, returned as `next_cursor`; the next page selects sequences less than it. Never construct a cursor from `items[].id`, and never use a history event ID as `owner.link_id`.
+- Owner link/revoke/cancel events are named `linked`, `revoked`, `cancelled`. Other existing relationship event names are preserved. Render server reason labels and evidence as text. Null subject/actor represents a deleted account or a system event; a missing page title reads `Deleted page`.
+- **Errors:** invalid filters `422 bcc_invalid_request`; unavailable reads `503 bcc_unavailable`.
+- **Mapping:** `AdminValidatorReadEndpoint::history` → `AdminValidatorReadService::history` → the existing relationship log reader.
+
+#### `GET /bcc/v1/admin/validator-relationships/health`
+
+- **Response 200:** `{ chain_ok: boolean, checked_at: string, rows_checked: number, head_seq: number }`, with an ISO 8601 UTC check time and nonnegative counts.
+- Reads the **stored scheduled health-check verdict only**. GET never runs the verifier, repairs data, sends email or advances the log. `chain_ok` is true only for a stored successful verdict with status `ok`; warning/incomplete/broken verdicts do not become a green result. `false` means the latest stored check needs attention; it does not by itself establish that history was changed. `checked_at` says when that stored check ran, not when this GET ran.
+- No stored result, malformed result or an unavailable read is `503 bcc_unavailable`, never an invented healthy snapshot.
+- **Mapping:** `AdminValidatorReadEndpoint::health` → `AdminValidatorReadService::health` → the stored result reader.
+
+**Rollout prerequisites:** deploy the Core mail transport update and the Trust owner relationship service, step-up persistence, relationship log and required schema to the target environment before releasing the frontend that calls these routes. Follow [the deployment procedure](ai/DEPLOYMENT.md) for staging verification and release approval.
+
 ## 5. Encoded rules — quick reference
 
 ### 5.1 §N7 — gated actions always visible
@@ -10038,6 +10237,73 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change (privacy) — the section switches and the per-Hall hide list fail closed (F-610)
+
+Ships with bcc-trust #917. One new error answer; no field name or type changes.
+
+- ⚠⚠ **An unreadable per-Hall hide list now withholds EVERY Hall.** The list is a DENY list, and `[]` on a failed read is the same answer as "nothing hidden" — so an unreadable list published every Hall the member had chosen to hide. With the list unknown no Hall can be shown to be permitted, so none is shown, on `GET /users/:slug/groups`, the `halls` block and the home-Hall chip alike. ⭐ The same reasoning the WRITE path already used: it refuses rather than truncating, because dropping entries un-hides exactly what the member hid.
+- ⚠⚠ **This TIGHTENS the F-270 entry below, in one case.** That entry says an unreadable groups switch narrows the list *to Halls*. That remains true of the SWITCH on its own. **Nothing survives only when BOTH reads fail** — the switch and the hide list are separate reads, and a failure that takes only one has a narrower effect:
+  - switch unreadable, hide list readable → **Halls only**, as F-270 says;
+  - switch readable, hide list unreadable → **every group except the Halls**;
+  - both unreadable → **nothing**.
+- **The four F-341 section switches report OFF when unreadable.** `show_about_on_profile`, `show_verifications_on_profile`, `show_operator_on_profile` and `show_blogs_on_profile` on `GET /me/profile-prefs` read absent-or-unreadable as `true` while their GATES had been fail-closed since the section switches shipped — so a failed read told the owner "shown" while their profile hid the section. Absent still means shown; only the unreadable case changes.
+- ⛔ **`GET` and `PATCH /me/profile-prefs` answer 503 `bcc_unavailable` when the hide list cannot be read.** It is retryable, and the refusal covers the whole payload rather than reporting that one field.
+
+  ⚠ Why a refusal here and a strict value elsewhere: a BOOL can report its strict side and round-trip safely — saving "hidden" back keeps the member hidden. An empty **LIST** round-trips into a write that **un-hides every Hall**: the form would show nothing hidden, the member would save some unrelated toggle, and the hide list would be cleared by a read that never worked. A refusal cannot clear anything.
+
+  ⚠⚠ **The PATCH refuses BEFORE it writes, so a 503 writes nothing** — the endpoint's existing rule (F-97), and the hide-list read is the last of its validations. A client may treat the 503 as "not saved" and retry the same body. The echo reports the list the request stored, so a successful PATCH that set `hidden_hall_ids` answers with what it set.
+
+  ℹ `hidden_hall_ids` is written only when the request NAMES that field, so neither a refusal nor a retry can clear a list the client never loaded.
+- **Unchanged:** every field name and type; absent-means-permissive on all of these switches; the write path and its validation; and the companion group rules (secret groups, holder/delegator groups for signed-in viewers only), which never depended on either read.
+
+### v1.NEXT — behaviour change (privacy) — the groups-on-profile switch fails closed, and the §F-02 exemption is the viewer's (F-270)
+
+Ships with bcc-trust #915. No shape change: the same fields, with different answers in two cases that were previously answered permissively.
+
+- ⚠⚠ **An UNREADABLE switch now HIDES.** `show_groups_on_profile` is the only *permissive* default among the privacy prefs — absent means shown — and the read could not tell "no row" from "the read did not happen", so a failed read took the permissive branch and listed the groups of a member who had turned them off. It is now read through a reader that can answer "unknown", and unknown hides from every viewer the setting applies to. **Absent still means shown**; this changes only the unreadable case.
+  - `GET /users/:slug/groups` and the `halls` block: a non-owner sees **only Halls**, the existing toggle-OFF rule — and that remains what an unreadable SWITCH alone produces. ⚠⚠ **F-610 above, also unreleased, adds a SECOND and INDEPENDENT read:** the per-Hall hide list. Only a failure of **both** leaves nothing. The three cases, stated once in the F-610 entry and repeated here because this is where a reader of the F-270 rule arrives: switch unreadable, hide list readable → **Halls only**; switch readable, hide list unreadable → **every group except the Halls**; both unreadable → **nothing**. Read the two entries together.
+  - The **`halls` profile section** (§4 `sections`) is reported hidden, so a client omits the tab rather than rendering an empty one.
+  - The owner and a §F-02-exempt admin are answered **before** the read, so a failed read never hides a member's own groups from them.
+- ⚠⚠ **The §F-02 admin exemption is resolved for the VIEWER BEING SERVED, not for the signed-in user.** It was read from the request's user whoever the viewer was, so a response composed FOR someone else — a card list built for one member while another is signed in, or a block deliberately composed for an anonymous viewer — could carry the request user's exemption to a viewer entitled to none of it. An admin's own view of a profile is unchanged; what changes is that their exemption no longer travels into a payload built for somebody else. The matching fix for the profile SECTION switches shipped with bcc-trust #887; this brings the group list and the Halls section alongside it.
+- **`GET /me/profile-prefs` → `show_groups_on_profile`** now reads through the same reader the profile gate uses, as `hide_from_search` and `hidden_hall_ids` in that payload already do — so the switch cannot show a member a state different from the one being enforced.
+  - It applies the **strictest stored row**: where several rows exist for the key, any row that does not read as on reports `false`. ⚠ **This is NEW for the gate as well as for this field**, not a pre-existing rule being documented. Before v1.NEXT both read only the FIRST stored row, so a `["1", "0"]` pair read as `true` — and now reads as `false` on `GET /users/:slug/groups`, the `halls` block and `sections.halls` as well as here. The safe direction, and unreachable through the API, since the only writers store a single row; reachable only by a direct `add_user_meta()` against the database.
+  - ⚠ **Unreadable reports `false`**, matching what the gate is doing to that profile at that moment; reporting `true` would tell a member their groups are listed while they are being withheld. A client that PATCHes only the fields it changed is unaffected; one that writes the whole payload back could persist that `false`, which errs toward the member's privacy and is recoverable by toggling.
+- **Unchanged:** every field name and type; the write path and its validation; the companion group rules (secret groups, holder/delegator groups for signed-in viewers only, per-Hall hiding), which never depended on this switch and still apply in both of its states; and the permissive absent-means-shown default.
+
+### v1.264 — 2026-11-26 — additive — admin validator owner API
+
+Route availability depends on the Trust version deployed to each environment.
+
+- **§4.35:** documents the admin-only validator directory, ownership reads, JSON user search, owner-bound password/code step-up, link/revoke/cancel, relationship history and stored health routes. No team API is promised.
+- **Identifiers:** owner `link_id` is a canonical operator claim ID; history `id` is an event ID; history cursors are log sequences. These are distinct.
+- **Counting/privacy/errors:** unique overall page counts alongside per-chain facets, a 5000-binding fail-closed directory bound, private uncached reads, credential searches in JSON, and the explicit `result_unavailable` / `committed: true` saved-result outcome.
+- **Rollout:** requires the C1b-2 owner service continuation and schema; route PR immediately precedes its contract PR. Backend deployment and frontend release remain separately gated.
+
+### v1.NEXT — 2026-11-25 — documentation reconciliation
+
+Contract only. No code or response change. Numeric contract version deliberately unassigned.
+
+- **Header › decision references:** the header named a planning file outside the repository as the source of truth for `§Xn` references. It now says that `§J.*` is defined in `trust-attestation-layer.md` and in §J. Other lettered references cite the original V1 planning document, which is not in the repository; where those decisions still apply they are recorded in `docs/ai/DECISIONS.md`.
+- **§1.2 / §1.3:** the bearer JWT lasts 7 days, the same JWT can be refreshed during the 24-hour post-expiry grace, no separate 30-day refresh token exists, and `X-Request-Id` is canonical with `X-BCC-Request-Id` accepted inbound as an alias.
+- **§4.7:** exactly one canonical chain Hall is created for each successful chain registration; there is no periodic provisioning, and additional/topic Halls are admin-created.
+- **Search verticals:** all three use the canonical success `{data, _meta}` wire envelope; route examples show inner payloads.
+- **`GET/PATCH /me/privacy`:** eight boolean keys.
+- **Clients:** no change.
+
+### v1.263 — 2026-11-25 — doc correction — the claim route's gate order includes its input check
+
+Contract only. No code or response change.
+
+- **`POST /pages/:id/claim` › Mapping and errors:** v1.258's "In order" list went from the suspension check straight to the page lookup, and its error list said a *missing* field gets `bcc_invalid_request`. Two checks sit there. A present but invalid `entity_type` (not `validator` / `collection`) or `entity_id` (not ≥ 1) gets `bcc_invalid_request` 400 from the handler, after the suspension check and before the page is read. A request that **omits** either is refused earlier by WordPress (`rest_missing_callback_param` 400), before the sign-in check (the args are declared `required`). `id` comes from the path, so it is never missing. The list and the error line now say so.
+- **Clients:** no change.
+
+### v1.262 — 2026-11-25 — additive — the progression says when a member's findings could not be loaded (F-539)
+
+Ships with bcc-trust #907. Frontend half to follow (friend).
+
+- **`GET /me/progression` → `progression.findings_unavailable`** (bool, ranked members, always present beside `findings`): `true` when the findings could not be loaded. `findings` is then `[]`, which is not "none". `false` means `findings` is the real list.
+- **Unchanged:** `findings` items and every other field. A client that does not read the flag renders as before.
 
 ### v1.261 — 2026-11-25 — additive — admin Halls: list, create a topic Hall, edit (F-597)
 
