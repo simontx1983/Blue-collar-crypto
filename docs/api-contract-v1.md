@@ -10001,6 +10001,66 @@ If the owner link commits but its returned projection cannot be verified/read, t
 
 **Rollout prerequisites:** deploy the Core mail transport update and the Trust owner relationship service, step-up persistence, relationship log and required schema to the target environment before releasing the frontend that calls these routes. Follow [the deployment procedure](ai/DEPLOYMENT.md) for staging verification and release approval.
 
+### 4.36 Floor ledger — the landing page's reputation activity *(v1.NEXT)*
+
+#### `GET /bcc/v1/floor/ledger`
+
+Recent **review**, **vouch** and **stand_behind** events, already resolved to a verb and two names, for the landing page's "REPUTATION LEDGER · THIS WEEK" panel. It replaces a hard-coded sample list.
+
+- **Auth:** Anonymous. ⚠ **Viewer-independent:** the answer is the anonymous one whoever asks. A Bearer token, an administrator's included, never widens it — every gate behind the list is resolved for the anonymous viewer, and the built payload is shared between readers.
+- **Query:** `limit` (optional, default 8, 1–20). A value outside that range, or one that is not a whole number, is refused **400** by the route's argument schema, never clamped. (The service clamps as well, so a bypassed schema cannot widen the page.)
+- **Response 200:**
+  ```json
+  { "data": { "items": [
+        { "kind": "review",
+          "actor":  { "handle": "merkle-dev", "display_name": "Merkle",
+                      "links": { "self": "/u/merkle-dev" } },
+          "target": { "kind": "validator", "name": "Injective Validator",
+                      "links": { "self": "/v/injective-validator" } },
+          "grade":  "trust" },
+        { "kind": "vouch",
+          "actor":  { "handle": "rustyrig", "display_name": "Rusty",
+                      "links": { "self": "/u/rustyrig" } },
+          "target": { "kind": "member", "name": "Coldforge",
+                      "links": { "self": "/u/coldforge" } } }
+      ],
+      "window": "7d" },
+    "_meta": { "version": "v1" } }
+  ```
+- **Fields.** `kind` ∈ {`review`, `vouch`, `stand_behind`}. `grade` ∈ {`trust`, `neutral`, `caution`} and **appears only on a `review`** — the key is absent on the other two kinds, not null. `actor` is always a member (`handle`, `display_name`, `links.self`). `target` is always `kind` + `name` + `links.self`, with `target.kind` ∈ {`member`, `validator`, `project`, `creator`}; a member target carries **no handle**, so one row shape renders every kind. `window` is a label, currently `7d`.
+- ⚠ **No ids, no timestamps and no counts, by design.** Timing is the privacy question on this surface (see below), so there is nothing per item to key, cache-bust or sort on client-side. The list is newest first and that ORDER is the only time signal it carries, deliberately coarse.
+- **Degradation: an empty list, never an error.** A read that did not run, or a privacy gate that could not answer, returns **200** with `items: []`. The panel is not on the critical path — the landing page renders its hero without waiting for it and omits the panel entirely below five items — so a 5xx would buy nothing. ⚠ A client therefore cannot distinguish "a quiet week" from "the server could not tell", and must not: both mean *show nothing*.
+- **Short lists are normal.** The privacy gates below drop events after the read, so a page can hold fewer than `limit` items, even none, with no indication why. There is no paging and no refill.
+- **Cache:** `Cache-Control: public, max-age=300, s-maxage=300`. ⚠ **No `Vary`**, unlike §4.33: the answer genuinely does not depend on the request's identity, so varying on `Authorization` / `Cookie` would fragment the shared cache for no privacy gain. The server-side object cache uses the same 300s, so the two go stale together.
+- **Mapping:** `FloorLedgerEndpoint` → `FloorLedgerService`, the one owner of the policy → `VoteRepository::listRecentActiveReviews()` and `AttestationRepository::listRecentActive()`. Names come from `UserMiniRepository` through `PublicIdentity::visibleName()` (so "hide my real name" is honoured) and from the target page's own post; links from `CardUrlMap`; the grade from `ReviewBodyHydrator::voteTypeToGrade()`, shared with the feed.
+
+**Which events qualify, and which never will.**
+
+| event | listed | why |
+|---|---|---|
+| a review of a validator / project / creator page, or of a member | ✅ | already public on that page's Reviews tab, with its grade |
+| a vouch for a member | ✅ | already public in the Vouches roster |
+| stand_behind a page | ✅ | already public on that page's Vouches tab |
+| a dispute | ❌ | an unresolved accusation is not amplified on the front page |
+| wallet verification, a page claim, a group or team join | ❌ | **the 2026-11-24 rule**: their timing must not be public, and a "recent" feed *is* timing |
+| posts, watching | ❌ | posts have their own surface; watching is the social graph, not reputation |
+
+An attestation `kind` the repository gains later does **not** appear here by acquiring existence: the service holds its own allow-list, and a new kind is published when it is added to that list and to this section.
+
+**Privacy filters (server side; the client trusts the list as given).** An event is left out when any of these holds for **either** party:
+
+- the member is **suspended** — and a suspension read that cannot answer publishes **nothing at all**, not a filtered list;
+- the member's profile is not **public to a signed-out visitor** (§F-02). Only the public rung qualifies: "members only" does not, because this answer is served to readers who are not members. A profile level that cannot be read leaves the member out;
+- the member is **shadow-limited** (§O4.1 caution/risky);
+- the **target page** is not visible to a signed-out visitor, or is not published — an unpublished page's title and slug are never read out here;
+- a member with no current handle, or a page whose type has no card kind, is left out rather than listed without a working link.
+
+In addition, a **review** is left out when its author has hidden their **Reviews** section (§F-341). An unreadable switch counts as hidden.
+
+⚠ **A vouch is NOT gated by a per-section switch, and that is a decision rather than an omission.** §F-341 has no Vouches section — there is no switch to read — and attestations are public by design (§4.22). Reusing the Verifications switch for them would make a member's wallet-count choice silently govern a different fact. Agreed 2026-12-02.
+
+Every filter above is the gate the profile and roster reads already apply, called with the anonymous viewer; none of them is restated here in a parallel form.
+
 ## 5. Encoded rules — quick reference
 
 ### 5.1 §N7 — gated actions always visible
@@ -10292,6 +10352,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — new route — `GET /floor/ledger`, the landing page's reputation activity
+
+Ships with bcc-trust #942. Additive: one new route, no change to any existing field, shape or code.
+
+- **New:** `GET /bcc/v1/floor/ledger?limit=8` (§4.36). Anonymous, viewer-independent, `Cache-Control: public, max-age=300, s-maxage=300` and no `Vary`. Returns `{ items, window }` where each item is a `review`, `vouch` or `stand_behind` with an `actor`, a `target` and — on reviews only — a `grade`.
+- ⚠ **No ids, timestamps or counts in the payload**, and none are coming: timing is the privacy question on this surface, so the list's order is the only time signal and it is coarse by design. Wallet verification, page claims and group joins are excluded outright under the 2026-11-24 rule.
+- ⚠ **A failure is an empty list with 200, never an error.** A client cannot tell a quiet week from an unreadable gate, and both mean *render nothing*. The panel is omitted below five items.
+- The privacy gates are the existing ones, resolved for the anonymous viewer: suspension, §F-02 public-rung visibility, §O4.1 shadow limiting, the target page's visibility, and — for reviews only — the author's §F-341 Reviews switch. **A vouch is deliberately not section-gated**: §F-341 has no Vouches section and attestations are public by design (§4.22).
 
 ### v1.NEXT — behaviour change — a group blog whose group details could not be saved stays a draft
 
