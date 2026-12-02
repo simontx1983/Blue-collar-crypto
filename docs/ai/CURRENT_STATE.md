@@ -6,11 +6,11 @@
 
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `8f049c01` | contract draft `v1.NEXT`; numeric version unassigned |
+| umbrella | `a2d1478b` | contract draft `v1.NEXT`; numeric version unassigned |
 | bcc-core | `8e8efdef` | |
 | bcc-search | `150da448` | |
-| bcc-trust | `6aa6a8d9` | |
-| bcc-frontend | `d3c7444d` | Vercel production tracks `main` |
+| bcc-trust | `e6cd9301` | |
+| bcc-frontend | `605895c6` | Vercel production tracks `main` |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
@@ -26,21 +26,20 @@ Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live 
 |---|---|---|
 | Real landing-page activity ("Floor ledger") | trust#942, umbrella#469, FE#490 | in review; merge order trust → umbrella → FE |
 | Community cards carry their group's cover photo | trust#938, umbrella#466 | in re-review; the contract merges right after the code |
-| Staff validator directory: `owner_unreadable` rows | trust#939, umbrella#467 | approved; core#204 merged first, so these two merge together |
-| Terms of Service: section 2 (a social platform, not financial advice) and the operator's trade name | FE#491 | in delta re-review |
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 (draft) | backend merged (trust#941, umbrella#468); the frontend waits for the backend release and the owner's launch OK |
 | Topic Halls 3b: archive and bring back a Hall | trust#934 (draft), umbrella#464 | waiting on its core dependency |
 | Admin Halls screens | FE#469 | open |
 | Shared button roles (UI audit A9, phase 1a) | FE#492 (draft) | paused until next week |
 | Validator admin: public verification badge | FE#424 | open |
 | Validator admin: team, permissions and invites screens | FE#395 | open; the team service merged (trust#940); its follow-ups are paused |
-| Signup age eligibility; weekly digest opt-outs; privacy and copyright drafts | trust#912–#914, FE#437–#441, umbrella#433–#437 (all drafts) | drafts from Codex |
+| Codex drafts: signup age eligibility, weekly digest opt-outs, privacy and copyright, validator-admin navigation, runtime dependencies | trust#912–#914, FE#437–#441, umbrella#433–#437 (all drafts) | drafts |
+| "Show on profile" switches and Edit About (profile redesign PR4) | FE#295 | open |
 | Reposts frontend | FE#326 (draft) | in progress |
 | My Groups home tab | FE#330 (draft) | backend has shipped; PR title hold is stale |
 | Mobile "open in wallet app", stage 0 | FE#401 | open |
 | Wallet sign-up keeps a typed email | FE#354 (draft) | PR title hold is stale |
 | Symbol-citation guard annotation | umbrella#463 | open |
-| Dependency updates | FE#305, FE#306, FE#445–#467 (Dependabot) | being worked through in the agreed order |
+| Dependency updates (Dependabot) | FE#303–#306, FE#445–#448, FE#451, FE#453–#460, FE#462–#467 | being worked through in the agreed order |
 
 ## Recently shipped (2026-11-26 → 12-02, merged to `main`)
 
@@ -48,11 +47,14 @@ Feature work only; hardening work is tracked privately.
 
 | Area | Highlights |
 |---|---|
-| Detail pages and UI audit | One shared detail layout replaced the old hero card (FE#482 docs); decoded page handles on screen (FE#477); selected-chip style and hidden zero-count stats (FE#479); a jailed validator's warning chip jumps to its Facts (FE#487); the card crest's dead edit path removed (FE#485); accent text tokens for contrast (FE#484, FE#476); the corner-radius scale written into the doctrine (FE#488) |
+| Detail pages and UI audit | **D2**: validator, project and creator pages on one shared detail layout (FE#435; guidance in FE#482); decoded page handles on screen (FE#477); selected-chip style and hidden zero-count stats (FE#479); a jailed validator's warning chip jumps to its Facts (FE#487); the card crest's dead edit path removed (FE#485); accent text tokens for contrast (FE#484, FE#476); the corner-radius scale written into the doctrine (FE#488) |
 | Next.js boundary | A guard so a client-module export can't be called from a server component (FE#470, FE#483) |
 | Posts | The `can_view_analytics` permission: author only, no admin bypass (trust#941, contract via umbrella#468) |
-| Validators | The validator team service (trust#940); the staff directory's inconsistent-owner row (core#204) |
-| Topic Halls | Hall cards 2b (trust#908) |
+| Validators | Validator owner administration API and lifecycle records (trust#910, #911; umbrella#432); the validator team service (trust#940); staff directory rows carry `owner_unreadable` (trust#939, umbrella#467; core#204 registers its metric) |
+| Cards | A nullable `cover_photo_url` on the Card view-model (trust#897, umbrella#415) |
+| Topic Halls | Hall cards 2b (trust#908) and the Hall kind label in search (search#55) |
+| Legal | Terms of Service section 2 (a social platform, not financial advice; do your own research) and the operator's trade name on the legal pages (FE#491) |
+| Tooling | The subsystem-count guard also checks the map against the docs (umbrella#428) |
 
 ## Recently shipped (2026-11-04 → 11-25, merged to `main`)
 
