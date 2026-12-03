@@ -42,9 +42,10 @@
 // wget URL held in a variable, a signed-in browser; the OUTPUT of a substitution run as
 // a command (eval "$(…)", bash -c "$(… | base64 -d)", source <(…)); brace expansion
 // (environment{s,}); word splitting of a variable's value (X="DELETE …"; gh api -X $X);
-// the values of positional parameters. A `gh api` endpoint built from variables is checked
-// on its literal parts. Unverifiable writes to protected paths are blocked,
-// including Actions writes whose operation is unresolved. Windows PowerShell's
+// the values of positional parameters or shell variables that span path segments
+// or contain URL delimiters. A `gh api` endpoint built from variables is checked
+// on its literal parts. Actions item writes with variable item IDs are blocked
+// except DELETE. Windows PowerShell's
 // `curl`/`wget` aliases are read as Invoke-WebRequest only in a PowerShell
 // command or next to -Uri, so from Bash,
 // `curl -Me Delete <url>` is read as real curl (which it is there).
@@ -710,12 +711,9 @@ function endpointUnchecked(endpoint, method) {
     if (!EXPANSION.test(seg)) return false;
     const parent = segs[k - 1];
     if (SAFE_PARENTS.has(parent)) return false;
-    if (ACTIONS_ITEM_PARENTS.has(parent)) {
-      // protectedWrite already checks literal protected segments. Keep item
-      // deletions and require other writes to name a literal operation.
-      const child = segs[k + 1];
-      return method !== 'DELETE' && (child === undefined || EXPANSION.test(child));
-    }
+    // Require a literal Actions item ID for writes other than DELETE.
+    // protectedWrite checks literal protected segments independently.
+    if (ACTIONS_ITEM_PARENTS.has(parent)) return method !== 'DELETE';
     // repos/<owner>/<repo>/…: a variable owner or repo is fine when a literal part follows
     // that is not something an environment has.
     if (segs[0] === 'repos' && (k === 1 || k === 2)) {

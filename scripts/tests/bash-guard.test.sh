@@ -426,18 +426,24 @@ expect block "echo \$(case a in a) echo esac ;; b) $D;; esac)"
 # in(a) with no space before the pattern's paren
 expect block "echo \$(case a in(a) $D;; esac)"
 expect allow 'r=$(case "$x" in(a) echo 1;; esac); git commit -m "$r"'
-# re-running a workflow run or job is not a protected write
-expect allow 'gh api -X POST "repos/o/r/actions/runs/$RUN/rerun-failed-jobs"'
-expect allow 'gh api -X POST "repos/o/r/actions/jobs/$JOB/rerun"'
+# A literal run or job ID permits normal reruns.
+expect allow 'gh api -X POST "repos/example/project/actions/runs/123/rerun-failed-jobs"'
+expect allow 'gh api -X POST "repos/example/project/actions/jobs/123/rerun"'
+expect block 'gh api -X POST "repos/example/project/actions/runs/$RUN/rerun-failed-jobs"'
+expect block 'gh api -X POST "repos/example/project/actions/jobs/$JOB/rerun"'
 expect block 'gh api -X POST "repos/o/r/actions/runs/$RUN/pending_deployments" -f state=approved'
-# A write to an Actions item needs a verifiable operation. The paths below
+# An Actions item write requires a literal ID except for DELETE. The paths below
 # are inert parser inputs with unresolved placeholders and no request payload.
 for collection in runs jobs artifacts caches workflows; do
   expect block 'gh api -X POST "repos/example/project/actions/'"$collection"'/$ITEM_PATH"'
 done
 expect block 'bash scripts/run-logged.sh check -- gh api -X POST "repos/example/project/actions/runs/$ITEM_PATH"'
-expect allow 'gh api -X POST "repos/example/project/actions/runs/$RUN/rerun"'
-expect allow 'gh api -X POST "repos/example/project/actions/runs/$RUN/cancel"'
+expect block 'gh api -X POST "repos/example/project/actions/runs/$RUN/rerun"'
+expect block 'gh api -X POST "repos/example/project/actions/runs/$RUN/cancel"'
+expect allow 'gh api -X POST "repos/example/project/actions/runs/123/rerun"'
+expect allow 'gh api -X POST "repos/example/project/actions/runs/123/cancel"'
+expect allow 'gh run rerun "$RUN"'
+expect allow 'gh run cancel "$RUN"'
 expect allow 'gh api "repos/example/project/actions/runs/$RUN"'
 expect allow 'gh api -X HEAD "repos/example/project/actions/runs/$RUN"'
 expect allow 'gh api -X DELETE "repos/example/project/actions/runs/$RUN"'
@@ -503,7 +509,8 @@ expectps() { # expectps <block|allow> <command>
 }
 expectps block '1..3 | ForEach-Object { git push --force }'
 expectps block 'gh api -X POST "repos/example/project/actions/runs/$ITEM_PATH"'
-expectps allow 'gh api -X POST "repos/example/project/actions/runs/$RUN/rerun"'
+expectps block 'gh api -X POST "repos/example/project/actions/runs/$RUN/rerun"'
+expectps allow 'gh api -X POST "repos/example/project/actions/runs/123/rerun"'
 expectps block 'Write-Output (git push --force)'
 expectps block 'Write-Output "$(git push --force)"'
 expectps block 'iex "git push --force"'
