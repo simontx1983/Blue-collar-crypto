@@ -1181,6 +1181,7 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
   "name": "Blacksmith Node",
   "handle": "blacksmith-node",
   "bio": "Cosmos validator. Regular in the Cosmos Hall.",
+  "cover_photo_url": "https://bluecollar.crypto/wp-content/uploads/peepso/pages/1842/cover.jpg",
   "trust_score": 98,
   "reputation_tier": "elite",
   "reputation_tier_label": "Elite",
@@ -1236,6 +1237,31 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
   *(Was ~200 characters, stated only in §3.2.4. The bio moved to the
   front of the card, where the space is a line count rather than a
   character count.)*
+- **`cover_photo_url` (v1.NEXT) — `string|null`, always present.** The
+  card's cover image, or `null` when there is none. `null` is the
+  DESIGNED empty state, not a missing value: the frontend keeps its dot
+  pattern behind the avatar, which is what it already does today for
+  every kind.
+  - **member** — the same stored cover the profile serves as §3.1's
+    `cover_photo_url`, read through the same cached seam, so a member's
+    card and their profile cannot show different covers.
+  - **validator / project / creator** — the page's stored cover.
+  - **community** — the group's own cover upload. PRODUCER-SUPPLIED:
+    the discovery list and the detail response each read it once per
+    request and pass it in, because the card composer is contractually
+    query-free and a read inside it would be one query per card in a
+    bounded loop. A group with no cover is `null`, and so is a group
+    whose cover could not be read — both render the dot pattern, and
+    the server never guesses a URL.
+  - Absolute URL per §1.7, and WP-hosted media in every case — no card
+    sends a viewer's browser to a third-party host.
+  - ⚠ **No field-level visibility gate, deliberately.** It matches §3.1,
+    where the profile emits `cover_photo_url` in its header block beside
+    `avatar_url` with no §F-02 section gate — the F-341 section switches
+    cover About, Verifications, Operator and Blogs, not the cover photo.
+    A gate here would make the card contradict the profile. Whatever
+    hides a member entirely still removes the card upstream.
+  - **Clients:** additive. A client that ignores the field is unaffected.
 - `card_kind` ∈ {`validator`, `project`, `creator`, `member`, `community`}. `community` cards (v1.27) are emitted ONLY as the additive `card` field on the §4.7.4 discovery items and the §4.7.5 group detail response — `GET /cards/:type/:id` and `GET /cards` do NOT accept `community` (route enum unchanged); see §3.2.4 for the kind's rules.
 - `is_claimed` is meaningful for `validator` / `project` / `creator`. For `member`, `is_claimed: true` always (members are their own pages).
 - `owner_verification` (v1.249; always present) — how the page's owner proved it, as a public badge: `{ kind, label, description }` or `null` (no badge). `kind` is `wallet` (a wallet signature, a Solana sign-in, or a self-send from the operator account), `node_key` (the validator's identity key) or `staff` (approved by BCC staff); `label` / `description` are server copy rendered **verbatim** ("Wallet Verified" / "Node Key Verified" / "Verified by BCC"; "Cryptographic proof" / "Staff verification"), and a missing label means no badge. When the owner holds several claims on the page, the strongest proof is shown. **Never** carries the underlying method or any date: no time of verification is shown to other users. Non-null only on a `validator` card with exactly one verified operator and a known method; `null` on unclaimed or ambiguous pages, other page kinds, and `member` / `community` cards.
@@ -1244,7 +1270,7 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
 - `is_claim_verified` (verified-wins slice, 2026-06-30) — `true` when the page has a **verified on-chain operator/creator claim** (`onchain_claims.status='verified' AND claim_role IN ('operator','creator')`), i.e. the real entity proved key control. Distinct from `is_claimed` (ANY claim exists) and from `is_verified`/the member email flag. Drives the "✓ Verified Operator" badge + the dominant search-ranking bonus + same-name look-alike demotion. `false` on `member`/`community` cards (not on-chain-claimed). Projected from the read model (`has_verified_claim`), refreshed whenever a claim verify/revoke re-syncs the page.
 - `claim_target` (per §N8) — non-null only when the page is unclaimed AND a claim target resolves. Drives the four-step claim modal.
   - **v1.221 (F-515), additive:** `claim_target` is `{ entity_type, entity_id, chain_slug, claimable, unclaimable_reason_code, unclaimable_hint }`. `claimable` (bool) says whether BCC can prove an operator on this validator's chain from the data it stores. When it is `false`, the block is still present (so the card can say why), `unclaimable_reason_code` is one of `operator_address_missing` (the validator has no operator address on record), `solana_unsupported` (a Solana validator needs its vote account's withdraw authority, which BCC does not record), `evm_no_validator_pages` (an EVM chain) and `operator_unprovable` (any other chain, or one whose stored operator address no wallet can match, such as THORChain's node address), and `unclaimable_hint` is server copy naming the chain by its display name, never its slug. Both are `null` when `claimable` is `true`. `POST /pages/:id/claim` refuses an unclaimable validator with the same code and hint, so the card and the write agree. Clients decide claimability from these fields, never from a chain allowlist of their own.
-- `onchain_signals.status` (validator cards; `onchain_signals` is `null` for other kinds) ∈ {`active`, `jailed`, `inactive`, `unknown`}: the status the validator's chain last reported. **v1.233 (F-584):** it reads `unknown` when BCC has had no successful call to the validator's chain in 72 hours (whatever the chain last reported; it shows again once the chain answers). `last_fetched_at` is unchanged.
+- `onchain_signals.status` (validator cards; `onchain_signals` is `null` for other kinds) ∈ {`active`, `jailed`, `inactive`, `unknown`}: the status the validator's chain last reported. **v1.233 (F-584):** it reads `unknown` when BCC has had no successful call to the validator's chain in 72 hours (whatever the chain last reported; it shows again once the chain answers). **v1.NEXT:** it also reads `unknown` for a validator stored as `active` that the last two clean index runs of its chain did not return (one that left the set, or a row the chain's current endpoint no longer lists), once the chain has two recorded clean runs; it shows again once a clean run returns it. This rule never applies to a stored `jailed` or `inactive` (on chains whose index lists only the active set, those rows are kept current one by one): they show as stored unless the chain's data is stale (v1.233 above). `last_fetched_at` is unchanged.
 - `messaging` (v1.53) — **server-owned destination state** for entity-addressed messages. Always present. Shape: `{ destination: "queue" | "operator" | "unavailable" | "none", operator: { handle, name } | null }`.
   - `operator` — exactly one verified operator; `POST /me/conversations {page_id}` opens an ordinary DM with them. `operator` is non-null ONLY in this state.
   - `queue` — validator has **never** been claimed; a message is durably queued for its first verified operator (see §4.19 First-claim backlog release).
@@ -1337,12 +1363,16 @@ V1 frontend types declare `stats: CardStat[]` (opaque array, no per-kind narrowi
 
 **3.2.4 Community card (`card_kind: "community"`) — v1.27:**
 
-Communities (PeepSo groups: `nft` / `hall` / `system` / `user`) converge onto the Card view-model — same convergence members went through. Community cards are composed server-side from already-loaded group data (`CardViewService::getCommunityCardFromGroupData`, zero extra queries) and ship **additively** as the `card` field on §4.7.4 discovery items and the §4.7.5 detail response. No new endpoints; `GET /cards/*` does not serve them.
+Communities (PeepSo groups: `nft` / `hall` / `system` / `user`) converge onto the Card view-model — same convergence members went through. Community cards are composed server-side from already-loaded group data (`CardViewService::getCommunityCardFromGroupData`, zero extra queries) and ship **additively** as the `card` field on §4.7.4 discovery items, the §4.7.5 detail response and *(v1.NEXT, topic Halls)* §4.7 `GET /halls` items. No new endpoints; `GET /cards/*` does not serve them.
 
 Locked field rules:
 
+- **`cover_photo_url`:** present, and the group's own cover upload as
+  of v1.NEXT — see the §3.2 field rule. Producer-supplied, because
+  this card is composed with zero extra queries; `null` both for a
+  group with no cover and for one whose cover could not be read.
 - **Trust placeholders (shape-stable, never rendered as trust):** communities have no trust system. `trust_score: 0`, `reputation_tier: "neutral"`, `reputation_tier_label: null`, `rank_label: null`, `is_in_good_standing: true`, `flags: []`. The community face does not render a trust dial; the values exist only to keep the envelope shape-stable.
-- **`kicker` = server-owned group-type kicker** (§L5 — supersedes the frontend `KICKER_BY_TYPE` map). Until v1.57 this rode on `tier_label`, overloading a trust field to carry a category word; it now has its own field: `nft` → `"HOLDER GROUP"`, `validator` → `"DELEGATOR GROUP"`, `hall` → `"CHAIN HALL"`, `system` → `"SYSTEM COMMUNITY"`, `user` → `"COMMUNITY"`. Unknown kinds fall back to `"COMMUNITY"`.
+- **`kicker` = server-owned group-type kicker** (§L5 — supersedes the frontend `KICKER_BY_TYPE` map). Until v1.57 this rode on `tier_label`, overloading a trust field to carry a category word; it now has its own field: `nft` → `"HOLDER GROUP"`, `validator` → `"DELEGATOR GROUP"`, `hall` → by the Hall's kind *(v1.NEXT, topic Halls)*: `"CHAIN HALL"` (a chain Hall), `"TOPIC HALL"` (a topic Hall), `"HALL"` when its kind is unknown (never a guessed kind), `system` → `"SYSTEM COMMUNITY"`, `user` → `"COMMUNITY"`. Unknown kinds fall back to `"COMMUNITY"`.
   *(v1.52: `HOLDERS GROUP` → `HOLDER COMMUNITY` and `SYSTEM GROUP` → `SYSTEM COMMUNITY` as part of the Communities vocabulary convergence — display-only, `type` values unchanged; `validator` added the same release.)*
   *(v1.244: `HOLDER COMMUNITY` → `HOLDER GROUP` and `DELEGATOR COMMUNITY` →
   `DELEGATOR GROUP`, reversing v1.52 for these TWO kinds only. `CHAIN HALL`,
@@ -1352,6 +1382,10 @@ Locked field rules:
   ⚠⚠ **TWO EMITTERS, DELIBERATELY.** This vocabulary is produced in both
   bcc-trust (`CardViewService::COMMUNITY_KICKER_BY_TYPE`, the `kicker` above)
   and bcc-search (`GroupSearchService::KIND_LABEL`, the §4.9 `kind_label`).
+  *(v1.NEXT, topic Halls)* A Hall's word by its kind comes from a second pair
+  of maps: `CardViewService::HALL_KICKER_BY_KIND` and
+  `GroupSearchService::HALL_LABEL_BY_KIND` (`chain` → `CHAIN HALL`, `topic` →
+  `TOPIC HALL`; an unknown kind reads the `hall` entry above, `HALL`).
   Both docblocks declare the duplication and point at each other. A change to
   one is a change to both, and **merge order is not enough** — if one plugin
   ships without the other, group search and the card face print different
@@ -1364,11 +1398,13 @@ Locked field rules:
   "stats": [
     { "key": "members",  "label": "Members",    "value": "87", "raw": 87, "format": "count" },
     { "key": "posts_7d", "label": "Posts (7d)", "value": "14", "raw": 14, "format": "count" },
+    { "key": "validators", "label": "Validators", "value": "261", "raw": 261, "format": "count" },
     { "key": "active",   "label": "Active",     "value": "9",  "raw": 9,  "format": "count" },
     { "key": "access",   "label": "Access",     "value": "Public",         "format": "text" }
   ]
   ```
-  `posts_7d` is the §4.7.1 activity-heat `posts_last_7d` number (already resolved by both producers — no extra query). *(v1.65)* `active` is the count of **distinct authors** who posted in that same 7-day window (`getActivityHeat` `actives`, riding free on the heat aggregate); `members` rides in the nameplate slot other kinds use for watchers, and `access` is a **server-rendered** text word (`Public` / `Private` — precedence matches the front-face standing strip; §A2 — the client never derives the gate). Communities have no trust axis, so Trust/Reviews/Vouches never appear here. *(v1.257)* Both counts exclude moderated posts. When those cannot be read (the §4.7.1 block's values are `null`), the `posts_7d` and `active` stats are left out of `stats`; `members` and `access` stay.
+  *(v1.NEXT, topic Halls)* **`validators`** is on a **chain Hall's** card only, right after `posts_7d` (Members · Posts (7d) · Validators). It counts every validator indexed for the Hall's chain, in any status: the same per-chain count, cached for up to an hour, as the Hall's `validator_count` in §4.7 `GET /halls`. A chain with none shows `0`. It is left out on every other card, on a topic Hall, and on a Hall whose count cannot be read, never shown as a guessed 0. (On that failed read the flat `validator_count` on a `GET /halls` item still reads `0`, its existing contract; the card leaves the stat out.)
+  `posts_7d` is the §4.7.1 activity-heat `posts_last_7d` number (already resolved by both producers — no extra query). *(v1.65)* `active` is the count of **distinct authors** who posted in that same 7-day window (`getActivityHeat` `actives`, riding free on the heat aggregate); `members` rides in the nameplate slot other kinds use for watchers, and `access` is a **server-rendered** text word (`Public` / `Private` — precedence matches the front-face standing strip; §A2 — the client never derives the gate). Communities have no trust axis, so Trust/Reviews/Vouches never appear here. *(v1.257)* Both counts exclude moderated posts. When either read cannot be trusted (the §4.7.1 block's values are `null`), the `posts_7d` and `active` stats are left out of `stats`; `members` and `access` stay.
 - **Permissions:** the full §3.2 key set (`can_watch`, `can_review`, `can_open_dispute`, `can_endorse`, `can_post_as_entity`, `can_edit_bio`, `can_edit_image`, `can_vouch`, `can_stand_behind`, `can_report`), every entry `{ allowed: false, unlock_hint: null, reason_code: "not_applicable" }` for ALL viewers — anon and authed alike. Communities use JOIN (gated on the group detail's own `permissions.can_join`), never the card verbs; signing in unlocks nothing on the card itself, so no `signin_required` copy is emitted.
 - **Always-null/constant envelope fields:** `member_dossier: null`, `chains: null`, `claim_target: null`, `onchain_signals: null`, `social_proof: null`, `viewer_attestation: null`, `viewer_has_reviewed: false`, `viewer_has_endorsed: false`, `endorse_unlock_hint: null`, `is_claimed: true`.
 - **`community_dossier`** — the community-only block, mirror of how `member_dossier` works: ALWAYS present on the wire, non-null on community cards, `null` on every other kind (and `member_dossier` is `null` here). Powers the community back face (`collection_stats` replaces FlippableNftCard's bespoke stats display):
@@ -1381,6 +1417,8 @@ Locked field rules:
     "chain_tag": "cosmos",
     "trust_min": null,
     "collection_stats": { "...": "§4.7.4 NFT market block, null for non-NFT kinds" },
+    "hall_kind": null,
+    "topic_label": null,
     "viewer_is_member": true,
     "can_join":                 { "allowed": false, "unlock_hint": null, "reason_code": "already_member" },
     "can_request_join":         { "allowed": false, "unlock_hint": null, "reason_code": "already_member" },
@@ -1388,8 +1426,10 @@ Locked field rules:
   }
   ```
   `verification` is the §4.7.x GroupVerification object or `null`; `viewer_is_member` is always `false` for anonymous viewers.
+  *(v1.NEXT, topic Halls)* `hall_kind` (`"chain"` | `"topic"` | `null`) and `topic_label` (a topic Hall's label, else `null`) are set on a Hall's card only, by the §4.7 `GET /halls` rule. Both are `null` on every other kind.
+  *(v1.NEXT)* `can_join.reason_code: "suspended"` (`unlock_hint` "Your account is suspended."): the viewer's account is suspended, and every join door refuses it. An unknown suspension state is `unavailable`, never a guessed Join.
   **(v1.141, F-244) — the server's join verdict on the card.** `can_join`, `can_request_join` and `viewer_membership_status` are computed by the **same** logic as the group detail's `permissions` (§4.7.5), so a card never offers what the group page refuses. Render the JOIN cell from them; do **not** recompute eligibility from `privacy` / `type` / `trust_min`.
-  - `can_join` / `can_request_join`: `{allowed, unlock_hint, reason_code}`, the §4.7.5 vocabularies. Two values beyond the original §4.7.5 list: **`verify_on_join`** — `can_join` on a holder (`nft`) or delegator (`validator`) group whose eligibility is not checked on render: `allowed: true`, and the join door verifies the viewer's wallet or delegation. **(v1.156, F-359)** the group page (§4.7.5) answers the same, so every surface reads one verdict; on a delegator group `unlock_hint` names the delegation the join will check. **`unavailable`** (lists only) — the viewer's membership could not be read: `allowed: false`, retry later, never offer Join. *(v1.227, F-469)* Also when the community has a trust minimum and the viewer's score could not be read, and then on the group page (§4.7.5) too, not only on lists.
+  - `can_join` / `can_request_join`: `{allowed, unlock_hint, reason_code}`, the §4.7.5 vocabularies. Two values beyond the original §4.7.5 list: **`verify_on_join`** — `can_join` on a holder (`nft`) or delegator (`validator`) group whose eligibility is not checked on render: `allowed: true`, and the join door verifies the viewer's wallet or delegation. **(v1.156, F-359)** the group page (§4.7.5) answers the same, so every surface reads one verdict; on a delegator group `unlock_hint` names the delegation the join will check. **`unavailable`** — the verdict could not be read: `allowed: false`, retry later, never offer Join. On lists, when the viewer's membership could not be read. *(v1.227, F-469)* When the community has a trust minimum and the viewer's score could not be read. *(v1.NEXT)* When the viewer's suspension state could not be read. The last two apply on the group page (§4.7.5) too, not only on lists.
   - `viewer_membership_status` ∈ `none|requested|invited|member`, or `null` for anonymous viewers and when the read failed. A banned viewer reads `none` (`can_join.reason_code: "removed"` says why).
   - All three are `null` only on community cards built by a surface that has not adopted them yet; treat `null` as "ask the group page".
 - **Links + actions:** `links: { "self": "/communities/{slug}" }`. `actions` emits **`open` only** — a self-describing GET of the §4.7.5 detail endpoint (`{ "method": "GET", "href": "/wp-json/bcc/v1/groups/{slug}", "idempotent": true, "requires_auth": false }`). No `watch`/`pull` action: groups are joined, not watched.
@@ -1459,7 +1499,8 @@ Feed items share an envelope and vary by `post_kind`.
   "social_proof": { "...": "see §2.2 — applies to feed posts per §O4" },
   "permissions": {
     "can_report": { "allowed": true, "unlock_hint": null },
-    "can_delete": { "allowed": false, "unlock_hint": null }
+    "can_delete": { "allowed": false, "unlock_hint": null },
+    "can_view_analytics": { "allowed": false, "unlock_hint": null }
   },
   "links": {
     "self":   "/u/simontx/post/aBcDeFgH",
@@ -1479,6 +1520,7 @@ Feed items share an envelope and vary by `post_kind`.
 - `external_id` is the module-specific FK (e.g. `wp_posts.ID` for status / blog / review backings, `bcc_watch_batches.id` for `watch_batch` posts (table name retains its legacy `watch_batches` form per §4.5.1), `bcc_onchain_claims.id` for `page_claim`, `0` for system-authored signals). Used by server-side hydrators and by the client as a stable React key. Treat as opaque.
 - `scope_tags` lists which feed-mode tabs (§N6) this post is eligible for. Used for client-side optimistic filtering when switching tabs without refetching.
 - `comment_count` is the number of visible (non-trashed) comments on the post at response-time. Server-computed via one batched COUNT(*) GROUP BY across the page. Clients MUST treat this as a count badge — the actual list is fetched separately via §4.13. Always present; `0` when there are no comments.
+- `permissions.can_view_analytics` *(v1.NEXT, F-324)* — may this viewer open the post's stats (`GET /me/posts/:id/analytics`, §4)? `allowed: true` for the post's **author only**: there is no administrator bypass (unlike `can_delete`). Everyone else, anonymous included, gets `{ "allowed": false, "unlock_hint": null }`, with no "Sign in to …" hint, because signing in would not unlock another member's stats. It is the same owner rule the route enforces, read from one server-side predicate, so the two cannot disagree. A client shows the stats panel only on `allowed`. It never compares the author with the viewer itself, and never fires the request just to learn the answer from a 404. Like every FeedItem permission it is the post-local 2-key entry, with **no `reason_code`** (the map stays homogeneous; decided 2026-11-24, see `can_repost` / `can_quote`). ⚠ On the shared, anonymously hydrated `/feed/hot` page it is `false` for every reader, as `can_report` and `can_delete` are there. The panel lives on the post's own page (`GET /feed/:id`, by act id or shortcode), which is answered for the viewer. ⚠ The profile Blog tab (`GET /users/:handle/blog`) emits default permissions, so the key is absent there and reads as `false`, like `can_report` and `can_delete`.
 - `group` is **omitted** (not `null`) when the post does NOT come from a PeepSo group. When present, the post is a wall post inside a group:
 - `page_context` *(v1.83)* is the validator page a status post was written for: `{ "id": 6599, "name": "Coinbase01", "handle": "coinbase01", "url": "/v/coinbase01", "label": "Operator of Coinbase01" }`, or `null` when the post carries no page marker or the page no longer resolves to a published page. *(since v1.192)* It is also `null` when the page is SECRET (`peepso_page_privacy = 2`) and the viewer may not see it (its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`), exactly as for a page that is no longer published; the post itself is unaffected. Present on every feed surface, including the permalink; a blog-tab item is always `null`. `label` is server-rendered (§A2): render it verbatim, linked to `url`. It describes the post, not the author's standing today, so it stays after the author stops being the page's operator. `name` is the validator's moniker, falling back to the page title. A cached hot feed can lack the key for a short time after a deploy, so clients read it as optional.
   - `id` — group_id (matches `group_id` in §4.7.x endpoints).
@@ -1813,7 +1855,7 @@ The wire format on disk is PeepSo's mention shortcode `@peepso_user_<id>(<name>)
 
 **Server-side enforcement (write-time):**
 
-- Mentions are extracted via the canonical regex `@peepso_user_([a-z]*\d+)(?:\(([^\)]+)\))?` ([peepso/classes/tags.php#L77](app/public/wp-content/plugins/peepso/classes/tags.php) — same regex PeepSo's notification dispatcher uses).
+- Mentions are extracted via the canonical regex `@peepso_user_([a-z]*\d+)(?:\(([^\)]+)\))?` ([peepso/classes/tags.php#L77](../app/public/wp-content/plugins/peepso/classes/tags.php) — same regex PeepSo's notification dispatcher uses).
 - Each candidate user_id is validated against the `MentionPolicy` privacy filter (PeepSo's ban filter + `profile_acc != PRIVATE` + bidirectional `peepso_user_blocked` + `allow_hide_user_from_user_listing` + BCC's `hide_from_search` clause, which `discovery_optout` aliases since v1.133).
 - Failing the policy returns `bcc_invalid_mention_target` (with the offending `user_id` echoed in the error payload, but NOT the reason — privacy posture preserved). The post is rejected; nothing is written. Strict reject, not silent strip.
 - Cap: **10 mentions per post**. Over-cap returns `bcc_too_many_mentions` (echoes the cap as `max`).
@@ -2776,6 +2818,18 @@ Full User view-model.
   `live_shift` (recent-activity events for the hero panel), `tabs`
   (counts strip). `reviews` and `disputes` ship as empty arrays in
   V1; lazy-load list endpoints for those tabs land in V1.5.
+- **`identity_meta` has NO FIXED ROW SET.** It is a list of
+  `{label, value}` facts and a client must render whatever rows arrive,
+  in order, rather than expecting a particular label. A row is omitted
+  when its fact is absent (no home Hall, no rank) — and, ⚠ *v1.NEXT
+  (F-612)*, when the member's **VERIFICATIONS** switch hides the fact
+  from this viewer: the "Wallets" row is derived from
+  `verifications.wallets_verified`, so a viewer that section is hidden
+  from receives neither. The strip carries **no marker** distinguishing
+  a row withheld from a row that never applied, by design. The strip and
+  the `verifications` block answer to one resolved switch, so those two
+  always agree; the card's copy of the count follows the same switch
+  through its own read.
 - **`indexable`** *(v1.228, F-518)*: `true` when a search engine may index this profile page, by the same rule `GET /bcc/v1/sitemap/members` lists members with (§4.33), so a profile is in the sitemap exactly when its page is indexable. It is the anonymous answer whoever asks, the owner included, and `false` whenever a read behind it fails. Clients set the page's robots tag from it and never derive it from `flags`, `profile_visibility` or the handle.
 
   `tabs` entries are `{key, label, count, hidden}`. **v1.49 split:**
@@ -2901,7 +2955,7 @@ Slim prefix-search endpoint backing the composer's `@`-mention autocomplete (§3
   - `bcc_invalid_request 400` — `q` missing, empty after trim, or > 32 chars.
   - `bcc_rate_limited 429` — per-viewer throttle (60 keystrokes / 60s rolling window).
 - **Cache:** `Cache-Control: private, max-age=10`; `Vary: Authorization, Cookie`. Short TTL deliberate — the typical autocomplete burst (3-6 keystrokes typed in succession) hits the cache for the steady-state prefix; a 10s window is long enough to absorb the burst, short enough that a recent join/ban/block updates within a session.
-- **Privacy / mapping:** routed through `PeepSoUserSearch` ([peepso/classes/usersearch.php](app/public/wp-content/plugins/peepso/classes/usersearch.php)) which applies the canonical filter set: ban filter, `profile_acc != PRIVATE`, bidirectional `peepso_user_blocked` (viewer→target AND target→viewer), `allow_hide_user_from_user_listing`, plus the `peepso_user_search_args` hook BCC's [PrivacySettings::filterPeepSoSearchArgs](app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Support/PrivacySettings.php) attaches for `hide_from_search` (which `discovery_optout` aliases since v1.133). **Do NOT route this through the dormant `bcc-search` `UserSearchRepository`** — that one runs raw `wp_users` LIKE and bypasses every filter above; it would leak hidden users into the dropdown.
+- **Privacy / mapping:** routed through `PeepSoUserSearch` ([peepso/classes/usersearch.php](../app/public/wp-content/plugins/peepso/classes/usersearch.php)) which applies the canonical filter set: ban filter, `profile_acc != PRIVATE`, bidirectional `peepso_user_blocked` (viewer→target AND target→viewer), `allow_hide_user_from_user_listing`, plus the `peepso_user_search_args` hook BCC's [PrivacySettings::filterPeepSoSearchArgs](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Support/PrivacySettings.php) attaches for `hide_from_search` (which `discovery_optout` aliases since v1.133). **Do NOT route this through the dormant `bcc-search` `UserSearchRepository`** — that one runs raw `wp_users` LIKE and bypasses every filter above; it would leak hidden users into the dropdown.
 - **Matching and order** *(corrected v1.148: the previous text predates #601)*: a member matches when the query is **contained in** their display name (not when they hide their real name, and not when the display name is their login) or their current `@handle`, through the shared `MemberSearchCandidates` matcher; **never** the login or email. Candidates then pass PeepSo's privacy filter set, which returns them in PeepSo's `username` sort order. V1d does NOT bias by follower edges (deferred — see §3.3.12 deferred).
 - **Side effects:** none. Pure read; no notification, no logging beyond the rate-limit counter.
 - **Sister endpoints:** the composer's full-name → user_id resolution at submit time is **not** exposed as a separate endpoint — the picker emits the wire-format token `@peepso_user_<id>(name)` directly into the post body using `user_id` from this response, and the server's `MentionPolicy` re-validates on `POST /posts*` (§3.3.12 server-side enforcement). A user picked from the dropdown but who turns hidden between picker-select and submit gets rejected at write-time with `bcc_invalid_mention_target` — picker results are advisory, not authoritative.
@@ -3415,7 +3469,8 @@ List of available Halls (PeepSo Groups in BCC clothing).
           "is_primary": true,
           "joined_at": "2026-01-12T00:00:00Z"
         },
-        "links": { "self": "/communities/cosmos-hall" }
+        "links": { "self": "/communities/cosmos-hall" },
+        "card": { "...": "community Card view-model per §3.2.4 (v1.NEXT)" }
       }
     ],
     "pagination": { "page": 1, "page_size": 20, "total": 142, "total_pages": 8 }
@@ -3432,6 +3487,8 @@ List of available Halls (PeepSo Groups in BCC clothing).
     about an ANONYMOUS response already cached under the same URL being
     replayed to a signed-in viewer; `Vary` is what keys those apart.
 - **Mapping:** `peepso-group` CPT posts filtered to Halls (`_bcc_group_kind = 'hall'` meta), JOINed with `peepso_group_members` for `member_count` and viewer membership; the viewer's primary pointer comes from `bcc_primary_hall_group_id` usermeta.
+
+**`card`** *(v1.NEXT, topic Halls 2b)*: the Hall's §3.2.4 community Card, from the same builder and inputs as a `GET /groups` item's `card`. It carries the viewer's join verdict (a failed read is `unavailable`), the 7-day activity, the kicker naming the Hall's kind, a chain Hall's `validators` stat, and `links.self` = `/communities/{slug}`. It is `null` for a Hall whose group context cannot be resolved, never a wrong card.
 
 **`hall_kind` / `topic`** *(v1.260, topic Halls)*: what the Hall is about.
 - `"chain"`: the Hall belongs to a chain (`chain` names it, or is `null` if that chain is no longer registered). `topic` is `null`.
@@ -3623,7 +3680,7 @@ Server-authoritative copy. The frontend MUST render `label` verbatim — never a
   the block is built on a degraded/anon default path. Emitted in **every**
   §4.7.1 `activity` block (holder groups, discovery, communities, halls).
 - **Moderated posts** *(v1.257)*: every number here excludes moderated posts. A post that moderation has hidden counts toward none of `posts_last_7d`, `active_members_7d`, `last_activity_at` or `heat`.
-- **Unknown** *(v1.257)*: when the moderated posts cannot be read, `posts_last_7d`, `active_members_7d`, `heat` and `heat_label` are `null`, and so is `last_activity_at`: when the moderated posts cannot be read, the values are null, never a guessed `0` or `cold`. Clients show no number and no heat label then.
+- **Unknown** *(v1.257; second cause v1.NEXT)*: when **either read** cannot be trusted — the moderated posts, or the activity read itself — `posts_last_7d`, `active_members_7d`, `heat` and `heat_label` are `null`, and so is `last_activity_at`. The values are null, never a guessed `0` or `cold`. Clients show no number and no heat label then.
 
 #### `GET /bcc/v1/me/holder-groups`
 
@@ -3998,7 +4055,7 @@ Cross-kind discovery list. Sort key: `verified DESC, heat_score DESC, member_cou
 - **Cache:** anon → `Cache-Control: public, max-age=60` (60s window keeps newly-warming groups discoverable quickly); authed → `private, no-store` (v1.27 — each item's `card.community_dossier.viewer_is_member` is viewer-scoped, so authed responses must never sit in a shared cache; this matches the §4.7.5 detail posture).
 - **Privacy:** `secret` groups never appear here regardless of viewer. `closed` groups appear with name + member_count visible; content stays private at PeepSo's layer.
 - **Filter `verified=1`:** restricts to groups with `_bcc_group_kind IN ('holders','delegators')`. Use this to render an "On-Chain Verified only" filter chip on the discovery page. **Widened in v1.52** — it previously meant `'holders'` alone. Both kinds emit `verification.kind = "on_chain"`, so an existing chip keeps working and simply returns delegator communities too; the same widening applies to the `verified` component of the sort key.
-- **`validator_stats` (v1.52):** stats block for `validator`-type cards only — `{ moniker, chain_name, status, commission, total_stake, delegator_count, min_stake_display, validator_page }` (`chain_name` new in v1.84). `null` for every other kind, and `null` when the underlying validator is not yet indexed. Each inner field is independently nullable (enrichment can leave any column unpopulated). `commission` and `total_stake` are numbers; `delegator_count` an integer; `min_stake_display` a server-pre-formatted string (`"1 ATOM"`, or a bare amount when the chain's native token is unknown) rendered verbatim per §A2/§S; `validator_page` is the frontend path to the backing validator page (`/v/{slug}`, composed server-side via the locked `CardUrlMap`) or `null` when no page backs the validator. This is the delegator-community analogue of `collection_stats` — the two are mutually exclusive by kind and never both non-null. **v1.233 (F-584):** `status` reads `unknown` when BCC has had no successful call to the validator's chain in 72 hours (whatever the chain last reported; it shows again once the chain answers).
+- **`validator_stats` (v1.52):** stats block for `validator`-type cards only — `{ moniker, chain_name, status, commission, total_stake, delegator_count, min_stake_display, validator_page }` (`chain_name` new in v1.84). `null` for every other kind, and `null` when the underlying validator is not yet indexed. Each inner field is independently nullable (enrichment can leave any column unpopulated). `commission` and `total_stake` are numbers; `delegator_count` an integer; `min_stake_display` a server-pre-formatted string (`"1 ATOM"`, or a bare amount when the chain's native token is unknown) rendered verbatim per §A2/§S; `validator_page` is the frontend path to the backing validator page (`/v/{slug}`, composed server-side via the locked `CardUrlMap`) or `null` when no page backs the validator. This is the delegator-community analogue of `collection_stats` — the two are mutually exclusive by kind and never both non-null. **v1.233 (F-584):** `status` reads `unknown` when BCC has had no successful call to the validator's chain in 72 hours (whatever the chain last reported; it shows again once the chain answers). **v1.NEXT:** `status` also reads `unknown` for a validator stored as `active` that the last two clean index runs of its chain did not return (one that left the set, or a row the chain's current endpoint no longer lists), once the chain has two recorded clean runs; it shows again once a clean run returns it. This rule never applies to a stored `jailed` or `inactive` (on chains whose index lists only the active set, those rows are kept current one by one): they show as stored unless the chain's data is stale (v1.233 above).
 - **`image_url`:** cover-art URL. NFT-type cards return the underlying collection's `image_url` (joined through `wp_bcc_onchain_collections`). Non-NFT cards (`hall`/`system`/`user`) return `null` in V1 — the frontend falls back to a generated initials block. PeepSo group avatars for non-NFT kinds is V1.5.
 - **`description`:** group post body, plain-text + tag-stripped + truncated to ~200 chars (em-dash ellipsis when truncated). `null` when the group has no description on file. Applies to all kinds — `hall`/`system`/`user` cards can use the same field on a future detail surface.
 - **`collection_stats`:** market-data block for NFT-type cards only — drives the discovery card's flip-to-back UX (floor price, holder distribution, lifetime volume, listed %, royalty %). Each inner field is independently nullable since the upstream fetch can leave any column unpopulated. Currency-bearing fields (`floor_price`, `total_volume`) are returned as raw strings (full decimal precision) PLUS server-pre-formatted `*_display` strings (`floor_display`, `volume_display`, `holders_display`, `supply_display`, `listed_display`, `royalty_display`, `min_balance_display`). Frontend renders `*_display` verbatim per §A2 / §S — no client-side number-formatting decisions. `distribution_pct` is the server-computed `holders / supply * 100` (rounded), exposed as a number alongside `holders_display` for charting use. `min_balance` mirrors the gate threshold (`_bcc_gate_min_balance` post-meta). Em-dash (`"—"`) appears in `*_display` when the underlying value is missing/zero so the wire never surfaces "0.00 STARS" as a fake-low signal. Non-NFT cards return `null` for the entire block — there is no equivalent for `hall`/`system`/`user` kinds.
@@ -4430,7 +4487,7 @@ Paginated list of Cards filtered + sorted server-side. Backs `/directory`.
   - `q` (search string) — optional; passed verbatim to the underlying `PageDiscoveryService`. **At most 100 characters** *(since v1.167)*: longer is a `400` before the handler runs (`rest_invalid_param`, from WordPress's validator), and the handler re-checks (`bcc_invalid_request`). **A request carrying `q` is rate limited** *(since v1.167)*: 10 per 5 s per account, or per /24 subnet (IPv6 /48) when anonymous, the same numbers as `GET /search`. Over the limit → `429 bcc_rate_limited`. Requests without `q` are not limited.
   - `good_standing_only` (`1`|`true`|`on`|`yes` → true; anything else → false) — optional; default false. When true, restricts results to operators in good standing per §E1 (`reputation_tier ∈ {neutral, trusted, elite}`). Composes with `tier` via AND server-side, so `tier=common&good_standing_only=1` is a vacuously empty intersection rather than an error.
   - `chain` (chain slug, e.g. `cosmos`) — optional; **validator-only**. Unknown slugs → `bcc_invalid_request` 400 (rejected at the boundary so a typo never silently returns empty).
-  - `status` ∈ {`active`, `jailed`, `inactive`} — optional; **validator-only** on-chain status. `unknown` is intentionally not selectable. **v1.233 (F-584):** matches only validators on an active chain BCC has had a successful call to in the last 72 hours; on any other chain the stored status is not current, so no `status` value matches.
+  - `status` ∈ {`active`, `jailed`, `inactive`} — optional; **validator-only** on-chain status. `unknown` is intentionally not selectable. **v1.233 (F-584):** matches only validators on an active chain BCC has had a successful call to in the last 72 hours; on any other chain the stored status is not current, so no `status` value matches. **v1.NEXT:** for `status=active` only, on such a chain it also matches only validators that one of the chain's last two clean index runs returned (once the chain has two recorded clean runs; until then, as before). `jailed` and `inactive` keep only the v1.233 rule.
   - `min_self_stake` (number ≥ 0) — optional; **validator-only**. Lower bound on bonded self-stake; validators below the floor (and those with no stake reading) are excluded. Negative → `bcc_invalid_request` 400.
   - `page` (1..20) — optional; default 1. The hard ceiling protects against unbounded `OFFSET` filesort
   - `per_page` (1..50) — optional; default 24
@@ -4642,7 +4699,7 @@ Groups vertical — separate cache + rate-limit bucket. Returns PeepSo group row
   }
   ```
 - **`kind` (v1.70)** ∈ {`hall`, `nft`, `validator`, `system`, `user`} — the §3.2.4 community-kind vocabulary, resolved from `_bcc_group_kind` post-meta (raw values `hall` / `holders` / `delegators` / `system`; absent → `user`).
-- **`kind_label` (v1.70)** — the pre-rendered §A2 display string, exactly the §3.2.4 kicker vocabulary (`CHAIN HALL`, `HOLDER GROUP` and `DELEGATOR GROUP` as of v1.244, `SYSTEM COMMUNITY`, `COMMUNITY`). Frontend renders it verbatim, never maps `kind` → words.
+- **`kind_label` (v1.70)** — the pre-rendered §A2 display string, exactly the §3.2.4 kicker vocabulary (`HOLDER GROUP` and `DELEGATOR GROUP` as of v1.244, `SYSTEM COMMUNITY`, `COMMUNITY`, and a Hall by its kind as of v1.NEXT: `CHAIN HALL`, `TOPIC HALL`, or `HALL` when its kind is unknown). Frontend renders it verbatim, never maps `kind` → words.
 - **`group_url`** is a **relative** Next.js route (rendered verbatim by the frontend; an absolute URL would navigate off the headless app) and **`/communities/{slug}` for every kind**, Halls included *(v1.248, F-594; v1.70 to F-594 sent `hall` to `/halls/{slug}`)*, matching `CardUrlMap::groupUrl`'s canonical mapping (v1.68). *(Supersedes v1.68's "not hall-aware" caveat — that release fixed the absolute-URL drift but had no kind projected; now the vertical projects `kind`, halls route to their flavored surface. Non-hall kinds still resolve on the cross-kind `/communities/[slug]` page.)*
 - **Inner error codes:**
   - `bcc_rate_limited` (HTTP 429)
@@ -6319,7 +6376,7 @@ Set new display order for the viewer's selections.
 
 ### 4.22 User endorsements — given direction (§J.6)
 
-Public read of pages a specific user has endorsed. The inverse of the attestation roster (which shows attestations RECEIVED by a user via `GET /entities/user_profile/:id/attestations`). Same row shape as `/endorsements/mine`; the per-handle public read shares the server-side hydration helper (`UserEndorsementsEndpoint::hydrate`) with the auth-only `/mine` endpoint so both surfaces emit identical row shapes — single source of trust per §A4.
+Public read of pages a specific user has endorsed. The inverse of the attestation roster (which shows attestations RECEIVED by a user via `GET /entities/user_profile/:id/attestations`). Same row shape as `/endorsements/mine`; the per-handle public read shares the server-side hydration helper (`EndorsementService::hydrateEndorsementItems`) with the auth-only `/mine` endpoint so both surfaces emit identical row shapes — single source of trust per §A4.
 
 Anonymous-readable per §J trust-graph doctrine: attestation data is public-by-design. The per-page endorser list is already public via the entity card; this endpoint is the same data sliced by user.
 
@@ -7134,6 +7191,7 @@ Create a post. The `kind` discriminator routes to one of three writers (`status`
 - **Response 200 (`kind=status`):** `{ "ok": true, "feed_id": "feed_2210184", "post_id": 4012, "act_id": 2210184 }`
 - **Response 200 (`kind=review`):** `{ "ok": true, "feed_id": null, "vote_id": 9001, "page_id": 55, "grade": "trust" }` — `feed_id` is `null` (the activity row is written async by `ActivityStreamWriter` on `bcc_review_published`). For a member review `page_id` is the resolved self-page id.
 - **Response 200 (`kind=blog`):** `{ "ok": true, "post_id": 4012, "excerpt_length": 142, "full_text_length": 5300, "status": "publish" }`
+  - ⚠ *v1.NEXT:* **a publish into a group can be answered `"status": "draft"`.** When the post's group details could not be saved, the post is kept as a **draft**, its group target is parked for the next publish, and nothing fires (`bcc_blog_post_created` included). A client that sent `status: "publish"` must read `status`: on `"draft"`, offer to publish the existing post (`PATCH /posts/:id` with `status: "publish"`, `post_id` from this response) rather than create it again. `"draft"` is answered only when the post reads back as a draft with its group target parked. When the revert or the parking could not be confirmed, the answer is 503 `bcc_unavailable`, "Could not publish to the group. Try again in a moment.". The post may then exist, so a client should check the author's posts before creating it again. ⚠ Holds once the bcc-core release carrying core #203 is live; see the §10 entry.
 - **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (unsupported kind; missing/over-length content/excerpt/title/tag/source; under-length excerpt; review missing/zero `target_page_id` (entity) or `target_user_id` (member); invalid grade; unknown category/chain_tag; malformed tags/disclosure; cover not found/owned; invalid status; **`kind=blog` with a ranked `hall_feed` — v1.96, "Blog posts go to the main feed; they cannot target a ranked Hall channel."**; **`hall_feed=ranked` with no group or a non-Hall group — v1.62 §21.3**) · `bcc_invalid_mention_target` 400 (§3.3.12 `MentionPolicy`; echoes `{user_id}`) · `bcc_too_many_mentions` 400 (`{max: 10}`) · `bcc_forbidden` 403 (review eligibility / PeepSo `PERM_POST`; **or `hall_feed=ranked` by a Hall member failing `can('post_ranked_hall_feed')` — `error.data.reason` ∈ `suspended|new_member|below_journeyman|below_neutral|in_recovery`, v1.62 §21.3**) · `bcc_permission_denied` 403 (group-scoped status, non-member; **or `visibility=public_all` by a member not authorized to syndicate — §4.14 `visibility` rule**) · `bcc_not_found` 404 (group missing/secret) · `bcc_rate_limited` 429 (the posting limits; **for `kind=review` also the daily downvote cap and the per-account review limit, which answered `bcc_forbidden` 403 before v1.193 — F-391**; with the time-left `Retry-After`, §1.4.4) · `bcc_unavailable` 503 · *(v1.224)* `bcc_unavailable` 503 for `kind=review` when the reviewer's standing could not be read (retryable; never the 403) · *(v1.227, F-469)* `bcc_unavailable` 503 for `hall_feed=ranked` when the author's standing could not be read.
 - **Side effects:** `bcc_post_created` / `bcc_review_published` / `bcc_blog_post_created` (publish only) on the §A3 bus; subscribers run async via Action Scheduler.
 - **Cache:** `no-store`.
@@ -7164,7 +7222,8 @@ Owner blog **partial update** (§D6 PR-B). Registered as `WP_REST_Server::EDITAB
 - **Body (all optional):** `title`, `excerpt`, `content`, `category`, `tags`, `chain_tags`, `disclosure`, `sources`, `cover_image_id`, `status` — same per-field validation/caps as `POST /posts kind=blog`. Three-state tunnels: `tags`/`chain_tags`/`sources` omitted=unchanged, `[]`=clear, non-empty=replace; `disclosure` omitted=unchanged (internal `__noop__` sentinel), `null`=clear, object=replace; `cover_image_id` omitted=unchanged, `0`=un-pin, positive=replace; `title` omitted=unchanged, `""`=clear; `category` empty="no change"; `status` drives `transition_post_status` → `BlogStatusTransitionHandler` (draft→publish fires `bcc_blog_post_created`; publish→draft removes the activity row); `wp_save_post_revision` runs before mutation.
 - **Body (group target, v1.96 — §D6 group blogs):** `group_id` (int, optional) and `visibility` (string, optional). ⚠⚠ **THE GROUP IS IMMUTABLE ONCE PUBLISHED.** On a published blog any **change** to `group_id` is `bcc_invalid_request` 400, with the current group echoed in `error.data.group_id`. Its group decided who was notified, who may comment and who sees it on the author's profile; re-pointing it would silently re-stage all three for a different audience. **An EQUAL value is a no-op, not an error**, so a client that echoes the whole view-model back is not punished for including the field. A **draft's** group may still change — it has notified nobody and sits on no surface — and the change is re-gated. ⚠ **Absent and `0` are different:** omitted leaves the target alone, `0` takes a draft out of its group. Use `has_param` semantics, not a `0` default. **Publishing re-runs the group gate**: if the author has left the group or lost permission since saving, nothing is written — the post **stays a draft**, keeps its parked target, and the gate's own error is returned (`bcc_not_found` / `bcc_permission_denied` / `bcc_forbidden`). Surface that as "could not publish", never as "saved".
 - **Response 200:** `{ "ok": true, "post_id": 4012, "status": "publish" }` (`status` reflects the post-update state).
-- **Errors:** `bcc_unauthorized` 401 · `bcc_forbidden` 403 (a publish-time group gate only — see above) · `bcc_not_found` 404 (missing / not a blog / **not the author — v1.99, was `bcc_forbidden` 403**) · `bcc_invalid_request` 400 (any field validation failure; echoes `{max}`/`{category}`/`{chain_id}`) · `bcc_unavailable` 503
+- ⚠ *v1.NEXT:* **publishing a parked group draft can be answered 503 `bcc_unavailable`**, "Could not publish to the group. Your post is still a draft.", when the publish went back to draft after the write. That happens when the group details could not be saved, when the group could not be read, or when the group gate refused inside the publish itself after the request's own check had passed (for example, the membership ended in between). The request's **other field changes ARE saved**; only the status stays `draft`, with the group target kept. Retryable: send `status: "publish"` again. Surface it as "could not publish", never as "saved". Before v1.NEXT this answered 200 with `"status": "publish"` while the post was a draft. A post that stayed published is answered `200` only when it reads back as in a group. Otherwise, including when the group read cannot be trusted, the answer is 503 `bcc_unavailable`, "Could not publish to the group. Try again in a moment.". ⚠ A failed save of the group details is detected once the bcc-core release carrying core #203 is live; see the §10 entry.
+- **Errors:** `bcc_unauthorized` 401 · `bcc_forbidden` 403 (a publish-time group gate only — see above) · `bcc_not_found` 404 (missing / not a blog / **not the author — v1.99, was `bcc_forbidden` 403**) · `bcc_invalid_request` 400 (any field validation failure; echoes `{max}`/`{category}`/`{chain_id}`) · `bcc_unavailable` 503 · *(v1.NEXT)* `bcc_unavailable` 503 when a parked group draft's publish went back to draft, or stayed published without being confirmed in a group (above)
 - **Cache:** `no-store`.
 - **Mapping:** `PostsEndpoint::updateBlog` (route `PostsEndpoint.php:298`, EDITABLE) → `PostsService::updateBlog`. FE `blog-endpoints.ts:updateBlog` (PATCH).
 
@@ -7256,6 +7315,10 @@ A client must not sum or blend them.
   NOT public, so a 403/404 split would have leaked it. There is nothing a
   client can do with "it exists but isn't yours" on an analytics read, so the
   distinction has no value to weigh against the leak.
+- **Knowing before asking** *(v1.NEXT)*: the post's FeedItem carries
+  `permissions.can_view_analytics` (§3.3), which is this route's own owner
+  rule. A client offers the stats only when it is `allowed`, and does not
+  call this route to find out.
 - **Response 200:**
   ```json
   {
@@ -7507,7 +7570,7 @@ Public cold-start three-block bridge for the home-feed empty state — a civic m
   ```json
   { "halls": [ { "slug": "cosmos-hall", "name": "Cosmos Hall", "chain_slug": "cosmos", "member_count": 88 } ], "recent_operators": [ { "handle": "ramona", "display_name": "Ramona V.", "avatar_url": "https://…", "reputation_tier": "trusted", "reputation_tier_label": "Trusted", "rank_label": "Journeyman", "recent_action": "REVIEWED a card", "link": "/u/ramona" } ], "hot_posts": [ /* §3.3 FeedItem[] */ ] }
   ```
-  `recent_operators` are ordered by a stable daily shuffle (NOT ranked); `recent_action` uses a locked past-tense verb allowlist with a `Recently on the floor.` fallback. `reputation_tier` is always a real band. `hot_posts` (v1.180, F-276): for an **anonymous** viewer, the first items of the shared `/feed/hot` page verbatim. For a **signed-in** viewer, the same posts read and hydrated **for that viewer** (`FeedRankingService::getHotFeedForViewer`, the tag feed's path without a hashtag), so `viewer_reaction`, the Stoke state, the author's vouch state and `is_followed_by_viewer`, and `permissions.can_report` / `can_delete` are the viewer's own, not a stranger's. Visibility is the hot feed's gates read **as this viewer**, the same as on `GET /feed/tag`, so three kinds of post can appear here that `/feed/hot` withholds: the viewer's **own** restricted posts (F-269), members-only posts (level 20) by any member, and friends-only posts (level 30) by the viewer's friends. Nothing at level 40 (`private`) by anyone else can. The friend list is empty in production today (peepso-friends is not installed), so in practice no other member's friends-only post appears; see `GET /feed/tag`.
+  `recent_operators` are ordered by a stable daily shuffle (NOT ranked); `recent_action` uses a locked past-tense verb allowlist with a `Recently on the floor.` fallback. `reputation_tier` is always a real band. `hot_posts` (v1.180, F-276): for an **anonymous** viewer, the first items of the shared `/feed/hot` page verbatim. For a **signed-in** viewer, the same posts read and hydrated **for that viewer** (`FeedRankingService::getHotFeedForViewer`, the tag feed's path without a hashtag), so `viewer_reaction`, the Stoke state, the author's vouch state and `is_followed_by_viewer`, and `permissions.can_report` / `can_delete` / `can_view_analytics` *(v1.NEXT)* are the viewer's own, not a stranger's. Visibility is the hot feed's gates read **as this viewer**, the same as on `GET /feed/tag`, so three kinds of post can appear here that `/feed/hot` withholds: the viewer's **own** restricted posts (F-269), members-only posts (level 20) by any member, and friends-only posts (level 30) by the viewer's friends. Nothing at level 40 (`private`) by anyone else can. The friend list is empty in production today (peepso-friends is not installed), so in practice no other member's friends-only post appears; see `GET /feed/tag`.
 - **Errors:** `bcc_unavailable` **503** *(v1.188)* when the hot-posts block could not be read: the whole panel answers 503 rather than a panel with a silently empty `hot_posts`. *(v1.197)* The same when a listed operator's `recent_action` could not be read: the panel answers 503 rather than putting the `Recently on the floor.` fallback on a member whose last action is unknown. The fallback is unchanged for a member with no activity, or whose last action is outside the verb allowlist. See [Feed read failure](#feed-read-failure-vnext).
 - **Cache:** `Cache-Control: private, no-store` (per-viewer per-day stable-randomization).
 - **Mapping:** `FeedColdStartEndpoint::handle` (route `FeedColdStartEndpoint.php:45`) → `FeedColdStartService::getColdStart`; operator hydration reuses the `MemberSummaryPrefetcher` bundle. FE `cold-start-endpoints.ts:getColdStart`.
@@ -7527,7 +7590,7 @@ Cross-kind single-group detail view-model (`nft`/`hall`/`system`/`user`). Powers
   { "id": 4231, "slug": "holders-bored-apes", "name": "Holders: Bored Apes", "type": "nft", "privacy": "closed", "description": "…", "image_url": "https://…", "image_fallback_url": null, "member_count": 87, "verification": { "kind": "on_chain", "label": "On-Chain Verified" }, "activity": { "posts_last_7d": 14, "active_members_7d": 5, "last_activity_at": "2026-05-04T14:22:00Z", "heat": "warm", "heat_label": "Warm" }, "collection_stats": { "...": "§4.7.4 block, NFT-type only else null" }, "viewer_membership": { "is_member": true, "joined_at": "2026-01-12T00:00:00Z" }, "permissions": { "can_join": { "allowed": false, "unlock_hint": null, "reason_code": "already_member" }, "can_leave": { "allowed": true, "unlock_hint": null, "reason_code": null }, "can_read_feed": { "allowed": true, "unlock_hint": null, "reason_code": null } }, "feed_visible": true, "members_visible": true, "can_use_public_all": true, "can_manage_public_all_policy": false, "public_all_members_enabled": false, "chain_tag": "ethereum", "trust_min": null, "links": { "self": "/groups/holders-bored-apes" }, "card": { "...": "community Card view-model per §3.2.4 — card_kind: \"community\", community_dossier populated" } }
   ```
   - `card` (v1.27, additive): the full §3.2.4 community Card, composed from the same data already resolved for the flat fields (zero extra queries). New consumers render `group.card` via the CardFactory; the flat fields remain during the migration window.
-  - `type` ∈ `nft|validator|hall|system|user`; `privacy` ∈ `open|closed|secret`. `image_url`/`collection_stats` are NFT-type only (else `null`); `validator_stats` (v1.52, §4.7.4 block) is `validator`-type only (else `null`); `verification` is present for both on-chain-gated kinds (`nft`, `validator`) and `null` elsewhere. `can_join` for a `validator` group (**v1.156, F-359**) is `{allowed: true, reason_code: "verify_on_join", unlock_hint: "Delegate at least <min> to this validator to join its community."}` (`"Delegate to this validator to join its community."` when the minimum is unknown) — delegation is not checked on this render; the join door (§4.7.8) verifies it. It used to be `{allowed: false, reason_code: "not_eligible"}` for everyone, delegators included. An `nft` group answers `verify_on_join` too (the holder join door verifies the wallet), and `not_eligible` only when the group has no usable gate config. (Lists don't read gate configs, so such a misconfigured group still reads `verify_on_join` on cards and the profile tab; its join door refuses it.) `activity` is the §4.7.1 heat tile (defaults `posts_last_7d: 0, heat: "cold", heat_label: "Quiet"`). `viewer_membership`: `null` (anon), `{is_member: false, joined_at: null, status}` (authed non-member), `{is_member: true, joined_at, status: "member"}` (member). **`status` (v1.132)** ∈ `none|requested|invited|member` — `requested` = the viewer's join request is pending, `invited` = the viewer holds an invitation; a banned row reads as `none` (no disclosure here; `can_join.reason_code: "removed"` covers it). `permissions.*` each `{allowed, unlock_hint, reason_code}` (render `unlock_hint` verbatim per §A2/§N7); `can_join.reason_code` ∈ `auth_required|already_member|removed|verify_on_join|not_eligible|trust_threshold|requires_approval|invite_only` (`verify_on_join`, v1.156: `allowed: true`, the join door verifies wallet or delegation; `removed`, v1.129: the viewer is banned from the group, any type; `unlock_hint` "A moderator removed you from this community."; never offer Join); `can_leave.reason_code` ∈ `auth_required|not_member|owner_cannot_leave`; `can_read_feed.allowed` always `true` for a built view-model (per-post visibility teaser, v1.24 — secret-non-member never gets a view-model) — **except (v1.132)** a `secret` group's **invitee**: they get the view-model (to accept the invitation) but `can_read_feed: {allowed: false, reason_code: "not_member", unlock_hint: "Accept the invitation to read this community."}`, and the feed and members routes still answer them 404. **`permissions.can_request_join` (v1.132)** — `{allowed, unlock_hint, reason_code}`; allowed only for a signed-in non-member of a **closed** `user`/`system` group; `reason_code` ∈ `auth_required|already_member|not_applicable|already_requested|invited|not_eligible|cooldown` (`not_applicable`: not a closed plain group; `invited`: accept the invitation instead; `not_eligible`: suspended or banned; `cooldown`: a request was denied within 7 days). It mirrors the server's request gates except blocks, which are never disclosed (a blocked request gets the generic 403). Requests go to `POST /me/groups/:id/request-join`. `feed_visible` mirrors `can_read_feed.allowed`. `members_visible` true for open groups, else only for active members. `can_use_public_all` (bool) — whether **this viewer** may set `visibility=public_all` when posting here (drives the composer's "PUBLIC" option; `false` for anon/non-members and members not authorized to syndicate — see §4.14). `can_manage_public_all_policy` (bool) — whether **this viewer** may change the group-wide ordinary-member opt-in (drives the owner control; `true` for the group **owner / manager** or a **site admin (`manage_options`)**, `false` for moderators, ordinary members, and anon). Distinct from `can_use_public_all`: a moderator may *use* `public_all` on their own post but may **not** manage the group policy. `public_all_members_enabled` (bool) — the group's ordinary-member opt-in state. **Minimum exposure:** it reflects the real value only for viewers who can manage the policy (`can_manage_public_all_policy = true`); every other viewer sees `false` (the raw config is not disclosed to ordinary/anon viewers — they rely on `can_use_public_all`). Toggled via `POST /me/groups/:id/post-policy` (§4.7.3). `chain_tag` slug or `null`. `trust_min` ∈ `25|50|75|null`. **`pending_request_count` (v1.132)** — int for the group's **owner / manager / site admin** on a closed plain group (the number of pending join requests); `null` for everyone else (the queue size is not disclosed). **`can_manage_membership` (v1.170, F-272 b)** — bool, `true` for the group's **owner / manager / site admin** on a **closed or secret** plain group (`user`/`system`), `false` for everyone else and for every other kind (open groups; `nft`, `hall`, `validator`). It gates the owner/manager panels: pending requests (closed) and invitations (closed and secret; an invitation is a secret group's only way in). Moderators get `false` (they don't decide membership). `pending_request_count` stays closed-only.
+  - `type` ∈ `nft|validator|hall|system|user`; `privacy` ∈ `open|closed|secret`. `image_url`/`collection_stats` are NFT-type only (else `null`); `validator_stats` (v1.52, §4.7.4 block) is `validator`-type only (else `null`); `verification` is present for both on-chain-gated kinds (`nft`, `validator`) and `null` elsewhere. `can_join` for a `validator` group (**v1.156, F-359**) is `{allowed: true, reason_code: "verify_on_join", unlock_hint: "Delegate at least <min> to this validator to join its community."}` (`"Delegate to this validator to join its community."` when the minimum is unknown) — delegation is not checked on this render; the join door (§4.7.8) verifies it. It used to be `{allowed: false, reason_code: "not_eligible"}` for everyone, delegators included. An `nft` group answers `verify_on_join` too (the holder join door verifies the wallet), and `not_eligible` only when the group has no usable gate config. (Lists don't read gate configs, so such a misconfigured group still reads `verify_on_join` on cards and the profile tab; its join door refuses it.) `activity` is the §4.7.1 heat tile (defaults `posts_last_7d: 0, heat: "cold", heat_label: "Quiet"`). `viewer_membership`: `null` (anon), `{is_member: false, joined_at: null, status}` (authed non-member), `{is_member: true, joined_at, status: "member"}` (member). **`status` (v1.132)** ∈ `none|requested|invited|member` — `requested` = the viewer's join request is pending, `invited` = the viewer holds an invitation; a banned row reads as `none` (no disclosure here; `can_join.reason_code: "removed"` covers it). `permissions.*` each `{allowed, unlock_hint, reason_code}` (render `unlock_hint` verbatim per §A2/§N7); `can_join.reason_code` ∈ `auth_required|already_member|removed|suspended|unavailable|verify_on_join|not_eligible|trust_threshold|requires_approval|invite_only` (`suspended`, v1.NEXT: the viewer's account is suspended; `unavailable`: the verdict could not be read, never offer Join: the viewer's trust score on a community with a trust minimum (v1.227) or, v1.NEXT, the viewer's suspension state; `verify_on_join`, v1.156: `allowed: true`, the join door verifies wallet or delegation; `removed`, v1.129: the viewer is banned from the group, any type; `unlock_hint` "A moderator removed you from this community."; never offer Join); `can_leave.reason_code` ∈ `auth_required|not_member|owner_cannot_leave`; `can_read_feed.allowed` always `true` for a built view-model (per-post visibility teaser, v1.24 — secret-non-member never gets a view-model) — **except (v1.132)** a `secret` group's **invitee**: they get the view-model (to accept the invitation) but `can_read_feed: {allowed: false, reason_code: "not_member", unlock_hint: "Accept the invitation to read this community."}`, and the feed and members routes still answer them 404. **`permissions.can_request_join` (v1.132)** — `{allowed, unlock_hint, reason_code}`; allowed only for a signed-in non-member of a **closed** `user`/`system` group; `reason_code` ∈ `auth_required|already_member|not_applicable|already_requested|invited|not_eligible|cooldown` (`not_applicable`: not a closed plain group; `invited`: accept the invitation instead; `not_eligible`: suspended or banned; `cooldown`: a request was denied within 7 days). It mirrors the server's request gates except blocks, which are never disclosed (a blocked request gets the generic 403). Requests go to `POST /me/groups/:id/request-join`. `feed_visible` mirrors `can_read_feed.allowed`. `members_visible` true for open groups, else only for active members. `can_use_public_all` (bool) — whether **this viewer** may set `visibility=public_all` when posting here (drives the composer's "PUBLIC" option; `false` for anon/non-members and members not authorized to syndicate — see §4.14). `can_manage_public_all_policy` (bool) — whether **this viewer** may change the group-wide ordinary-member opt-in (drives the owner control; `true` for the group **owner / manager** or a **site admin (`manage_options`)**, `false` for moderators, ordinary members, and anon). Distinct from `can_use_public_all`: a moderator may *use* `public_all` on their own post but may **not** manage the group policy. `public_all_members_enabled` (bool) — the group's ordinary-member opt-in state. **Minimum exposure:** it reflects the real value only for viewers who can manage the policy (`can_manage_public_all_policy = true`); every other viewer sees `false` (the raw config is not disclosed to ordinary/anon viewers — they rely on `can_use_public_all`). Toggled via `POST /me/groups/:id/post-policy` (§4.7.3). `chain_tag` slug or `null`. `trust_min` ∈ `25|50|75|null`. **`pending_request_count` (v1.132)** — int for the group's **owner / manager / site admin** on a closed plain group (the number of pending join requests); `null` for everyone else (the queue size is not disclosed). **`can_manage_membership` (v1.170, F-272 b)** — bool, `true` for the group's **owner / manager / site admin** on a **closed or secret** plain group (`user`/`system`), `false` for everyone else and for every other kind (open groups; `nft`, `hall`, `validator`). It gates the owner/manager panels: pending requests (closed) and invitations (closed and secret; an invitation is a secret group's only way in). Moderators get `false` (they don't decide membership). `pending_request_count` stays closed-only.
 - **Errors:** `bcc_invalid_request` 400 (empty slug) · `bcc_not_found` 404 (unresolved, OR secret + viewer not a member — §S, indistinguishable from missing)
 - **Cache:** anon → `public, max-age=60`; authed → `private, no-store`.
 - **Mapping:** `GroupsDetailEndpoint::show` (route `GroupsDetailEndpoint.php:52`) → `GroupsService::getGroup` (→ `PeepSoGroupRepository::findGroupBySlug` → `GroupContextResolver` → secret-gate → `GroupActivityHeatService` → `findUserMemberships` → NFT enrichment → `buildPermissions` → `ChainRepository::resolveSlugsForGroups`).
@@ -9823,6 +9886,7 @@ type AdminValidatorOwner = AdminOwnerSummary & {
       page_id: number; title: string; slug: string; chain: AdminValidatorChain;
       operator_addresses: string[]; state: AdminValidatorState;
       owner: AdminOwnerSummary | null;
+      owner_unreadable: boolean;
       uncovered_validator_count: number; wallet_claim_possible: boolean;
     }>;
     pagination: { next_cursor: string | null; has_more: boolean };
@@ -9836,7 +9900,8 @@ type AdminValidatorOwner = AdminOwnerSummary & {
 - One row per non-trash validator page, ordered by ascending page ID. The cursor selects page IDs greater than it. `chain`, `state` and `q` filter the rows; the selected chain supplies the row's chain reference, otherwise its first recognized binding does. `operator_addresses` is deduplicated across the page's recognized bindings. This information is private to the admin route.
 - `chains` and `total_counts` describe the full directory, independently of row filters and pagination. A page counts once per chain in a chain facet, and once overall in `total_counts`. A page bound across several chains must not be double-counted in overall totals; summing chain facets is not an overall total.
 - Ownership comes from the canonical strict page-owner resolver, with actual verified operator claims checked against recognized validator bindings. `conflict` has no single `owner`; it is not unclaimed. `uncovered_validator_count` counts distinct bound validators not covered by the resolved claims. `wallet_claim_possible` is server-computed using existing chain claim support.
-- The directory read admits at most **5000 binding rows**, not 5000 returned pages. Exceeding this bound is `503 bcc_unavailable`, not a truncated directory or partial counts. Unavailable ownership/identity reads also return `503`.
+- **v1.NEXT, `owner_unreadable`:** `true` when this page's verified owner claim references a record that cannot be resolved: the claimant's account or the claim row is gone, or the claim no longer matches the page's bindings. That row then has `owner: null` whatever `state` says (`state` still comes from the claims), and `uncovered_validator_count` counts the bound validators that no claim row names: a claim whose row is gone covers nothing, while one whose row exists covers the validator it names, even if its account is gone or it no longer matches the page. Every other row has `false`. The page's `GET …/relationships` still answers `503 bcc_unavailable` and its owner actions stay unavailable until the record is repaired, so clients render the row as "owner record missing" and offer no owner action. The server logs the page ID and the reason, and counts it as `validator_relationships/directory_owner_unreadable`.
+- The directory read admits at most **5000 binding rows**, not 5000 returned pages. Exceeding this bound is `503 bcc_unavailable`, not a truncated directory or partial counts. A failed ownership or identity READ also returns `503`; one page's inconsistent owner record does not (v1.NEXT, `owner_unreadable` above).
 - **Mapping:** `AdminValidatorReadEndpoint::directory` → `AdminValidatorReadService::directory`, reusing strict claim resolution.
 
 #### `GET /bcc/v1/admin/validator-pages/:pageId/relationships`
@@ -9945,6 +10010,67 @@ If the owner link commits but its returned projection cannot be verified/read, t
 - **Mapping:** `AdminValidatorReadEndpoint::health` → `AdminValidatorReadService::health` → the stored result reader.
 
 **Rollout prerequisites:** deploy the Core mail transport update and the Trust owner relationship service, step-up persistence, relationship log and required schema to the target environment before releasing the frontend that calls these routes. Follow [the deployment procedure](ai/DEPLOYMENT.md) for staging verification and release approval.
+
+### 4.36 Floor ledger — the landing page's reputation activity *(v1.NEXT)*
+
+#### `GET /bcc/v1/floor/ledger`
+
+Recent **review**, **vouch** and **stand_behind** events, already resolved to a verb and two names, for the landing page's "REPUTATION LEDGER · THIS WEEK" panel. It replaces a hard-coded sample list.
+
+- **Auth:** Anonymous. ⚠ **Viewer-independent:** the answer is the anonymous one whoever asks. A Bearer token, an administrator's included, never widens it — every gate behind the list is resolved for the anonymous viewer, and the built payload is shared between readers.
+- **Query:** `limit` (optional, default 8, 1–20). A value outside that range, or one that is not a whole number, is refused **400** by the route's argument schema, never clamped. (The service clamps as well, so a bypassed schema cannot widen the page.)
+- **Response 200:**
+  ```json
+  { "data": { "items": [
+        { "kind": "review",
+          "actor":  { "handle": "merkle-dev", "display_name": "Merkle",
+                      "links": { "self": "/u/merkle-dev" } },
+          "target": { "kind": "validator", "name": "Injective Validator",
+                      "links": { "self": "/v/injective-validator" } },
+          "grade":  "trust" },
+        { "kind": "vouch",
+          "actor":  { "handle": "rustyrig", "display_name": "Rusty",
+                      "links": { "self": "/u/rustyrig" } },
+          "target": { "kind": "member", "name": "Coldforge",
+                      "links": { "self": "/u/coldforge" } } }
+      ],
+      "window": "7d" },
+    "_meta": { "version": "v1" } }
+  ```
+- **Fields.** `kind` ∈ {`review`, `vouch`, `stand_behind`}. `grade` ∈ {`trust`, `neutral`, `caution`} and **appears only on a `review`** — the key is absent on the other two kinds, not null. `actor` is always a member (`handle`, `display_name`, `links.self`). `target` is always `kind` + `name` + `links.self`, with `target.kind` ∈ {`member`, `validator`, `project`, `creator`}; a member target carries **no handle**, so one row shape renders every kind. `window` is a label, currently `7d`.
+- ⚠ **No ids, no timestamps and no counts, by design.** Timing is the privacy question on this surface (see below), so there is nothing per item to key, cache-bust or sort on client-side. The list is newest first and that ORDER is the only time signal it carries, deliberately coarse.
+- **Degradation: an empty list, never an error.** A read that did not run, or a privacy gate that could not answer, returns **200** with `items: []`. The panel is not on the critical path — the landing page renders its hero without waiting for it and omits the panel entirely below five items — so a 5xx would buy nothing. ⚠ A client therefore cannot distinguish "a quiet week" from "the server could not tell", and must not: both mean *show nothing*.
+- **Short lists are normal.** The privacy gates below drop events after the read, so a page can hold fewer than `limit` items, even none, with no indication why. There is no paging and no refill.
+- **Cache:** `Cache-Control: public, max-age=300, s-maxage=300`. ⚠ **No `Vary`**, unlike §4.33: the answer genuinely does not depend on the request's identity, so varying on `Authorization` / `Cookie` would fragment the shared cache for no privacy gain. The server-side object cache uses the same 300s, so the two go stale together.
+- **Mapping:** `FloorLedgerEndpoint` → `FloorLedgerService`, the one owner of the policy → `VoteRepository::listRecentActiveReviews()` and `AttestationRepository::listRecentActive()`. Names come from `UserMiniRepository` through `PublicIdentity::visibleName()` (so "hide my real name" is honoured) and from the target page's own post; links from `CardUrlMap`; the grade from `ReviewBodyHydrator::voteTypeToGrade()`, shared with the feed.
+
+**Which events qualify, and which never will.**
+
+| event | listed | why |
+|---|---|---|
+| a review of a validator / project / creator page, or of a member | ✅ | already public on that page's Reviews tab, with its grade |
+| a vouch for a member | ✅ | already public in the Vouches roster |
+| stand_behind a page | ✅ | already public on that page's Vouches tab |
+| a dispute | ❌ | an unresolved accusation is not amplified on the front page |
+| wallet verification, a page claim, a group or team join | ❌ | **the 2026-11-24 rule**: their timing must not be public, and a "recent" feed *is* timing |
+| posts, watching | ❌ | posts have their own surface; watching is the social graph, not reputation |
+
+An attestation `kind` the repository gains later does **not** appear here by acquiring existence: the service holds its own allow-list, and a new kind is published when it is added to that list and to this section.
+
+**Privacy filters (server side; the client trusts the list as given).** An event is left out when any of these holds for **either** party:
+
+- the member is **suspended** — and a suspension read that cannot answer publishes **nothing at all**, not a filtered list;
+- the member's profile is not **public to a signed-out visitor** (§F-02). Only the public rung qualifies: "members only" does not, because this answer is served to readers who are not members. A profile level that cannot be read leaves the member out;
+- the member is **shadow-limited** (§O4.1 caution/risky);
+- the member turned on the **listing opt-out** — "hide me from member search" (`hide_from_search` / `discovery_optout`, §4.26). This panel names members publicly, so it honours that setting whatever the surface is called, and it reads it exactly as member search does, so the two cannot disagree about who opted out. ⚠ A setting that cannot be read leaves the member out, and that build is not stored in the server's shared object cache, so the next request reads again. The HTTP `Cache-Control` is the same either way;
+- the **target page** is not visible to a signed-out visitor, or is not published — an unpublished page's title and slug are never read out here;
+- a member with no current handle, or a page whose type has no card kind, is left out rather than listed without a working link.
+
+In addition, a **review** is left out when its author has hidden their **Reviews** section (§F-341). An unreadable switch counts as hidden.
+
+⚠ **A vouch is NOT gated by a per-section switch, and that is a decision rather than an omission.** §F-341 has no Vouches section — there is no switch to read — and attestations are public by design (§4.22). Reusing the Verifications switch for them would make a member's wallet-count choice silently govern a different fact. Agreed 2026-12-02.
+
+Suspension, shadow limiting and the target page's visibility are the gates the profile and roster reads already apply, called with the anonymous viewer. ⚠ **§F-02 is the exception, and it is a deliberate one:** this surface cannot use the house list gate, because that one resolves the viewer as the request's user — warmed by a signed-in member it would admit the members-only profiles *that member* may see, and the shared cache would then serve them to logged-out readers. §F-02 is therefore judged by a separate viewer-independent reader built from the same profile-level and role primitives, which admits only the public rung and cannot see a viewer at all. So the policy is reused rather than restated, but F-02's *reader* is new.
 
 ## 5. Encoded rules — quick reference
 
@@ -10238,6 +10364,96 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
+### v1.NEXT — 2026-12-02 — clarification — the activity block's Unknown has a second cause
+
+Ships with bcc-trust #947 (F-621). **No shape change**: no field is added, removed or retyped, and no client needs a code change. The fields named below were already nullable and already documented as such — what was wrong is the stated REASON, which named only one of the two reads that can produce it.
+
+- **§4.7.1 and §3.2.4:** the activity block's Unknown state (every value `null`) was attributed to the moderated posts being unreadable. It has a second cause: the **activity read itself** can be untrusted, and then the block is Unknown for the same reason and with the same values.
+- **Why it reads differently now:** the server could not previously tell an untrusted activity read from a genuinely quiet community — a failed read collapsed to an empty result, so every group was served `posts_last_7d: 0`, `heat: "cold"`, `heat_label: "Quiet"`. That is a guessed number, and this section always said one would never be shown. bcc-trust #947 makes the two distinguishable and returns Unknown.
+- ⚠ **Not a regression, and not new to clients.** The old behaviour produced the same zeros, so a client already had to handle both the numbers and the nulls; this strictly reduces how often it sees a wrong number. Clients that already omit the stat on `null` (per §4.7.1) need nothing.
+- **Unchanged:** the block's shape and field types, the heat thresholds and labels, the moderated-posts exclusion, and which stats the community card drops when the block is Unknown (`posts_7d` and `active`; `members` and `access` stay).
+
+### v1.NEXT — new route — `GET /floor/ledger`, the landing page's reputation activity
+
+Ships with bcc-trust #942. Additive: one new route, no change to any existing field, shape or code.
+
+- **New:** `GET /bcc/v1/floor/ledger?limit=8` (§4.36). Anonymous, viewer-independent, `Cache-Control: public, max-age=300, s-maxage=300` and no `Vary`. Returns `{ items, window }` where each item is a `review`, `vouch` or `stand_behind` with an `actor`, a `target` and — on reviews only — a `grade`.
+- ⚠ **No ids, timestamps or counts in the payload**, and none are coming: timing is the privacy question on this surface, so the list's order is the only time signal and it is coarse by design. Wallet verification, page claims and group joins are excluded outright under the 2026-11-24 rule.
+- ⚠ **A failure is an empty list with 200, never an error.** A client cannot tell a quiet week from an unreadable gate, and both mean *render nothing*. The panel is omitted below five items.
+- The privacy gates are resolved for the anonymous viewer: suspension, §F-02 public-rung visibility, §O4.1 shadow limiting, the listing opt-out (`hide_from_search` / `discovery_optout`, §4.26), the target page's visibility, and — for reviews only — the author's §F-341 Reviews switch. Every gate except §F-02's calls an existing reader; ⚠ **§F-02 uses a NEW viewer-independent one** (`ProfileAccess::publicProfileAmong()`), because the house list gate resolves the viewer as the request's user and would have let whoever warmed the shared cache decide what logged-out readers see (§4.36).
+- **A vouch is deliberately not section-gated**: §F-341 has no Vouches section and attestations are public by design (§4.22).
+
+### v1.NEXT — 2026-12-02 — additive — staff validator directory: one inconsistent owner record no longer fails the whole page (`owner_unreadable`)
+
+Ships with simontx1983/bcc-trust#939. Admin-only route.
+
+- **What changed:** `GET /bcc/v1/admin/validator-pages` items gain `owner_unreadable: boolean`. A page whose verified owner claim references a record that cannot be resolved (the claimant's account or the claim row is gone, or the claim no longer matches the page's bindings) used to make the WHOLE directory answer `503`. Now that row alone has `owner: null` and `owner_unreadable: true`, and every other row loads as before with `owner_unreadable: false`.
+- **Unchanged:** a failed READ still answers `503` for the whole directory; that page's `GET …/relationships` and its owner actions stay `503`/unavailable until the record is repaired; `state` still comes from the claims; every other field, the facets and the totals.
+- **Clients:** add `owner_unreadable: boolean` to the directory item type (`src/lib/api/types.ts`) and render such a row as "owner record missing", with no owner action. A client that ignores the field shows the row with no owner.
+
+### v1.NEXT — 2026-12-02 — additive — FeedItem `permissions.can_view_analytics` (F-324)
+
+Ships with bcc-trust #941. Merge this right after it.
+
+- **New FeedItem permission (§3.3):** `permissions.can_view_analytics`, on every FeedItem surface the feed pipeline hydrates (the feeds, `/feed/hot`, the tag feed, `GET /feed/:id`, group feeds, cold-start `hot_posts`). The profile Blog tab (`GET /users/:handle/blog`) emits default permissions, so the key is absent there and reads as `false`, like `can_report` and `can_delete`. `{ "allowed": true, "unlock_hint": null }` for the post's **author only**; `{ "allowed": false, "unlock_hint": null }` for everyone else, anonymous included. There is no administrator bypass and no "Sign in to …" hint.
+- **It is the analytics route's own rule** (`GET /me/posts/:id/analytics`, §4). One server-side predicate answers both, so a client that shows the stats panel on `allowed` never offers a panel the route refuses, nor hides one it would serve. Clients never compare the author with the viewer themselves, and never call the route just to learn the answer from a 404.
+- **Shape:** the post-local 2-key entry, with **no `reason_code`**, like every other FeedItem permission (decided 2026-11-24). `FeedItem.permissions` is already `Record<string, FeedItemPermission>` in `bcc-frontend/src/lib/api/types.ts`, so no type change is needed. A client reading an older backend sees the key absent and treats it as `false`.
+- ⚠ On the shared, anonymously hydrated `/feed/hot` page the entry is `false` for every reader, as `can_report` and `can_delete` are there. The panel belongs on the post's own page, which is answered for the viewer.
+- **Unchanged:** the analytics route itself (its auth, its single 404 for a foreign, missing or malformed post, and its response); every other permission.
+
+### v1.NEXT — behaviour change — a group blog whose group details could not be saved stays a draft
+
+Ships with bcc-trust #927. No field name or type changes.
+
+- **`POST /posts` (`kind=blog`) with `group_id` and `status: "publish"`** answers `200` with **`"status": "draft"`** when the post's group details could not be saved. The post is kept as a draft, its group target is parked for the next publish, and nothing fires (`bcc_blog_post_created` included). It used to answer `"status": "publish"`. A client should publish the existing draft (`PATCH /posts/:id`), not create the post again.
+  - `"draft"` is answered only when the post **reads back** as a draft with its group target parked. The revert and the parking are writes too, and can fail the same way. When they cannot be confirmed, the answer is **503 `bcc_unavailable`**, "Could not publish to the group. Try again in a moment.". The post may then exist, so a client should check the author's posts before creating it again.
+- **`PATCH /posts/:id` publishing a parked group draft** answers **503 `bcc_unavailable`**, "Could not publish to the group. Your post is still a draft.", when the publish went back to draft after the write. That happens in three cases:
+  - the group details could not be saved;
+  - the group could not be read;
+  - the publish-time group gate refused inside the publish itself, after the request's own gate check had passed. For example, the author's membership ended in between. A refusal at the request's own check is still the gate's own 4xx error, as before.
+
+  The request's other field changes are saved. It used to answer `200` with `"status": "publish"` while the post was a draft.
+  - A post that **stayed published** is answered `200` only when it reads back as in a group. That read is the trusted group-facts read. Otherwise, including when that read cannot be trusted, the answer is **503 `bcc_unavailable`**, "Could not publish to the group. Try again in a moment.".
+- A publish through any other route (wp-admin, wp-cli) goes back to draft the same way, keeping its group target.
+- ⚠ **Needs bcc-core's `attachToGroup()` answering whether it attached** (a `bool`). That answer ships in the bcc-core release that carries core #203 (and `9578dc4`). Until that release is live, a failed save of the group details is not detected, and the old answers stand.
+- With bcc-core #203, the group is notified once, when the post is attached. Without it, the group can also be notified for the attempt that went back to draft.
+- **Unchanged:** every field name and type; the group gate and its errors; a post saved as a draft never notifies the group.
+
+### v1.NEXT — 2026-11-25 — behaviour change — an `active` validator its chain no longer lists reads status `unknown`
+
+Ships with simontx1983/bcc-trust#920. Merge this right after it: the schema-drift column check reads trust main.
+
+- **What changed:** `onchain_signals.status` (Card) and `validator_stats.status` (§4.7.4 discovery items, §4.7.5 detail, §4.7.8 items) also read `unknown` for a validator stored as `active` that the last two clean index runs of its chain did not return. Until now such a row (a validator that left the set, or one the chain's current endpoint no longer lists) kept its last reported status indefinitely, because nothing ever writes a row the index does not see. A stored `jailed` or `inactive` is never judged this way: on the Cosmos family and Polkadot the index lists only the active set and every other row's status is kept current one by one, so it shows as stored unless the chain's data is stale (the v1.233 rule, unchanged).
+- **The directory `status` filter** (`GET /bcc/v1/cards`): `status=active` matches, on a chain with that history, only validators one of its last two clean runs returned (until a chain has two recorded clean runs, as before). `status=jailed` and `status=inactive` are unchanged (the v1.233 current-chain rule only).
+- **Unchanged:** the value set, every other field, stored data (nothing is written to `status`), and the operator dashboard's raw `chain_reported_status`. A chain needs two recorded clean runs before any row is judged this way, so nothing changes until two clean runs after deploy; a validator a clean run returns again shows its real status at once.
+- **Clients:** no change required; `unknown` already renders.
+
+### v1.NEXT — behaviour change (privacy) — the identity strip's wallet count follows the VERIFICATIONS switch (F-612)
+
+Ships with bcc-trust #924. No field name or type changes; a strip row is absent for a gated viewer.
+
+- ⚠⚠ **A viewer the VERIFICATIONS section is hidden from receives no `identity_meta` "Wallets" row** on `GET /bcc/v1/users/:handle`. The count is one of the VERIFICATIONS section's facts, so it answers to that switch everywhere the response emits it: `verifications.wallets_verified` reports `0` and the identity strip omits the row.
+- **No shape change.** `identity_meta` is a label/value strip with **no fixed row set** (§4), so a client already handles a row being absent — it is what a member with no verified wallet sends, and it is exactly what a gated viewer now receives. There is **no `hidden` marker**, deliberately: a marker would tell the viewer that something is hidden, which is the difference the switch exists to remove. `bcc-frontend/src/lib/api/types.ts` is unchanged.
+- ⭐ **The identity strip and the `verifications` block answer to ONE resolved switch**, so those two cannot disagree within a response. That is a behavioural guarantee rather than an implementation note: an unreadable switch memoizes nothing (see the F-610 entry below), so independent evaluations could answer differently inside a single response.
+
+  ⚠ **Scope, so this is not read as a wider promise.** The CARD's copy of the count — `card.member_dossier`, built through `UserViewService::getSummary()` — follows the same switch through its **own** read, so a `GET /users/:handle` response evaluates this switch more than once. Every copy answers to the switch, which is what the member's choice requires; collapsing those reads into one is a possible follow-up, not something this release claims.
+- **Inherited unchanged from the F-341 gate:** the owner always sees their own strip; a §F-02-exempt admin is unaffected; the exemption resolves for the **viewer being served**, not the signed-in user; and an unreadable switch reports the section hidden, so the row is withheld rather than published on a failed read.
+- **Unchanged:** every other `identity_meta` row (Joined, Home Hall, Rank); `verifications.wallets_verified` itself; and the rule that this count is the only wallet signal permitted to cross a member boundary. ⚠ `docs/wallet-privacy-policy.md` is clarified in the same release: "permitted" is a ceiling on **which** wallet facts may cross, not a licence to publish one ungated.
+
+### v1.NEXT — 2026-12-02 — additive — Hall cards: a kicker naming the Hall's kind, a Validators stat, `card` on `GET /halls` (F-597)
+
+Ships with bcc-trust #908 and bcc-search #55 in the same release (two emitters of one vocabulary; search merges first). Topic Halls, step 2b.
+
+- **§3.2.4 community Card, on a Hall:**
+  - `kicker` is `"CHAIN HALL"`, `"TOPIC HALL"`, or `"HALL"` when the kind is unknown. It was always `"CHAIN HALL"`.
+  - A chain Hall's `stats` gain `validators` right after `posts_7d`. It is left out when the count cannot be read, and on a topic Hall.
+  - `community_dossier` gains `hall_kind` and `topic_label`, which are `null` on every other kind.
+- **Join verdict, every community card and §4.7.5:** `can_join.reason_code: "suspended"` for a suspended viewer (every join door refuses one). An unknown suspension state is `unavailable`. §4.7.5's `reason_code` list now names `unavailable`, which the group page has returned since v1.227 (doc fix), and §3.2.4's `unavailable` is no longer marked lists-only.
+- **`GET /halls`:** each item carries `card`, built as `GET /groups` items' is (a third card producer).
+- **§4.9 group search `kind_label`:** the same Hall words (bcc-search #55, merged). The two emitters' by-kind maps are named in §3.2.4.
+- **Unchanged:** every other kind's card, every existing field, the envelope and the cache headers.
+- **Clients:** additive. The frontend renders `kicker` and `stats` verbatim. `src/lib/api/types.ts` gains `card` on a Hall item, the dossier's `hall_kind` / `topic_label`, and the `suspended` reason.
+
 ### v1.NEXT — behaviour change (privacy) — the section switches and the per-Hall hide list fail closed (F-610)
 
 Ships with bcc-trust #917. One new error answer; no field name or type changes.
@@ -10270,6 +10486,52 @@ Ships with bcc-trust #915. No shape change: the same fields, with different answ
   - It applies the **strictest stored row**: where several rows exist for the key, any row that does not read as on reports `false`. ⚠ **This is NEW for the gate as well as for this field**, not a pre-existing rule being documented. Before v1.NEXT both read only the FIRST stored row, so a `["1", "0"]` pair read as `true` — and now reads as `false` on `GET /users/:slug/groups`, the `halls` block and `sections.halls` as well as here. The safe direction, and unreachable through the API, since the only writers store a single row; reachable only by a direct `add_user_meta()` against the database.
   - ⚠ **Unreadable reports `false`**, matching what the gate is doing to that profile at that moment; reporting `true` would tell a member their groups are listed while they are being withheld. A client that PATCHes only the fields it changed is unaffected; one that writes the whole payload back could persist that `false`, which errs toward the member's privacy and is recoverable by toggling.
 - **Unchanged:** every field name and type; the write path and its validation; the companion group rules (secret groups, holder/delegator groups for signed-in viewers only, per-Hall hiding), which never depended on this switch and still apply in both of its states; and the permissive absent-means-shown default.
+
+### v1.NEXT — 2026-11-24 — additive — `Card.cover_photo_url` (F-579 row 17)
+
+Ships with bcc-trust, in two changes to the same field within this
+release: the member and page kinds first, the community kind second.
+One plugin, no endpoint change.
+
+- **§3.2 `Card.cover_photo_url`** (`string|null`, always present): the
+  card's cover image, or `null` when there is none. `null` is the
+  designed empty state — the frontend keeps its dot pattern, which is
+  what every card shows today.
+- **member** reads the same stored cover the profile serves as §3.1's
+  `cover_photo_url`, through the same cached seam, so the two surfaces
+  cannot disagree. **Pages** read the page's stored cover.
+- **community** carries the group's own cover upload, PRODUCER-SUPPLIED:
+  the discovery list and the detail response each read it once per
+  request and pass it in, rather than reading inside the card composer,
+  which is contractually query-free — a read there would be one query
+  per card in a bounded loop. `null` both for a group with no cover and
+  for one whose cover could not be read; the server never guesses a URL.
+  ⚠ This arrived as the SECOND of the two changes above. An earlier
+  revision of this entry said community was `null` in this release,
+  which was true of the first change alone and would have shipped as a
+  false statement.
+- ⚠ **No field-level visibility gate**, matching §3.1 — the F-341
+  section switches do not cover the profile's cover photo, so adding a
+  gate on the card would make the two surfaces contradict each other.
+  Whatever hides a member entirely still removes the card upstream.
+- WP-hosted media in every case; no card sends a viewer's browser to a
+  third-party host. ⚠⚠ For pages AND groups this is ENFORCED, not
+  assumed: both stored values are full URLs built from `content_url()`
+  at upload time, so a row written before the headless cutover carries a
+  host that may no longer serve the content directory. The server
+  re-emits the path on the CURRENT content origin and refuses anything
+  whose path does not sit under it. One rule, one implementation, three
+  surfaces.
+- **Clients:** additive. A client that ignores the field is unaffected.
+
+⚠ **A correction to v1.250 (row 16), recorded here rather than by
+re-opening a merged note:** `Card.bio` feeds the card's BACK face as well
+as its front, so the back now carries the same ≤25-word / 120-character
+text, not the ~200 characters it carried before. v1.250 stated the bound
+without saying that the back moved with it. The full text is unchanged on
+the page itself; only the card's copy is shorter. A client comment or test
+asserting that "the back still carries the longer bio" is now true only
+about the field's PRESENCE.
 
 ### v1.264 — 2026-11-26 — additive — admin validator owner API
 
