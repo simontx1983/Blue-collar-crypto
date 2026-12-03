@@ -1867,6 +1867,42 @@ The wire format on disk is PeepSo's mention shortcode `@peepso_user_<id>(<name>)
 - Composer-only. Comments inherit the wire format (the same `@peepso_user_<id>(name)` token, extracted by the same regex) but the V1d comment composer does NOT ship the autocomplete picker UI — typing the wire token by hand still works because the server validation runs identically. The `Mention[]` overlay is emitted for comments per §3.5.
 - Pre-type "recent contacts" candidates, follow-bias ranking, and contentEditable token highlighting are deferred. V1d ships a prefix-search dropdown only (no candidates surfaced when the query is empty).
 
+**3.3.13 `page_claim`** — a member claimed a page *(v1.NEXT)*.
+
+⚠⚠ **A `page_claim` post is emitted only to its own claimant.** For every
+other reader — anonymous or signed in — the item is **omitted** from every
+feed surface, and its permalink (`GET /feed/:id`) answers `bcc_not_found`
+404, identical to a missing id.
+
+The reason is the post's own timestamp. The activity row is written when the
+claim is recorded, so `posted_at` **is** the date the page was claimed, and
+claim dates are not public (owner decision 2026-11-24, which also covers
+wallet verification, group-team joins and X/GitHub verification). An earlier
+revision removed the claim's `verified_at` from `body`; that left the date in
+the post's own `posted_at`, which this completes.
+
+⭐ **What stays public: that the page is claimed.** The card's
+CLAIMED / UNCLAIMED state is unchanged, and so is the claim CTA on an
+unclaimed page. The fact is public, the date is not — the same division as a
+self-send showing "Wallet Verified" publicly without showing when.
+
+**Nothing is deleted.** The omission is read-time, exactly as for a retracted
+review (§3.3.2): the rows remain, the claimant keeps seeing their own post on
+`/feed` and on their own activity tab, and relaxing the rule would need no
+backfill.
+
+⚠ **Two consequences worth a client's attention.** A link to another member's
+claim post now answers 404, including links already shared or indexed. And
+`/feed/hot` carries **no** claim posts at all, for any reader: that payload is
+built and hydrated anonymously and shared between readers, so a signed-in
+claimant does not see their own there either — their own `/feed` and activity
+tab do show it. That is a property of the shared cache, not a second rule.
+
+⚠ `body` is unchanged for the claimant, and is **not** documented here: this
+kind never had a §3.3 body entry, and inventing one from the hydrator during
+a visibility revision would be a guess. That gap is pre-existing and is
+called out rather than filled.
+
 ### 3.4 `HighlightStrip`
 
 Encodes §O2 + §O2.1. Strict slot ordering: negative → positive → external.
@@ -2681,7 +2717,7 @@ Single-activity permalink read (v1.33 backfill — shipped with the post-detail 
   - A post tagged into several rooms opens through any such room the viewer is in.
   - Everyone else, and a plain room's members, still get the 404 below. Every other gate (blocks both ways, moderation hide, §F-02 outside groups, the room's own rule) still applies.
   - A room-membership read that fails answers the same 404 as a missing id, not a 503. It is reached only for an existing post in such a room, so a 503 would reveal both.
-- **Errors:** `bcc_not_found` 404 — covers both "no such activity" and "not visible to this viewer" (§O4.1 caution/risky author exclusion, except as above, §K1 mutual-block invisibility, §K1-C moderation hide, and — v1.94 — a `review` whose vote is no longer active (§3.3.2), and — v1.207 — a SECRET page's announcement the viewer may not see (§4.32.8) all collapse to 404; no existence oracle) · `bcc_unavailable` **503** *(v1.188)* when the post could not be read. This is NOT a 404: the post may well exist, so a client must offer a retry, not "post not found". *(v1.216)* The same 503 when the viewer's block lists or the moderation-hidden list could not be read, and, on the shortcode route, when the code lookup did not run. Those are read before the post (the shortcode route reads the lists before it resolves the code), so the 503 is identical for an id or code that exists and one that doesn't. see [Feed read failure](#feed-read-failure-vnext) below
+- **Errors:** `bcc_not_found` 404 — covers both "no such activity" and "not visible to this viewer" (§O4.1 caution/risky author exclusion, except as above, §K1 mutual-block invisibility, §K1-C moderation hide, and — v1.94 — a `review` whose vote is no longer active (§3.3.2), and — v1.207 — a SECRET page's announcement the viewer may not see (§4.32.8), and — v1.NEXT — a `page_claim` post read by anyone other than its own claimant (§3.3.13) all collapse to 404; no existence oracle) · `bcc_unavailable` **503** *(v1.188)* when the post could not be read. This is NOT a 404: the post may well exist, so a client must offer a retry, not "post not found". *(v1.216)* The same 503 when the viewer's block lists or the moderation-hidden list could not be read, and, on the shortcode route, when the code lookup did not run. Those are read before the post (the shortcode route reads the lists before it resolves the code), so the 503 is identical for an id or code that exists and one that doesn't. see [Feed read failure](#feed-read-failure-vnext) below
 - **Rate limit:** none route-specific
 - **Cache:** `Cache-Control: private, max-age=15` · `Vary: Authorization, Cookie`
 - **Mapping:** `FeedEndpoint::feedItem` → `FeedRankingService::getActivityById` (same §F3 single brain + `FeedHydrationPipeline` as the list surfaces). FE post-detail page / quick-view modal.
@@ -10367,6 +10403,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-03 — behaviour change — a `page_claim` post is the claimant's only
+
+A `page_claim` post is withheld from every reader but its own claimant: omitted from every feed surface, and `bcc_not_found` 404 on its permalink. Full rule in §3.3.13.
+
+- **Why:** the activity row is written when the claim is recorded, so the post's own `posted_at` is the claim date, and claim dates are not public (owner decision 2026-11-24). ⚠ An earlier revision removed the claim's `verified_at` from `body` and noted *"The post's own `posted_at` stays"* — taking the date out of the payload of a post whose existence is dated moved it one field across rather than removing it. This completes that fix.
+- **What does NOT change:** the CLAIMED / UNCLAIMED fact stays public on the card, and so does the claim CTA on an unclaimed page. The fact is public, the date is not.
+- **Nothing is deleted.** Read-time, like a retracted review's omission (§3.3.2).
+- ⚠ **Clients:** a shared link to another member's claim post now answers 404 — including links already posted or indexed. No field is added, removed or retyped, so the omission itself needs no code change; a client that deep-links to claim posts should handle that 404 the way it already handles a retracted review's.
+- ⚠ `/feed/hot` carries no claim posts for anyone, the claimant included, because that payload is built anonymously and shared. Their own `/feed` and activity tab still show it.
 
 ### v1.NEXT — 2026-12-03 — additive — `GET /feed/hot?authored_only=1`, and test accounts off public feeds
 
