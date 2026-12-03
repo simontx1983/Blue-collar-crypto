@@ -10441,7 +10441,7 @@ Ships with bcc-trust #957. Additive: one new integer on feed items, no change to
 
 - **New field:** `view_count` on feed items, present **only** at ten views or more. Below the floor the key is **absent** — not `0`, not `null`. Full rule in §3.3.
 - ⚠ **An absent key is deliberately ambiguous**: under the floor, unreadable, gated for this viewer, or a kind that carries no count all produce it, and all four mean *show nothing*. Resolving them apart would publish the number the floor exists to withhold.
-- **Total views only** — never `daily_unique_viewers` (a signed-out reader can nudge it) and never the per-source breakdown (a fact about the audience, not the post). The author's own analytics are unchanged.
+- **Total views only** — never `daily_unique_viewers` and never the per-source breakdown (a fact about the audience, not the post). The figure is indicative, de-duplicated per reader per 30-minute window, and for a signed-out reader that window is keyed on the coarsened network. The author's own analytics are unchanged.
 - ⚠ **Nothing records views until a client sends the §4 view beacon**, so on a deployment without one every post is under the floor and the key is absent everywhere. Expected, not a fault.
 - **Clients:** add `view_count?: number` to the feed-item type. A client that ignores it renders exactly as before; one that uses it must treat "absent" as "show nothing" and never `?? 0`.
 ### v1.NEXT — 2026-12-03 — additive — `Card.handle_is_machine_made`, so a generated slug is not read as a chosen name
