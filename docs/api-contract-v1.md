@@ -1404,7 +1404,7 @@ Locked field rules:
   ]
   ```
   *(v1.NEXT, topic Halls)* **`validators`** is on a **chain Hall's** card only, right after `posts_7d` (Members · Posts (7d) · Validators). It counts every validator indexed for the Hall's chain, in any status: the same per-chain count, cached for up to an hour, as the Hall's `validator_count` in §4.7 `GET /halls`. A chain with none shows `0`. It is left out on every other card, on a topic Hall, and on a Hall whose count cannot be read, never shown as a guessed 0. (On that failed read the flat `validator_count` on a `GET /halls` item still reads `0`, its existing contract; the card leaves the stat out.)
-  `posts_7d` is the §4.7.1 activity-heat `posts_last_7d` number (already resolved by both producers — no extra query). *(v1.65)* `active` is the count of **distinct authors** who posted in that same 7-day window (`getActivityHeat` `actives`, riding free on the heat aggregate); `members` rides in the nameplate slot other kinds use for watchers, and `access` is a **server-rendered** text word (`Public` / `Private` — precedence matches the front-face standing strip; §A2 — the client never derives the gate). Communities have no trust axis, so Trust/Reviews/Vouches never appear here. *(v1.257)* Both counts exclude moderated posts. When those cannot be read (the §4.7.1 block's values are `null`), the `posts_7d` and `active` stats are left out of `stats`; `members` and `access` stay.
+  `posts_7d` is the §4.7.1 activity-heat `posts_last_7d` number (already resolved by both producers — no extra query). *(v1.65)* `active` is the count of **distinct authors** who posted in that same 7-day window (`getActivityHeat` `actives`, riding free on the heat aggregate); `members` rides in the nameplate slot other kinds use for watchers, and `access` is a **server-rendered** text word (`Public` / `Private` — precedence matches the front-face standing strip; §A2 — the client never derives the gate). Communities have no trust axis, so Trust/Reviews/Vouches never appear here. *(v1.257)* Both counts exclude moderated posts. When either read cannot be trusted (the §4.7.1 block's values are `null`), the `posts_7d` and `active` stats are left out of `stats`; `members` and `access` stay.
 - **Permissions:** the full §3.2 key set (`can_watch`, `can_review`, `can_open_dispute`, `can_endorse`, `can_post_as_entity`, `can_edit_bio`, `can_edit_image`, `can_vouch`, `can_stand_behind`, `can_report`), every entry `{ allowed: false, unlock_hint: null, reason_code: "not_applicable" }` for ALL viewers — anon and authed alike. Communities use JOIN (gated on the group detail's own `permissions.can_join`), never the card verbs; signing in unlocks nothing on the card itself, so no `signin_required` copy is emitted.
 - **Always-null/constant envelope fields:** `member_dossier: null`, `chains: null`, `claim_target: null`, `onchain_signals: null`, `social_proof: null`, `viewer_attestation: null`, `viewer_has_reviewed: false`, `viewer_has_endorsed: false`, `endorse_unlock_hint: null`, `is_claimed: true`.
 - **`community_dossier`** — the community-only block, mirror of how `member_dossier` works: ALWAYS present on the wire, non-null on community cards, `null` on every other kind (and `member_dossier` is `null` here). Powers the community back face (`collection_stats` replaces FlippableNftCard's bespoke stats display):
@@ -3680,7 +3680,7 @@ Server-authoritative copy. The frontend MUST render `label` verbatim — never a
   the block is built on a degraded/anon default path. Emitted in **every**
   §4.7.1 `activity` block (holder groups, discovery, communities, halls).
 - **Moderated posts** *(v1.257)*: every number here excludes moderated posts. A post that moderation has hidden counts toward none of `posts_last_7d`, `active_members_7d`, `last_activity_at` or `heat`.
-- **Unknown** *(v1.257)*: when the moderated posts cannot be read, `posts_last_7d`, `active_members_7d`, `heat` and `heat_label` are `null`, and so is `last_activity_at`: when the moderated posts cannot be read, the values are null, never a guessed `0` or `cold`. Clients show no number and no heat label then.
+- **Unknown** *(v1.257; second cause v1.NEXT)*: when **either read** cannot be trusted — the moderated posts, or the activity read itself — `posts_last_7d`, `active_members_7d`, `heat` and `heat_label` are `null`, and so is `last_activity_at`. The values are null, never a guessed `0` or `cold`. Clients show no number and no heat label then.
 
 #### `GET /bcc/v1/me/holder-groups`
 
@@ -10363,6 +10363,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-02 — clarification — the activity block's Unknown has a second cause
+
+Ships with bcc-trust #947 (F-621). **No shape change**: no field is added, removed or retyped, and no client needs a code change. The fields named below were already nullable and already documented as such — what was wrong is the stated REASON, which named only one of the two reads that can produce it.
+
+- **§4.7.1 and §3.2.4:** the activity block's Unknown state (every value `null`) was attributed to the moderated posts being unreadable. It has a second cause: the **activity read itself** can be untrusted, and then the block is Unknown for the same reason and with the same values.
+- **Why it reads differently now:** the server could not previously tell an untrusted activity read from a genuinely quiet community — a failed read collapsed to an empty result, so every group was served `posts_last_7d: 0`, `heat: "cold"`, `heat_label: "Quiet"`. That is a guessed number, and this section always said one would never be shown. bcc-trust #947 makes the two distinguishable and returns Unknown.
+- ⚠ **Not a regression, and not new to clients.** The old behaviour produced the same zeros, so a client already had to handle both the numbers and the nulls; this strictly reduces how often it sees a wrong number. Clients that already omit the stat on `null` (per §4.7.1) need nothing.
+- **Unchanged:** the block's shape and field types, the heat thresholds and labels, the moderated-posts exclusion, and which stats the community card drops when the block is Unknown (`posts_7d` and `active`; `members` and `access` stay).
 
 ### v1.NEXT — new route — `GET /floor/ledger`, the landing page's reputation activity
 
