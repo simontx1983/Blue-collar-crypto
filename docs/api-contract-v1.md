@@ -2670,7 +2670,7 @@ Anonymous-friendly trending feed (§F2 zero-follow fallback).
 - **Query:** `cursor`, `limit` as above, plus `authored_only` *(v1.NEXT)*
 - **Response 200:** `CursorEnvelope<FeedItem>` (same shape as `/feed`)
 - **Errors:** `bcc_invalid_request`, `bcc_unavailable` **503** *(v1.188)* when the feed could not be read, answered `private, no-store` and never under the public cache header below: see [Feed read failure](#feed-read-failure-vnext) below
-- `authored_only` *(v1.NEXT, boolean, default `false`)* — return only posts a **person wrote**, never the items the platform generates on a member's behalf. Admitted `post_kind`s are `status`, `photo`, `review`, `blog_excerpt` and `announcement`; excluded are `watch_batch` ("started watching N cards"), `page_claim` and `dispute_signed`. It is an **allowlist**, so a `post_kind` added to the contract later is absent from this page until it is classified — a client must not assume a new kind will appear here. **No response-shape change:** the items are ordinary `FeedItem`s and `authored_only=false` is byte-identical to the route before this revision.
+- `authored_only` *(v1.NEXT, boolean, default `false`)* — return only posts a **person wrote**, never the items the platform generates on a member's behalf. Admitted `post_kind`s are `status`, `photo`, `gif`, `review`, `blog_excerpt` and `announcement`; excluded are `watch_batch` ("started watching N cards"), `page_claim` and `dispute_signed`. ⚠ **`gif` is a member's own post**: a status carrying a GIF attachment is reported under that kind rather than as `status`, and it was missing from this list until v1.NEXT — see §10. It is an **allowlist**, so a `post_kind` added to the contract later is absent from this page until it is classified — a client must not assume a new kind will appear here. **No response-shape change:** the items are ordinary `FeedItem`s and `authored_only=false` is byte-identical to the route before this revision.
   - ⚠ **The page may be SHORT, and `has_more` is always `false`.** The filter is applied to a bounded candidate page rather than to the whole feed, so this variant returns **at most** `limit` items and may return fewer — including zero — when the hottest candidates are automatic items. `next_cursor` is always `null`: the filter removed rows from inside the candidate page, so that cursor would resume past authored posts it had no room for. **This page is not pageable, by design.** A client that wants more asks for a larger `limit`, and one showing a "right now" section should hide the section below its own minimum rather than paging.
   - ⚠ `authored_only=1` **with** a `cursor` is refused with `bcc_invalid_request` **400**, rather than silently ignoring one of the two.
   - **Cache:** this variant is a **separate cache entry** at each page size, under the same headers as the row below. The two variants never share a cached payload.
@@ -10422,6 +10422,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
+### v1.NEXT — 2026-12-03 — correction — a member's `gif` post is admitted to `authored_only`
+
+Ships with bcc-trust #959. **No shape change**: no field is added, removed or retyped, and no client needs a code change. What changes is which posts one page returns.
+
+- **§4 and the `authored_only` entry above:** the admitted `post_kind` allowlist gains **`gif`**. A status post carrying a GIF attachment is reported under that kind, so it is the same member's own post under a different label — and while it was absent from the allowlist, `GET /feed/hot?authored_only=1` (the landing page's peek) left those posts out.
+- ⚠ **This is a correction, not a widening.** The parameter was specified as "only posts a **person wrote**", and a GIF post always was one. The list simply did not say so.
+- **Why it was missed:** `gif` is not one of the `post_kind`s that come from a module id — the server derives it while building the page — so the server-side guard that checks every public kind is classified could not see it. That guard now covers derived kinds too (bcc-trust #959).
+- **Clients:** nothing to change. A `gif` item was always a well-formed `FeedItem`; it was being filtered out. A client that renders the peek will simply see GIF posts in it.
+- ⚠ **Also affects `view_count`** (§3.3, the revision below): eligibility follows the same authored list, so a `gif` post can now carry a public view count, subject to the same ten-view floor as every other authored kind.
+
 ### v1.NEXT — 2026-12-03 — additive — `Card.handle_is_machine_made`, so a generated slug is not read as a chosen name
 
 Ships with bcc-trust #956. Additive: one new boolean on entity cards, no change to any existing field, shape or code.
@@ -10471,7 +10481,7 @@ A `page_claim` post is withheld from every reader but its own claimant: omitted 
 
 Two changes to the anonymous hot feed, both visibility-only and neither changing a response shape.
 
-- **`authored_only` (new query parameter, §4.)** The landing page's "on the floor right now" peek asks for posts people wrote. Keyed on `post_kind` against an **allowlist** (`status`, `photo`, `review`, `blog_excerpt`, `announcement`), never on a post's text — the "Started watching 3 cards." sentence is composed by the client from `post_kind: watch_batch` and `body.card_count`, so there is no text to match and matching a member's own words is not something this project does. A kind added later is absent from this page until someone classifies it.
+- **`authored_only` (new query parameter, §4.)** The landing page's "on the floor right now" peek asks for posts people wrote. Keyed on `post_kind` against an **allowlist** (`status`, `photo`, `gif`, `review`, `blog_excerpt`, `announcement` — `gif` added in the later v1.NEXT revision below), never on a post's text — the "Started watching 3 cards." sentence is composed by the client from `post_kind: watch_batch` and `body.card_count`, so there is no text to match and matching a member's own words is not something this project does. A kind added later is absent from this page until someone classifies it.
   - The page may be short, is never pageable (`has_more: false`, `next_cursor: null`), and refuses a `cursor` with `bcc_invalid_request` 400. Its own cache entry per page size.
   - ⚠ **`/feed` and `/feed/tag` do not accept it.** They read the same shared pages but do not build this variant, so advertising the parameter there would promise a filter that did nothing.
 - **Accounts kept off public surfaces.** An administrator can mark an account as not-for-public-surfaces; its posts stop appearing on `/feed/hot` (both variants, for every reader, because that payload is shared and publicly cached). **Nothing is deleted** and nothing changes for a member viewing the account itself, its profile, or its groups. Staff-set only — there is no REST route and no self-service control.
