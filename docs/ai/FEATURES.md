@@ -389,4 +389,4 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) §3.9 for the two-surface rule.
 
 `/onboarding`, `GET /onboarding/suggestions` and a cold-start feed.
 
-The chain chips re-rank the suggested validators and set the member's home chain. On 2026-12-02 the project owner chose to keep them, replacing the 2026-09 plan to remove the chain picker ([DECISIONS.md](DECISIONS.md) P14). A skippable "Secure your account" step follows a wallet sign-up.
+The chain chips re-rank the suggested validators and set the member's home chain. On 2026-12-02 the project owner chose to keep them, replacing the 2026-09 plan to remove the chain picker ([DECISIONS.md](DECISIONS.md) P14). A skippable "Secure your account" step shows when the member has no recovery email (`has_recovery_email === false`).
