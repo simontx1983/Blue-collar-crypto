@@ -1180,10 +1180,12 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
   "card_kind": "validator",
   "name": "Blacksmith Node",
   "handle": "blacksmith-node",
+  "handle_is_machine_made": false,
   "bio": "Cosmos validator. Regular in the Cosmos Hall.",
   "cover_photo_url": "https://bluecollar.crypto/wp-content/uploads/peepso/pages/1842/cover.jpg",
   "trust_score": 98,
   "reputation_tier": "elite",
+  "score_state": "scored",
   "reputation_tier_label": "Elite",
   "rank_label": null,
   "current_rank_label": null,
@@ -1286,6 +1288,11 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
   - ⚠ **Absent on the list read by design, not by omission.** `getPageCardForList()` runs once per card, and the directory grid never renders the bar, so computing it there would add a query per validator card and buy nothing.
 - `rank_label` — **populated on ranked `member` cards** (the earned Rank label — Apprentice/Journeyman/Veteran — via `UserViewService::getSummary`'s member-state resolution, §4.8). **`null` for New Members (v1.59** — a New Member card carries no rank chip; the pre-v1.59 `""` empty-string case is gone**)** and `null` on page kinds (`validator`/`project`/`creator`) — Rank is member-only. The field is always present (the union is `string | null`). `current_rank_label` mirrors it (own/profile surfaces). Card view-models do not carry `member_state`; the member summary / `member_dossier` resolution path does (§3.1).
 - `reputation_tier_label` — trust-tier name (Risky/Caution/Neutral/Trusted/Elite). Populated on `member` AND entity cards as of v1.57 (it was member-only while entity cards carried rarity words instead). `null` only on `community` cards.
+- `handle_is_machine_made` *(v1.NEXT)* — `bool`. Did a **person** choose this page's `handle`, or did the indexer generate it when it minted the page? `true` means generated. Present on entity cards (`validator`, `project`, `creator`); **absent** on `member` and `community` cards, which have no mint concept and whose handles are always chosen.
+  - **What a generated handle looks like:** `{moniker-slug}-{chain-slug}-{addr-tail-6}`, or `{chain-slug}-validator-{addr-tail-6}` when the chain reports no moniker (some return none for a jailed validator). The address tail is what keeps it unique when two validators on one chain share a moniker.
+  - ⭐ **Clients: the `name` is the identity; a machine-made `handle` is a URL.** Where the two are shown together, do not present a `true` handle as a chosen name or an `@`-style identity — `name` already resyncs to the operator's current on-chain moniker, while the handle is frozen at mint. Nothing about trust, ranking or eligibility reads this field.
+  - ⚠ **It never changes, including when the page is claimed**, and that is deliberate rather than an omission. A page's slug is frozen at mint — nothing on the server renames a page — because that is what keeps an already-shared `/v/{slug}` link working after an operator rebrands. So a `true` stays `true`, and a client may cache it with the rest of the card.
+  - ⚠ **Two states, not three** — unlike `score_state` below, there is no `null`. The fact is read from the same page record the card's kind, name and handle come from, so there is no separate read that could fail on its own: if the server cannot read it, there is no card.
 - `score_state` *(v1.NEXT)* — has anything ever **moved** `trust_score`? `"unscored"` when the read ran and nothing has, `"scored"` when something has, and `null` when the read behind it could not be trusted. Present on `member` and entity cards; a client renders the word (the frontend prints "Untested" for `unscored`) and never derives the state itself.
   - ⚠⚠ **A client must not compute it from `trust_score`.** **Equality with 50 is never the test; a departure from it always counts.** Being *at* 50 settles nothing: it means nothing has been projected yet (the normal state of an indexer-created page, which is seeded with no score row on purpose), or a real score that genuinely computed to the baseline, or a real score clamped to 50 by the new-entity velocity cap for an entity's first 60 days — and only the server can tell those apart. Being *away* from 50 does settle it, and that is the server's first check.
   - **What the server reads**, in order: a stored score that has moved off the neutral baseline — which is **sufficient**, because the stored value is the whole formula (`positive + negative + onchain + contribution + penalty_adjustment + attestation_bonus`), so a departure proves something moved it, including terms that are not projected as columns; then the counters — votes, unique voters, endorsements, attestation and on-chain bonuses for a page, votes and the contribution bonus for a member — which still matter because a signal can net to zero (an upvote and a downvote of equal weight) and "nothing has happened" would be the wrong answer then.
@@ -10413,6 +10420,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-03 — additive — `Card.handle_is_machine_made`, so a generated slug is not read as a chosen name
+
+Ships with bcc-trust #956. Additive: one new boolean on entity cards, no change to any existing field, shape or code.
+
+- **New field:** `handle_is_machine_made` on `validator`, `project` and `creator` cards; **absent** on `member` and `community`. Full rule in §3.2.
+- **Why:** a validator page the indexer minted carries a slug nobody picked — `{moniker-slug}-{chain-slug}-{addr-tail-6}`. Rendered as a chosen handle it invents an identity for an operator who has not claimed the page.
+- ⚠ **It never flips.** A page's slug is frozen at mint so an already-shared `/v/{slug}` link survives a rebrand, and claiming does not rename a page — so `true` is permanent and cacheable with the card. There is no `null`: the fact comes from the same page record as the card's kind, name and handle.
+- **Clients:** add `handle_is_machine_made?: boolean` to the card type. A client that ignores it renders exactly as before; one that uses it should lead with `name` (which resyncs to the current on-chain moniker) and treat a `true` handle as a URL rather than an identity.
 
 ### v1.NEXT — 2026-12-03 — additive — `Card.score_state`, so a card can say "Untested" instead of 50
 
