@@ -2615,9 +2615,13 @@ Authenticated personalized feed (§F1, §N6).
 Anonymous-friendly trending feed (§F2 zero-follow fallback).
 
 - **Auth:** Anonymous OR Bearer
-- **Query:** `cursor`, `limit` as above
+- **Query:** `cursor`, `limit` as above, plus `authored_only` *(v1.NEXT)*
 - **Response 200:** `CursorEnvelope<FeedItem>` (same shape as `/feed`)
 - **Errors:** `bcc_invalid_request`, `bcc_unavailable` **503** *(v1.188)* when the feed could not be read, answered `private, no-store` and never under the public cache header below: see [Feed read failure](#feed-read-failure-vnext) below
+- `authored_only` *(v1.NEXT, boolean, default `false`)* — return only posts a **person wrote**, never the items the platform generates on a member's behalf. Admitted `post_kind`s are `status`, `photo`, `review`, `blog_excerpt` and `announcement`; excluded are `watch_batch` ("started watching N cards"), `page_claim` and `dispute_signed`. It is an **allowlist**, so a `post_kind` added to the contract later is absent from this page until it is classified — a client must not assume a new kind will appear here. **No response-shape change:** the items are ordinary `FeedItem`s and `authored_only=false` is byte-identical to the route before this revision.
+  - ⚠ **The page may be SHORT, and `has_more` is always `false`.** The filter is applied to a bounded candidate page rather than to the whole feed, so this variant returns **at most** `limit` items and may return fewer — including zero — when the hottest candidates are automatic items. `next_cursor` is always `null`: the filter removed rows from inside the candidate page, so that cursor would resume past authored posts it had no room for. **This page is not pageable, by design.** A client that wants more asks for a larger `limit`, and one showing a "right now" section should hide the section below its own minimum rather than paging.
+  - ⚠ `authored_only=1` **with** a `cursor` is refused with `bcc_invalid_request` **400**, rather than silently ignoring one of the two.
+  - **Cache:** this variant is a **separate cache entry** at each page size, under the same headers as the row below. The two variants never share a cached payload.
 - **Rate limit:** 60/min/IP (anon), 60/min/user (authed)
 - **Cache (v1.109 — NOW VARIES BY VIEWER):**
   - Anonymous: `Cache-Control: public, max-age=60, stale-while-revalidate=120`
@@ -10363,6 +10367,19 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-03 — additive — `GET /feed/hot?authored_only=1`, and test accounts off public feeds
+
+Two changes to the anonymous hot feed, both visibility-only and neither changing a response shape.
+
+- **`authored_only` (new query parameter, §4.)** The landing page's "on the floor right now" peek asks for posts people wrote. Keyed on `post_kind` against an **allowlist** (`status`, `photo`, `review`, `blog_excerpt`, `announcement`), never on a post's text — the "Started watching 3 cards." sentence is composed by the client from `post_kind: watch_batch` and `body.card_count`, so there is no text to match and matching a member's own words is not something this project does. A kind added later is absent from this page until someone classifies it.
+  - The page may be short, is never pageable (`has_more: false`, `next_cursor: null`), and refuses a `cursor` with `bcc_invalid_request` 400. Its own cache entry per page size.
+  - ⚠ **`/feed` and `/feed/tag` do not accept it.** They read the same shared pages but do not build this variant, so advertising the parameter there would promise a filter that did nothing.
+- **Accounts kept off public surfaces.** An administrator can mark an account as not-for-public-surfaces; its posts stop appearing on `/feed/hot` (both variants, for every reader, because that payload is shared and publicly cached). **Nothing is deleted** and nothing changes for a member viewing the account itself, its profile, or its groups. Staff-set only — there is no REST route and no self-service control.
+  - ⚠ **Still listed elsewhere.** A marked account continues to appear in the public member directory (`GET /users/members`) and in search. Narrowing those is a separate decision, not this revision.
+  - The list is read fail-closed: when it cannot be read the route answers the §4 `bcc_unavailable` **503** rather than a page built without it, because an exclusion read as empty would publish exactly the content it was told to hide — and would then be cached for every reader.
+
+**Clients:** no change required. `authored_only` is opt-in and its omission is byte-identical to the previous revision.
 
 ### v1.NEXT — 2026-12-02 — clarification — the activity block's Unknown has a second cause
 
