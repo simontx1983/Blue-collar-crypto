@@ -10404,6 +10404,20 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
+### v1.NEXT — 2026-12-03 — behaviour change — a marked account is off the directory, search and sitemap
+
+Completes the "keep this account off public surfaces" flag introduced earlier in this revision. It already kept a marked account's posts off `/feed/hot`; it now also leaves the account itself out of:
+
+- the **public member directory**, `GET /users/members`, including its `q` search;
+- **member search**;
+- the **app sitemap** (`GET /sitemap/members`) and the profile's `indexable` flag, which share one predicate so they cannot disagree about a marked account.
+
+- **Staff-set only**, as before: no REST route, no self-service control, and **nothing is deleted**. A marked account's own profile still resolves for anyone who has its URL — this is about listings, not access.
+- ⚠ **Group rosters are NOT covered.** A marked account is still listed to the members of a group it belongs to, matching the member's own `hide_from_search`, which scopes to the directory and member search (user decision 2026-11-12: rosters follow profile privacy instead).
+- ⚠ **Administrators still see marked accounts in the directory and search** — staff have to be able to find the accounts they marked, the same exemption the member's own setting carries. **The sitemap exempts nobody**, because an administrator's view of it is not a reason to publish an account to search engines.
+- ⚠ **Independent of the member's own listing opt-out.** The two are separate settings with separate owners: a member turning their listing back on does not un-mark a marked account, and clearing the mark does not override a member's own opt-out. Either one alone leaves the account unlisted.
+- ⚠ **Clients:** no change required. No field is added, removed or retyped — a marked account is simply absent from a list, exactly as a member who opted out already is. `total` and page size stay exact, because the exclusion is applied in the query rather than to the returned page.
+
 ### v1.NEXT — 2026-12-03 — behaviour change — a `page_claim` post is the claimant's only
 
 A `page_claim` post is withheld from every reader but its own claimant: omitted from every feed surface, and `bcc_not_found` 404 on its permalink. Full rule in §3.3.13.
@@ -10422,7 +10436,7 @@ Two changes to the anonymous hot feed, both visibility-only and neither changing
   - The page may be short, is never pageable (`has_more: false`, `next_cursor: null`), and refuses a `cursor` with `bcc_invalid_request` 400. Its own cache entry per page size.
   - ⚠ **`/feed` and `/feed/tag` do not accept it.** They read the same shared pages but do not build this variant, so advertising the parameter there would promise a filter that did nothing.
 - **Accounts kept off public surfaces.** An administrator can mark an account as not-for-public-surfaces; its posts stop appearing on `/feed/hot` (both variants, for every reader, because that payload is shared and publicly cached). **Nothing is deleted** and nothing changes for a member viewing the account itself, its profile, or its groups. Staff-set only — there is no REST route and no self-service control.
-  - ⚠ **Still listed elsewhere.** A marked account continues to appear in the public member directory (`GET /users/members`) and in search. Narrowing those is a separate decision, not this revision.
+  - ⚠ **Was still listed elsewhere, and no longer is** *(v1.NEXT, see the entry above)*: when this entry shipped, a marked account still appeared in the public member directory (`GET /users/members`) and in member search. A later revision covers those and the app sitemap too.
   - The list is read fail-closed: when it cannot be read the route answers the §4 `bcc_unavailable` **503** rather than a page built without it, because an exclusion read as empty would publish exactly the content it was told to hide — and would then be cached for every reader.
 
 **Clients:** no change required. `authored_only` is opt-in and its omission is byte-identical to the previous revision.
