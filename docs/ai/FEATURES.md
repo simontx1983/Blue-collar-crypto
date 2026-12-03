@@ -385,8 +385,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) §3.9 for the two-surface rule.
 
 **Vercel Analytics and Speed Insights** are also installed.
 
-## Onboarding [VERIFIED, partially DISCREPANCY]
+## Onboarding [VERIFIED]
 
 `/onboarding`, `GET /onboarding/suggestions` and a cold-start feed.
 
-[DISCREPANCY] A 2026-09 decision removed the onboarding chain picker, but later work (2026-11) shipped chain-bias chips ("Also sets your home chain"). Ask the owner which is intended before changing onboarding.
+The chain chips re-rank the suggested validators and set the member's home chain. On 2026-12-02 the project owner chose to keep them, replacing the 2026-09 plan to remove the chain picker ([DECISIONS.md](DECISIONS.md) P14). A skippable "Secure your account" step follows a wallet sign-up.
