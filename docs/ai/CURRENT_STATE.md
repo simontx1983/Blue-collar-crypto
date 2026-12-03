@@ -1,16 +1,16 @@
 # Current state
 
-**Snapshot: 2026-12-02.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-03.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 ## Where `main` is
 
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `a2d1478b` | contract draft `v1.NEXT`; numeric version unassigned |
-| bcc-core | `8e8efdef` | |
+| umbrella | `037ef028` | contract draft `v1.NEXT`; numeric version unassigned |
+| bcc-core | `2009550f` | |
 | bcc-search | `150da448` | |
-| bcc-trust | `e6cd9301` | |
-| bcc-frontend | `605895c6` | Vercel production tracks `main` |
+| bcc-trust | `46f6fe69` | |
+| bcc-frontend | `b7197f1e` | Vercel production tracks `main` |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
@@ -24,14 +24,16 @@ Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live 
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| Real landing-page activity ("Floor ledger") | trust#942, umbrella#469, FE#490 | in review; merge order trust → umbrella → FE |
-| Community cards carry their group's cover photo | trust#938, umbrella#466 | in re-review; the contract merges right after the code |
-| Post analytics for authors (view counts, the owner-only stats panel) | FE#486 (draft) | backend merged (trust#941, umbrella#468); the frontend waits for the backend release and the owner's launch OK |
+| Post analytics for authors (view counts, the owner-only stats panel) | FE#486 (draft) | the public view count merged (trust#957, umbrella#484, FE#534) and stays absent until this frontend records views; waits for the owner's launch OK |
+| A member's GIF post counts as their own writing (landing peek, view counts) | trust#959, umbrella#486 | in review; the contract merges right after the code |
+| Validator page minter: a restored code comment | trust#958 | approved |
+| Communities: tabs for "Gated NFTs" (holder groups) and "Delegators" (validator delegation groups) | FE#537 | in review (frontend only; uses `GET /groups` `kind`) |
+| Screen-reader descriptions on rank and trust chips (follow-up) | FE#538 | in review |
 | Topic Halls 3b: archive and bring back a Hall | trust#934 (draft), umbrella#464 | waiting on its core dependency |
 | Admin Halls screens | FE#469 | open |
-| Shared button roles (UI audit A9, phase 1a) | FE#492 (draft) | paused until next week |
+| Standing file explains a reach-limiting tier | FE#442 (draft) | open |
 | Validator admin: public verification badge | FE#424 | open |
-| Validator admin: team, permissions and invites screens | FE#395 | open; the team service merged (trust#940); its follow-ups are paused |
+| Validator admin: team, permissions and invites screens | FE#395 | open; the team service and owner controls merged (trust#940, #948, #950) |
 | Codex drafts: signup age eligibility, weekly digest opt-outs, privacy and copyright, validator-admin navigation, runtime dependencies | trust#912–#914, FE#437–#441, umbrella#433–#437 (all drafts) | drafts |
 | "Show on profile" switches and Edit About (profile redesign PR4) | FE#295 | open |
 | Reposts frontend | FE#326 (draft) | in progress |
@@ -39,7 +41,25 @@ Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live 
 | Mobile "open in wallet app", stage 0 | FE#401 | open |
 | Wallet sign-up keeps a typed email | FE#354 (draft) | PR title hold is stale |
 | Symbol-citation guard annotation | umbrella#463 | open |
-| Dependency updates (Dependabot) | FE#303–#306, FE#445–#448, FE#451, FE#453–#460, FE#462–#467 | being worked through in the agreed order |
+| Dependency updates (Dependabot) | FE#303–#306, FE#445–#448, FE#453–#460, FE#462–#466, FE#518 (a Next.js major) | being worked through in the agreed order |
+
+## Recently shipped (2026-12-02 → 12-03, merged to `main`)
+
+Feature work only; hardening work is tracked privately.
+
+| Area | Highlights |
+|---|---|
+| Landing page | `GET /floor/ledger`, real recent reputation activity, honouring members' listing opt-out (trust#942, #944; umbrella#469, #473; FE#490); the hero's ledger shows those real events, and the "0 · 0 · 100%" stat row is gone (FE#512); the preloader logo animates in CSS from first paint (FE#513); the landing peek shows posts people wrote (trust#951) |
+| Cards and trust signals | Community cards carry their group's cover photo (trust#938, umbrella#466); `Card.score_state`: a card says whether anything has moved its score (trust#954, umbrella#481, FE#524); "No score yet" in place of the default score on cards, the page header, the Standing panel and share images (FE#530), with the tier chip hidden while unscored (FE#533); `Card.handle_is_machine_made` for indexer-minted validator pages (trust#956, umbrella#483, FE#531); card-face micro type raised to the 10px floor (FE#522); a dash for zero stats on community cards (FE#526) |
+| Member pages | The member profile and About pages use the shared detail header; the old boxed trust summary is removed (FE#525, FE#529) |
+| Communities and Explore | One filter kit, and Communities applies a chain on change (FE#517); the chain select follows the URL after Back or CLEAR (FE#523); Explore shows two cards per row on desktop (FE#516) |
+| Sharing | Shared links preview with a title, a line and the card (FE#515) |
+| Validators | Validator teams: a fresh team for each new proof owner, and the owner's team-permissions page (trust#948, #950); reading a Solana vote account's withdraw authority (trust#949) |
+| Posts | A public view count on authored posts, shown from ten views (trust#957, umbrella#484, FE#534) |
+| Notifications | The weekly digest runs once at a time and sends one digest per member per window (trust#946, umbrella#474) |
+| UI audit (A9 and accessibility) | Shared button roles across Hall and validator controls, public pages, the composer, the feed, messages and settings (FE#492, FE#519, FE#532, FE#535); a compact analytics consent card (FE#521); text-safe colours, hover colours and focus rings (FE#504, FE#505, FE#520, FE#528); screen-reader text on chips ends cleanly (FE#536); root and route error boundaries (FE#494–#496); an inert mobile menu, one `<main>` plus a skip link, restored focus rings, 44px tap targets, auth-form focus handling, and the hidden side of a card out of the Tab order (FE#498, #500, #503, #507, #508, #509) |
+| Admin | Validator directory rows say "Owner record missing" when an owner record can't be read (FE#493, FE#497); the moderation queue's loading, first-load error and empty states (FE#501) |
+| Tooling | One TypeScript-compiler comment helper for every source-scan guard (FE#527); vitest's NODE_ENV pinned to test (FE#506) |
 
 ## Recently shipped (2026-11-26 → 12-02, merged to `main`)
 
@@ -116,6 +136,7 @@ Fix these opportunistically in small, separate PRs. The PR that added this page 
 **Repo hygiene:**
 - `bcc-core` has no README and no tracked agent instructions.
 - Several open PR titles carry obsolete hold labels (FE#354, FE#330), and some merged PR titles still say "[HELD]".
+- `bcc-trust` `tests/golden/cards.json` predates `score_state` and `handle_is_machine_made`. `scripts/verify-golden.sh` needs a live WordPress and is not in CI, and the CI staleness guard only checks that pinned fields are still emitted, so an added field is invisible to it. Re-capture both fields from a local seeded site.
 - Some frontend surfaces shipped before their backend field: the card cover photo (FE#411) and the Hall Validators stat (FE#423/#425). [UNKNOWN] Confirm they degrade gracefully while the field is absent.
 
 **Fixed by the PR that added `docs/ai/`:**
