@@ -141,6 +141,8 @@ Nothing checks `types.ts` automatically.
 
 For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell tools) blocks the bypasses above mechanically: `--no-verify`, `commit -n`, `core.hooksPath` overrides (including `git config core.hooksPath`), `--no-gpg-sign`, force pushes (`--force`, `-f`, `--force-with-lease`, `--mirror`, `+refspec`, and their abbreviations), `gh pr merge --admin`, and `gh api` writes to branch protection or rulesets. It matches shell-parsed flags, so a commit message that only *mentions* them is allowed. It also checks the commands the shell runs on the way: command substitutions, `bash -c`, `eval`, `cmd /c`, and PowerShell `-Command` and `Invoke-Expression`. Nesting deeper than 8 levels is blocked. Codex has no hook system: it follows the same rules by convention, and CI branch protection is the shared backstop. If the hook blocks something you believe is needed, stop and ask the owner; never work around it.
 
+The hook requires literal Actions item IDs for `gh api` writes except DELETE. For variable run IDs, use `gh run rerun` or `gh run cancel`. The hook parses grouped short options before checking a command runner's wrapped command.
+
 ### Dependency updates
 
 - **Dependabot today:** the umbrella, bcc-core, bcc-search and bcc-trust each have a `.github/dependabot.yml` for their GitHub Actions.
