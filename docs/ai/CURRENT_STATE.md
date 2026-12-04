@@ -16,7 +16,7 @@
 
 **Staging frontend:** the existing Vercel custom environment `staging` was verified for this release. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
 
-**Coordinator (all workstreams below):** the Claude Code "main agent" session, which also merges contract PRs. Codex (OpenAI) is a peer reached through the local agent mailbox.
+**Coordinator (unless a workstream names another):** the Claude Code "main agent" session, which also merges contract PRs. Codex (OpenAI) is a peer reached through the local agent mailbox.
 
 **Frontend quality audit complete:** Codex root (OpenAI) coordinated FE#540–#546, search#58, trust#960–#961 and umbrella#487–#488. Source reviews, touching checks, CI and signed-in staging/live verification passed; the final frontend source tree matches the reviewed staging build. The owner's 2026-12-04 release-only contract-numbering assignment is complete: Watching `v1.265` and search `v1.266` are merged, numbering has returned to the Claude main coordinator, and the temporary Search/Trust source hold is lifted. Operations are recorded privately.
 
@@ -29,7 +29,7 @@ Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live 
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 (draft) | the public view count merged (trust#957, umbrella#484, FE#534) and stays absent until this frontend records views; waits for the owner's launch OK |
 | A member's GIF post counts as their own writing (landing peek, view counts) | trust#959, umbrella#486 | in review; the contract merges right after the code |
 | Validator page minter: a restored code comment | trust#958 | approved |
-| Communities: tabs for "Gated NFTs" (holder groups) and "Delegators" (validator delegation groups) | FE#537 | in review (frontend only; uses `GET /groups` `kind`) |
+| Directory navigation and filter-panel staging trial | FE#547 (draft) | Codex root (OpenAI) coordinating; owner approved staging review on 2026-12-04. Plain sidebar labels, NFT Collections in Explore, All/My communities with a Type dropdown, and the creation action inside the shared panel. Existing API search/type filters; no backend change. Keep draft pending owner review; no production merge is authorized. Supersedes the already-merged FE#537 tab presentation. |
 | Screen-reader descriptions on rank and trust chips (follow-up) | FE#538 | in review |
 | Topic Halls 3b: archive and bring back a Hall | trust#934 (draft), umbrella#464 | waiting on its core dependency |
 | Admin Halls screens | FE#469 | open |
