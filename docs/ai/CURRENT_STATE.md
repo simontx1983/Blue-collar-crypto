@@ -6,11 +6,11 @@
 
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `037ef028` | contract draft `v1.NEXT`; numeric version unassigned |
+| umbrella | `22fc4fbd` | contract draft `v1.NEXT`; numeric version unassigned |
 | bcc-core | `2009550f` | |
 | bcc-search | `150da448` | |
-| bcc-trust | `46f6fe69` | |
-| bcc-frontend | `b7197f1e` | Vercel production tracks `main` |
+| bcc-trust | `bdb242b2` | |
+| bcc-frontend | `c97da921` | Vercel production tracks `main` |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
@@ -26,7 +26,7 @@ Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live 
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| Frontend quality audit: presentation, loading, search clarity and watchlist summaries | FE#540, FE#541; search#58; trust#960, trust#961; umbrella#487; presentation/loading companion PRs being prepared | implementation and independent review in progress; serial targeted local checks, then combined runtime verification; GitHub Actions runs have not appeared on these new branches, so CI is unresolved. No production deployment performed. |
+| Frontend quality audit: presentation, loading, search clarity and watchlist summaries | FE#540–#543; search#58; trust#960, trust#961; umbrella#487, umbrella#488 | code pushed; current-head independent reviews and targeted local validation are recorded in the PR Handoffs. Guest preview checks cover the responsive presentation and search recovery; owner-only preview smoke checks remain. Required GitHub Actions CI has not started on the new branches, so merges remain blocked. No production deployment performed. |
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 (draft) | the public view count merged (trust#957, umbrella#484, FE#534) and stays absent until this frontend records views; waits for the owner's launch OK |
 | A member's GIF post counts as their own writing (landing peek, view counts) | trust#959, umbrella#486 | in review; the contract merges right after the code |
 | Validator page minter: a restored code comment | trust#958 | approved |
