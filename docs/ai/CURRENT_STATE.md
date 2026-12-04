@@ -6,11 +6,11 @@
 
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `9649cf18` | Watching contract v1.265 merged; search contract v1.266 in review |
+| umbrella | `922a002d` | Watching v1.265 and search v1.266 contracts merged |
 | bcc-core | `2009550f` | |
-| bcc-search | `a9c563cc` | search identity builder merged; staging checks passed |
-| bcc-trust | `8f1cfa4c` | Watching summary merged; member-search follow-up #961 is in CI |
-| bcc-frontend | `53496738` | frontend quality PRs #540–#543 merged; Vercel production is READY at this tip |
+| bcc-search | `a9c563cc` | public search handles merged; source and staging checks passed |
+| bcc-trust | `aac6cf22` | Watching summary and member-search follow-up merged; source and staging checks passed |
+| bcc-frontend | `22d0f7d7` | quality PRs #540–#545 merged; Vercel production is READY at this tip |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
@@ -18,7 +18,7 @@
 
 **Coordinator (all workstreams below):** the Claude Code "main agent" session, which also merges contract PRs. Codex (OpenAI) is a peer reached through the local agent mailbox.
 
-**Frontend quality audit exception:** the Codex root session (OpenAI) coordinates the quality workstream below. On 2026-12-04, the owner assigned root to coordinate contract numbering for this release only; the Claude coordinator retains the other workstreams. Watching is assigned `v1.265`, followed by search at `v1.266` after its base refresh. The frontend release is live; plugin production deployment still requires the owner's specific approval and the human GitHub environment gate.
+**Frontend quality audit exception:** the Codex root session (OpenAI) coordinates the quality workstream below. On 2026-12-04, the owner assigned root to coordinate contract numbering for this release only; the Claude coordinator retains the other workstreams. Watching `v1.265` and search `v1.266` are merged. The remaining frontend audit follow-up is bounded to search badge contrast and the header brand label; operations are recorded privately.
 
 ## Active workstreams
 
@@ -26,7 +26,7 @@ Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live 
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| Frontend quality audit: presentation, loading, search clarity and watchlist summaries | trust#961; umbrella#488 (frontend#540–#543, search#58, trust#960 and umbrella#487 merged) | frontend fixes are live at `53496738`, whose tree exactly matches the reviewed combined staging build. Current-head reviews and CI passed before each merge; signed-in staging and live Explore, Reliability and composer checks passed, as did final-main frontend CI. The frontend supports the current backend without the additive summary and search fields. Watching is documented at v1.265; search follows at v1.266. Finish the refreshed member-search review/CI, validate final backend SHAs on staging, and satisfy the fresh backup and human production approval gates. No plugin production deployment performed. |
+| Frontend quality audit: final accessibility verification | final frontend follow-up being prepared (frontend#540–#545, search#58, trust#960–#961 and umbrella#487–#488 merged) | source reviews, touching checks, CI and signed-in staging/live flows passed. Mobile Lighthouse found two remaining search accessibility issues after the heading fixes: tier-label text contrast and brand word boundaries. Finish their bounded follow-up, require actual preview rule verification, then close the release handoff. Keep operations details private. |
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 (draft) | the public view count merged (trust#957, umbrella#484, FE#534) and stays absent until this frontend records views; waits for the owner's launch OK |
 | A member's GIF post counts as their own writing (landing peek, view counts) | trust#959, umbrella#486 | in review; the contract merges right after the code |
 | Validator page minter: a restored code comment | trust#958 | approved |
@@ -45,6 +45,17 @@ Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live 
 | Wallet sign-up keeps a typed email | FE#354 (draft) | PR title hold is stale |
 | Symbol-citation guard annotation | umbrella#463 | open |
 | Dependency updates (Dependabot) | FE#303–#306, FE#445–#448, FE#453–#460, FE#462–#466, FE#518 (a Next.js major) | being worked through in the agreed order |
+
+## Recently shipped (2026-12-04, merged to `main`)
+
+Feature work only; hardening work and plugin deployment records are tracked privately.
+
+| Area | Highlights |
+|---|---|
+| Frontend presentation | Removed the placeholder ad carousel, improved compact navigation and mobile controls, clarified disabled actions and landing copy, and removed duplicate trust signals (FE#542) |
+| Frontend loading | Deferred secondary rails and optional SDK work, avoided inactive profile reads, and respected reduced motion in animated effects (FE#543) |
+| Search and Watching | Honest unavailable/partial search states, keyboard tabs, public page handles and avatar fallbacks (FE#540, search#58, umbrella#488); server-labelled recorded-tier summaries with unknown-history and unavailable states (FE#541, trust#960, umbrella#487); member-search follow-up (trust#961) |
+| Accessibility | Named results sections preserve heading order on discovery and member collections, the header brand has a readable accessible name, and landing headings follow their section hierarchy (FE#544–#545) |
 
 ## Recently shipped (2026-12-02 → 12-03, merged to `main`)
 
