@@ -24,6 +24,8 @@
 
 Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live list.
 
+The [local Claude API fallback worker](../../scripts/claude-api-worker/README.md) is an offline-tested prototype for small, manually routed tasks. Live use requires owner approval for the exact request and spend.
+
 | Workstream | Open PRs | State |
 |---|---|---|
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 (draft) | the public view count merged (trust#957, umbrella#484, FE#534) and stays absent until this frontend records views; waits for the owner's launch OK |
