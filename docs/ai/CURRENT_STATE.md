@@ -18,7 +18,7 @@
 
 **Coordinator (all workstreams below):** the Claude Code "main agent" session, which also merges contract PRs. Codex (OpenAI) is a peer reached through the local agent mailbox.
 
-**Frontend quality audit exception:** the Codex root session (OpenAI) coordinates the quality workstream below. Contract numbering remains with the contract coordinator; its additive entries stay `v1.NEXT` until assigned. Plugin production deployment and the analytics/privacy frontend merge require the owner's specific approval.
+**Frontend quality audit exception:** the Codex root session (OpenAI) coordinates the quality workstream below. On 2026-12-04, the owner assigned root to coordinate contract numbering for this release only; the Claude coordinator retains the other workstreams. Watching is assigned `v1.265`, followed by search at `v1.266` after its base refresh. The frontend release is live; plugin production deployment still requires the owner's specific approval and the human GitHub environment gate.
 
 ## Active workstreams
 
