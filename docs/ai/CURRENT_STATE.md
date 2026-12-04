@@ -18,12 +18,15 @@
 
 **Coordinator (all workstreams below):** the Claude Code "main agent" session, which also merges contract PRs. Codex (OpenAI) is a peer reached through the local agent mailbox.
 
+**Frontend quality audit exception:** the Codex root session (OpenAI) coordinates the quality workstream below. Contract numbering remains with the contract coordinator; its additive entries stay `v1.NEXT` until assigned. Plugin production deployment and the analytics/privacy frontend merge require the owner's specific approval.
+
 ## Active workstreams
 
 Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live list.
 
 | Workstream | Open PRs | State |
 |---|---|---|
+| Frontend quality audit: presentation, loading, search clarity and watchlist summaries | FE#540, FE#541; search#58; trust#960, trust#961; umbrella#487; presentation/loading companion PRs being prepared | implementation and independent review in progress; serial targeted local checks, then combined runtime verification; GitHub Actions runs have not appeared on these new branches, so CI is unresolved. No production deployment performed. |
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 (draft) | the public view count merged (trust#957, umbrella#484, FE#534) and stays absent until this frontend records views; waits for the owner's launch OK |
 | A member's GIF post counts as their own writing (landing peek, view counts) | trust#959, umbrella#486 | in review; the contract merges right after the code |
 | Validator page minter: a restored code comment | trust#958 | approved |
