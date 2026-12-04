@@ -3261,11 +3261,11 @@ Returns the viewer's identity-snapshot (§N9) — pre-computed tier distribution
   {
     "total": 39,
     "tier_distribution": {
-      "legendary": { "count": 2, "percent": 5 },
-      "rare":      { "count": 7, "percent": 18 },
-      "uncommon":  { "count": 14, "percent": 36 },
-      "common":    { "count": 14, "percent": 36 },
-      "unknown":   { "count": 2, "percent": 5 }
+      "legendary": { "count": 0, "percent": 0 },
+      "rare":      { "count": 2, "percent": 5 },
+      "uncommon":  { "count": 0, "percent": 0 },
+      "common":    { "count": 0, "percent": 0 },
+      "unknown":   { "count": 1, "percent": 3 }
     },
     "reputation_distribution": {
       "total": 40,
