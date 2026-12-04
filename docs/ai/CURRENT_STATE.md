@@ -1,6 +1,6 @@
 # Current state
 
-**Snapshot: 2026-12-03.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-04.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 ## Where `main` is
 
@@ -10,7 +10,7 @@
 | bcc-core | `2009550f` | |
 | bcc-search | `150da448` | |
 | bcc-trust | `bdb242b2` | |
-| bcc-frontend | `c97da921` | Vercel production tracks `main` |
+| bcc-frontend | `53496738` | frontend quality PRs #540–#543 merged; Vercel production is READY at this tip |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
@@ -26,7 +26,7 @@ Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live 
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| Frontend quality audit: presentation, loading, search clarity and watchlist summaries | FE#540–#543; search#58; trust#960, trust#961; umbrella#487, umbrella#488 | code pushed; current-head independent reviews and targeted local validation are recorded in the PR Handoffs. Guest preview checks cover the responsive presentation and search recovery; owner-only preview smoke checks remain. GitHub Actions checks are now running or complete; inspect each current head and satisfy every required check before merging. Owner approval is still required for the high-risk loading/analytics merge and plugin production deployment. No production deployment performed. |
+| Frontend quality audit: presentation, loading, search clarity and watchlist summaries | search#58; trust#960, trust#961; umbrella#487, umbrella#488 (frontend#540–#543 merged) | frontend fixes are live at `53496738`, whose tree exactly matches the reviewed combined staging build. Current-head reviews and CI passed before each merge; signed-in staging and live Explore, Reliability and composer checks passed. The frontend supports the current backend without the additive summary and search fields. Companion backend/contract work remains open: coordinate contract numbering, validate final backend SHAs on staging, and satisfy the fresh backup and human production approval gates. Post-merge frontend checks remain available on GitHub; no plugin production deployment performed. |
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 (draft) | the public view count merged (trust#957, umbrella#484, FE#534) and stays absent until this frontend records views; waits for the owner's launch OK |
 | A member's GIF post counts as their own writing (landing peek, view counts) | trust#959, umbrella#486 | in review; the contract merges right after the code |
 | Validator page minter: a restored code comment | trust#958 | approved |
