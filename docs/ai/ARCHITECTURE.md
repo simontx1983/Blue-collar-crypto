@@ -37,6 +37,7 @@ Facts behind the picture:
   - The apex answers 403 on `/wp-json`.
   - Staging WordPress is `stage.bluecollarcrypto.io` and is **not** split, so staging cannot test split-sensitive behaviour.
 - **Headless** [VERIFIED]: WordPress builds `rest_url()` from `home_url()`, which is the Next.js app. `bcc-core` rebases that URL to `site_url()` through `HeadlessOrigin` (`bcc-core:bcc-core.php`, the `rest_url` filter).
+- **PeepSo AJAX self-test** [PLANNED — pending the core health-check branch merge]: `HeadlessOrigin::routePeepSoHealthCheck` routes only the exact self-test GET through WordPress HTTP to the configured full `site_url()` base. It preserves authentication and timeout, verifies TLS and disables redirects. Other requests and native API access rules are unchanged. PeepSo caches its diagnostic result for one hour.
 
 ## 2. Repos and responsibilities
 

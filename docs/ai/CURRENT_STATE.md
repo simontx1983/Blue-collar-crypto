@@ -26,6 +26,7 @@ Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live 
 
 | Workstream | Open PRs | State |
 |---|---|---|
+| PeepSo AJAX health-check routing | branches: core `fix/peepso-health-wordpress-origin`; umbrella `docs/peepso-health-origin` (PRs pending) | implemented with passing focused tests and static checks; independent source/security review passed. Coordinator: Codex root (OpenAI), this bounded workstream. Publish PRs, record current-head reviews and complete CI before merge. Production deployment requires the owner's specific approval. |
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 (draft) | the public view count merged (trust#957, umbrella#484, FE#534) and stays absent until this frontend records views; waits for the owner's launch OK |
 | A member's GIF post counts as their own writing (landing peek, view counts) | trust#959, umbrella#486 | in review; the contract merges right after the code |
 | Validator page minter: a restored code comment | trust#958 | approved |
