@@ -6,10 +6,10 @@
 
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `22fc4fbd` | contract draft `v1.NEXT`; numeric version unassigned |
+| umbrella | `9649cf18` | Watching contract v1.265 merged; search contract v1.266 in review |
 | bcc-core | `2009550f` | |
-| bcc-search | `150da448` | |
-| bcc-trust | `bdb242b2` | |
+| bcc-search | `a9c563cc` | search identity builder merged; staging checks passed |
+| bcc-trust | `8f1cfa4c` | Watching summary merged; member-search follow-up #961 is in CI |
 | bcc-frontend | `53496738` | frontend quality PRs #540–#543 merged; Vercel production is READY at this tip |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
@@ -26,7 +26,7 @@ Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live 
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| Frontend quality audit: presentation, loading, search clarity and watchlist summaries | search#58; trust#960, trust#961; umbrella#487, umbrella#488 (frontend#540–#543 merged) | frontend fixes are live at `53496738`, whose tree exactly matches the reviewed combined staging build. Current-head reviews and CI passed before each merge; signed-in staging and live Explore, Reliability and composer checks passed. The frontend supports the current backend without the additive summary and search fields. Companion backend/contract work remains open: coordinate contract numbering, validate final backend SHAs on staging, and satisfy the fresh backup and human production approval gates. Post-merge frontend checks remain available on GitHub; no plugin production deployment performed. |
+| Frontend quality audit: presentation, loading, search clarity and watchlist summaries | trust#961; umbrella#488 (frontend#540–#543, search#58, trust#960 and umbrella#487 merged) | frontend fixes are live at `53496738`, whose tree exactly matches the reviewed combined staging build. Current-head reviews and CI passed before each merge; signed-in staging and live Explore, Reliability and composer checks passed, as did final-main frontend CI. The frontend supports the current backend without the additive summary and search fields. Watching is documented at v1.265; search follows at v1.266. Finish the refreshed member-search review/CI, validate final backend SHAs on staging, and satisfy the fresh backup and human production approval gates. No plugin production deployment performed. |
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 (draft) | the public view count merged (trust#957, umbrella#484, FE#534) and stays absent until this frontend records views; waits for the owner's launch OK |
 | A member's GIF post counts as their own writing (landing peek, view counts) | trust#959, umbrella#486 | in review; the contract merges right after the code |
 | Validator page minter: a restored code comment | trust#958 | approved |
