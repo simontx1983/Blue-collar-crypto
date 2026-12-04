@@ -57,6 +57,7 @@ This page is a decision log assembled on 2026-11-25. It draws on:
 | P18 | The weekly digest reaches each member at most once a week; an admin "run now" counts as that week's digest | 2026-12-02 | No duplicate emails | owner ruling. [PLANNED] Not built yet (bcc-trust #946) |
 | P19 | The landing page's activity ledger shows only real, privacy-safe recent activity and hides itself when there is too little. It never shows verification, claim or join timing (S2), and a member who chose "hide me from member search" never appears in it by name; an unreadable setting counts as hidden | 2026-12-02 | No made-up activity; it honours S2 and S5 | owner ruling; contract §4.36. [PLANNED] In part: the endpoint is in; the landing page still shows sample events |
 | P20 | A blog post whose publish fails part-way goes back to draft, never to the trash | 2026-12-02 | The author's text is kept | owner ruling |
+| P21 | **Staging trial only:** keep Members for people, Explore for validator/project/NFT collection pages, and Communities for all joinable spaces. Remove the sidebar descriptors. Use a shared filter-panel shell; Communities has All/My views, a Type filter for Halls/member-created/NFT holder/delegator groups, and Create community in its footer. Existing routes and wire names remain | 2026-12-04 | Make the browsing destinations easier to understand; creation authority does not determine navigation | owner-approved preview and staging request; FE#547. Production release remains unapproved |
 
 ## Trust and reputation
 
