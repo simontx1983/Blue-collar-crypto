@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.265 · 2026-12-04 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.266 · 2026-12-04 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -4688,6 +4688,7 @@ envelope; the listed codes describe the inner error.
       {
         "page_id": 1842,
         "page_name": "Blacksmith Node",
+        "handle": "blacksmith-node",
         "page_url": "/v/blacksmith-node",
         "avatar_url": "https://…",
         "trust_score": 98,
@@ -4705,6 +4706,7 @@ envelope; the listed codes describe the inner error.
     ]
   }
   ```
+- **Public page identity (v1.266):** each newly built result also includes `handle` (string), the decoded public page slug. It distinguishes pages sharing a display name without making a client parse `page_url`. Existing cached responses may omit it until refreshed; clients tolerate its absence. The field is present in both query and trending results, and does not imply a chain or a member-chosen handle.
 - **Optional degradation fields (v1.98):** `stale: true` marks a response served from the last-known-good mirror while the upstream is unavailable; `system_degraded: true` marks one served from that mirror, or (F-24) built WITHOUT trust enrichment — text-only ranking, no impersonation guard — because the trust engine is unbound. Both are absent on a normal response; a client may show a "results may be incomplete" hint but must not treat either as an error. A trust-less response is cached only 10 s and never mirrored to LKG.
 - **`categories` scope (v1.46):** the full category list ships only on result-bearing responses. Empty-result short-circuits (query under 2 / over 100 chars, junk-gate rejection, unknown `type`) return `categories: []` — autocomplete fires these per keystroke and nothing reads categories off an empty response.
 - **Inner error codes:**
@@ -10446,6 +10448,11 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.266 — 2026-12-04 — additive — public page handles in search results
+
+- `GET /bcc/v1/search` adds `handle` to newly built page rows, including trending results. It is the decoded public slug already used by the page route, so clients can distinguish equal display names without parsing URLs.
+- Older cached rows may omit the additive field. Existing fields, ranking, visibility and query behavior are unchanged.
 
 ### v1.265 — 2026-12-04 — additive — recorded reputation tiers in the watchlist summary
 
