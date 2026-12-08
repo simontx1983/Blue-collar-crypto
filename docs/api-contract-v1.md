@@ -1539,7 +1539,7 @@ Feed items share an envelope and vary by `post_kind`.
 - `view_count` *(v1.NEXT)* — how many times the post has been read, as an integer. ⭐ **Present ONLY when the figure may be shown; otherwise the key is ABSENT.** Not `0`, not `null` — absent. A client renders nothing when the key is missing and must not substitute a zero.
   - **The floor is 10.** Below ten views nothing is published. Two reasons point the same way: "3 views" under a member's name is a statement about how few people read them, on a surface they cannot opt out of; and a single-digit count is also the least reliable one, since views de-duplicate per reader per post per 30 minutes, so at that size the figure is mostly one reader's refresh habit.
   - ⚠⚠ **An absent key is deliberately ambiguous, and a client must not try to resolve it.** Four different situations produce it: the post is under the floor, the server could not read the figure, the viewer may not see engagement signal on that post (a non-member of the group it was posted in), or the post is not a kind that carries one. Telling them apart would publish the very number the floor withholds — a `null` that meant "under ten" says the post has between one and nine views. All four mean *show nothing*.
-  - **Which number:** total views. **Never** `daily_unique_viewers`, and **never** the per-source breakdown — whether readers arrived from a profile, a group or a direct link is a fact about the audience, not about the post. The public figure is **indicative**: views are de-duplicated per reader per 30-minute window, and for a signed-out reader that window is keyed on the coarsened network. The author's own analytics (`GET /me/posts/:id/analytics`) are unchanged and still carry every figure from the first view, breakdown included.
+  - **Which number:** total views. **Never** `daily_unique_viewers`, and **never** the per-source breakdown — whether readers arrived from a profile, a group or a direct link is a fact about the audience, not about the post. The public figure is **indicative**: views are de-duplicated per reader per 30-minute window, and for a signed-out reader that window is keyed on the coarsened network. The author's own analytics (`GET /me/posts/:id/analytics`) keep their totals exact from the first view. *(v1.NEXT)* Their per-source breakdown has its own floor: each figure in it reads "<5" until it reaches 5 (§4).
   - **Which posts:** the kinds a person writes — `status`, `photo`, `gif`, `review`, `blog_excerpt`, `announcement`. (⚠ `gif` is a status post carrying a GIF attachment, reported under its own kind; it joined this list in the §10 correction below, having been missing from §4's allowlist too.) A `watch_batch` or `page_claim` never carries one; "500 views" on a system event is a metric about the system.
   - ⚠ **Indicative, not audited**, exactly as the author's analytics are, and nothing in trust, ranking, eligibility or moderation reads it. On the shared `/feed/hot` page the figure is part of a payload cached for 300s, behind `s-maxage=300` and a client's own revalidation, so it can lag by **up to about fifteen minutes**. That is accepted rather than overlooked: the alternative is a per-request read on the hottest path for a cosmetic number.
   - ⚠ **Absent on the profile Blog tab** (`GET /users/:handle/blog`), which does not run the feed hydration pipeline — the same reason `can_report`, `can_delete` and `can_view_analytics` are absent there.
@@ -7416,8 +7416,10 @@ A client must not sum or blend them.
         "daily_unique_viewers": 184,
         "profile_visits": 9,
         "by_source": {
-          "feed": { "views": 240, "daily_unique_viewers": 150, "profile_visits": 7 },
-          "tag":  { "views": 72,  "daily_unique_viewers": 34,  "profile_visits": 2 }
+          "feed":    { "views": 240,  "daily_unique_viewers": 150,  "profile_visits": 7,    "below_floor": [] },
+          "tag":     { "views": 65,   "daily_unique_viewers": 29,   "profile_visits": null, "below_floor": ["profile_visits"] },
+          "direct":  { "views": null, "daily_unique_viewers": null, "profile_visits": null, "below_floor": ["views", "daily_unique_viewers", "profile_visits"] },
+          "profile": { "views": null, "daily_unique_viewers": null, "profile_visits": null, "below_floor": ["views", "daily_unique_viewers", "profile_visits"] }
         }
       },
       "engagement": {
@@ -7450,6 +7452,29 @@ A client must not sum or blend them.
     network alone when signed out.)*
   Treat them as a sense of reach, not a ledger. Nothing in trust, ranking,
   eligibility or moderation reads them.
+- **Per-source floor** *(v1.NEXT, F-324; owner decision 2026-12-08)*. The
+  totals (`reach.views`, `reach.daily_unique_viewers`,
+  `reach.profile_visits`) are **exact**. In `reach.by_source`, each figure
+  is shown only from **5**:
+  - A figure under 5 is `null` **and** named in the row's `below_floor`.
+    Render it as "<5". `0` reads "<5" too, never "0".
+  - Each figure is floored **on its own**, so one row can show its views
+    and say "<5" for its profile visits.
+  - `below_floor` is always present (`[]` when nothing in the row is
+    floored). It lists figures in the order `views`,
+    `daily_unique_viewers`, `profile_visits`.
+  - ⚠ A `null` that is **not** in `below_floor` means the figure could not
+    be read. Never render it as "<5" or as `0`.
+  - **Row order is part of the rule. Keep the server's order.** Rows with
+    shown views come first, most views first. Then come the floored rows.
+    Ties, and the floored rows among themselves, go by source name, so the
+    order never ranks two hidden figures. A client must not re-sort by
+    anything that would undo this.
+  - Sources are `feed`, `hot`, `tag`, `profile`, `group` and `direct`. A
+    source with nothing recorded for the post has no row.
+  - ⚠ **Limit:** a per-source figure below 5 is withheld. When only one
+    source is withheld, the exact total still bounds it.
+  - `engagement_rate` divides by the exact total, never by a floored row.
 - **`daily_unique_viewers` is a SUM OF DAILY UNIQUES, not lifetime uniques.**
   A reader returning on two days counts twice. This follows from the per-day
   salted de-duplication above and is intentional — label it as *daily* unique
@@ -10459,6 +10484,17 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-08 — behaviour change (privacy) — the author's per-source figures read "<5" below 5 (F-324)
+
+Ships with bcc-trust #972. Owner decision, 2026-12-08. Affects `GET /me/posts/:id/analytics` only.
+
+- **Totals stay exact.** `reach.views`, `reach.daily_unique_viewers` and `reach.profile_visits` are unchanged.
+- **`reach.by_source`:** each figure (`views`, `daily_unique_viewers`, `profile_visits`) is now `int|null`. A figure under 5 is `null` and named in the row's new `below_floor` list, and clients render it "<5". A `null` that is not in `below_floor` means the figure could not be read. Full rule in §4.
+- **Row order is now specified.** The server sends the rows in display order: shown views first, most views first; then the floored rows by source name. Clients keep that order.
+- ⚠ **Limit:** a per-source figure below 5 is withheld. When only one source is withheld, the exact total still bounds it.
+- **Reverses** the §3.3 note that the author's analytics "still carry every figure from the first view, breakdown included". The totals still do; the breakdown no longer does.
+- **Clients:** in the reach types, retype the three `by_source` figures to `number | null` and add `below_floor: string[]`. Then render "<5" only for a figure named in `below_floor`, and keep the server's row order. The only client is the stats panel, which has not shipped yet, so no released client reads the old shape.
 
 ### v1.267 — 2026-12-08 — additive — a Solana validator is claimed by its owner key
 
