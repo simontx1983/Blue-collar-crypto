@@ -10090,8 +10090,8 @@ If the owner link commits but its returned projection cannot be verified/read, t
 
 - `id` identifies the **history event**. Pagination uses the log's separate monotonic **sequence**, returned as `next_cursor`; the next page selects sequences less than it. Never construct a cursor from `items[].id`, and never use a history event ID as `owner.link_id`.
 - Owner link/revoke/cancel events are named `linked`, `revoked`, `cancelled`. Other existing relationship event names are preserved. Render server reason labels and evidence as text. Null subject/actor represents a deleted account or a system event; a missing page title reads `Deleted page`.
-- *(v1.NEXT, S2)* Two new values:
-  - A Solana owner-key proof that replaces a node-key owner records the event `owner_superseded_by_owner_key`, with reason `superseded_by_owner_key`.
+- *(v1.NEXT, S2)* Two new reasons on existing events; no event name is added:
+  - A Solana owner-key proof that replaces a node-key owner records the existing `owner_superseded` event, now also with reason `superseded_by_owner_key`.
   - The weekly re-verify ending a claim whose owner key changed records a `revoked` event with reason `owner_key_changed`.
   - Neither reason has a label of its own, so `reason_label` is the reason with spaces (`superseded by owner key`, `owner key changed`).
 - **Errors:** invalid filters `422 bcc_invalid_request`; unavailable reads `503 bcc_unavailable`.
@@ -10475,7 +10475,7 @@ Ships with bcc-trust #962 and bcc-core #206, which registers its metric events. 
     - **503** `bcc_unavailable` with `reason: "verification_unavailable"`, when the owner key could not be settled this time. Retryable; nothing changes.
     - **429** `bcc_rate_limited`, from the owner-key read's own limits: 5 per member and 20 per validator, per 10 minutes.
   - A node-key owner whose request proves no owner key still gets 200 `already_verified`, as before.
-- **Admin relationship history (§4.35):** the new event `owner_superseded_by_owner_key` and the reasons `superseded_by_owner_key` and `owner_key_changed`, labelled by the server's fallback.
+- **Admin relationship history (§4.35):** two new reasons on existing events, labelled by the server's fallback: `superseded_by_owner_key` on `owner_superseded`, and `owner_key_changed` on `revoked`. No event name is added.
 - **`bcc_claim_badge_removed` (Notification preferences):** a new verbatim message for `owner_key_changed`. It is sent when the weekly re-verify ends a Solana validator claim because both endpoints agree that its owner key is now a different wallet.
 - **Clients:** treat the new 503 like the collection one: offer a retry, never "wrong wallet". Treat the 429 like any other. Nothing else changes.
 
