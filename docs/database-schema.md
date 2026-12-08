@@ -117,7 +117,7 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_trust_quest_log | 9 | Onboarding quest completions per user | TableRegistry::questLog | Active |
 | wp_bcc_post_shortcodes | 133 | Sidecar act_id → 8-letter public shortcode for post permalinks (`/u/{handle}/post/{code}`) | PostShortcodeRepository / schema-post-shortcodes.php | Active |
 | wp_bcc_trust_post_reach_daily | 0 | F-324 post analytics REACH: additive views / daily-unique-viewers / profile-visits per (post, UTC day, source). Day-keyed so no lifetime row goes hot; deliberately NO 'cold-start' source (FeedColdStartService forbids per-block comparison) | TableRegistry::postReachDaily / schema-post-reach-daily.php | Active |
-| wp_bcc_trust_post_view_dedupe | 0 | F-324 post analytics: 48-hour guard so one reader counts once per post per day. Holds a per-day-salted keyed HMAC, never an identity — the TTL IS the erasure story (no on-request delete path; the hash is not reversible to a user id) | TableRegistry::postViewDedupe / schema-post-view-dedupe.php | Active |
+| wp_bcc_trust_post_view_dedupe | 0 | F-324 post analytics: a per-day guard so one reader counts once per post per day, with rows swept at a 36-hour age TTL (held below the "within 48 hours" deletion the privacy copy promises; a row is only useful while its own UTC day is current, i.e. at most 24h). Holds a per-day-salted keyed HMAC, never an identity — the TTL IS the erasure story (no on-request delete path; the hash is not reversible to a user id) | TableRegistry::postViewDedupe / schema-post-view-dedupe.php | Active |
 | wp_bcc_trust_digest_sends | 0 | F-618: one row per (member, weekly digest window) recording that the §I1 email digest was mailed, so a retried, overlapping or resumed run cannot mail the same member twice. The PK collision IS the "already sent" answer. `window_start` is the weekly SLOT, not the run time — a stable bucket, or two runs minutes apart would both send | TableRegistry::digestSends / schema-digest-sends.php | Active |
 | wp_bcc_user_ranks | 0 | Awarded ranks per user — backed the never-built conferred-Foreman role | none (repo + schema deleted 2026-07-09); dropped by `includes/database/drop-user-ranks-table.php` | RETIRED |
 | wp_bcc_page_read_model | 2777 | Denormalized page read model for discovery/search | TableRegistry::pageReadModel / schema-project.php | Active |
@@ -799,7 +799,7 @@ modelled posting rate). Not collapsing is also safer: a collapse would have to b
 archive-then-delete in one guarded method, since a standalone audit purge once
 preempted an archive path and silently emptied that table in production, and keeping
 the rows means that class of defect cannot arise here. Growth is watched via
-`RetentionHealthRepository`. The 48-hour purge on the dedupe table is unaffected and
+`RetentionHealthRepository`. The 36-hour age purge on the dedupe table is unaffected and
 stays mandatory — that retention is a privacy promise, this one was housekeeping.
 - post_id · bigint unsigned · NO · PK (peepso_activities.act_id)
 - day · date · NO · PK (UTC, gmdate('Y-m-d'))
