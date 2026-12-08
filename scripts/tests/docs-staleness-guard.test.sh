@@ -479,6 +479,147 @@ if [ "$RC" -eq 0 ]; then ok "report mode exits 0 with findings"; else fail "repo
 run_guard "$R" --strict >/dev/null; RC=$?
 if [ "$RC" -eq 1 ]; then ok "--strict exits 1"; else fail "--strict exit $RC, want 1"; fi
 
+# ── 14. an in-doc annotation excuses a symbol span, and ONLY its own line ─
+CASES=$((CASES + 1))
+echo "case 14: a docs-guard annotation excuses a symbol span, is counted, and does not leak"
+R="$TMP/marker"; make_root "$R" trees
+printf '# M\n\nIllustrative: `Logger::resolveX()` is a stand-in. <!-- docs-guard: placeholder -->\nReal citation: `Logger::alsoGone()` on the NEXT line.\n' \
+  > "$R/docs/m.md"
+OUT="$(run_guard "$R")"
+if echo "$OUT" | grep -q "Logger::resolveX"; then
+  fail "the annotated span was still reported"
+else
+  ok "annotated span not reported"
+fi
+# ⚠⚠ THE MUTANT THIS PINS: hoist the marker out of the per-line loop (or
+# make it file-scoped) and this assertion goes quiet — one annotation would
+# then excuse every citation after it. That is the quiet-silencer shape the
+# fence bug had, and it is worse than no marker at all.
+if echo "$OUT" | grep -q "Logger::alsoGone"; then
+  ok "the unannotated span on the next line is still reported"
+else
+  fail "the annotation leaked past its own line"
+fi
+# ⚠ An excuse that does not appear in the output is indistinguishable from
+# a check that was never written.
+if echo "$OUT" | grep -qE "[1-9][0-9]* symbol span\(s\) excused by an in-doc"; then
+  ok "the excuse is counted on its own line"
+else
+  fail "an annotation silenced a span without appearing in the output"
+fi
+if echo "$OUT" | grep -qE "[1-9][0-9]* annotated placeholder"; then
+  ok "and attributed in the breakdown"
+else
+  fail "the breakdown does not attribute the annotation"
+fi
+if echo "$OUT" | grep -q "UNATTRIBUTED"; then
+  fail "the not-checked breakdown stopped summing"
+else
+  ok "the breakdown still sums"
+fi
+
+# ── 15. the annotation is SYMBOL-scoped: it excuses no link or path ──────
+CASES=$((CASES + 1))
+echo "case 15: the annotation does not excuse a broken link on the same line"
+R="$TMP/markerlink"; make_root "$R" trees
+printf '# ML\n\n[x](./gone.md) beside `Logger::nope()`. <!-- docs-guard: placeholder -->\n' \
+  > "$R/docs/ml.md"
+OUT="$(run_guard "$R")"
+if echo "$OUT" | grep -q "gone.md"; then
+  ok "a broken link on an annotated line is still reported"
+else
+  fail "the annotation excused a broken link"
+fi
+if echo "$OUT" | grep -q "Logger::nope"; then
+  fail "the annotated symbol span was reported"
+else
+  ok "the symbol span on that line is excused"
+fi
+
+# ── 16. an unrecognised annotation value excuses NOTHING ─────────────────
+CASES=$((CASES + 1))
+echo "case 16: a misspelt or unknown docs-guard value excuses nothing"
+R="$TMP/markerbad"; make_root "$R" trees
+printf '# MB\n\n`Logger::stillGone()` <!-- docs-guard: plcaeholder -->\nAnd `Logger::alsoStillGone()` <!-- docs-guard -->\n' \
+  > "$R/docs/mb.md"
+OUT="$(run_guard "$R")"
+# ⚠ FAIL-CLOSED on the marker itself. A typo in an annotation must not
+# silence a citation: the quiet direction is the dangerous one, so an
+# unknown value is simply not a marker.
+if echo "$OUT" | grep -q "Logger::stillGone"; then
+  ok "a misspelt value does not excuse"
+else
+  fail "a misspelt annotation silenced a citation"
+fi
+if echo "$OUT" | grep -q "Logger::alsoStillGone"; then
+  ok "a valueless marker does not excuse"
+else
+  fail "a valueless annotation silenced a citation"
+fi
+if echo "$OUT" | grep -qE "[1-9][0-9]* annotated placeholder"; then
+  fail "an unknown value was counted as a placeholder"
+else
+  ok "nothing was counted as excused"
+fi
+
+# ── 17. the member match is EXACT: whole-word and case-sensitive ─────────
+CASES=$((CASES + 1))
+echo "case 17: a prefix of a real member, and a wrong-case member, are both reported"
+R="$TMP/exact"; make_root "$R" trees
+# The fixture's Logger declares warning() and nothing else.
+printf '# E\n\nPrefix: `Logger::warn()`.\nWrong case: `Logger::WARNING()`.\nReal: `Logger::warning()`.\n' \
+  > "$R/docs/e.md"
+OUT="$(run_guard "$R")"
+# ⚠⚠ BOTH OF THESE PASSED SILENTLY under the old substring match
+# (`stripos($hay, $member) === false`): "warn" is inside "warning", and
+# stripos ignores case. The failure direction was to MISS drift, so these
+# two assertions are the whole point of the exact match.
+if echo "$OUT" | grep -q "Logger::warn is not in"; then
+  ok "a prefix of a real member is reported"
+else
+  fail "a prefix of a real member was satisfied by the longer name"
+fi
+if echo "$OUT" | grep -q "Logger::WARNING is not in"; then
+  ok "a wrong-case member is reported"
+else
+  fail "a wrong-case member was satisfied case-insensitively"
+fi
+# ⚠ THE CONTROL. Without it, "always report" passes both assertions above
+# and the guard becomes noise on every correct citation in the corpus.
+if echo "$OUT" | grep -q "Logger::warning is not in"; then
+  fail "the real member was reported — exact matching is too strict"
+else
+  ok "the real member is still accepted"
+fi
+
+# ── 18. an unreadable owning file DECLINES with a reason ─────────────────
+CASES=$((CASES + 1))
+echo "case 18: an empty or unreadable owning file is counted as not checked, not as checked"
+R="$TMP/unreadable"; make_root "$R" trees
+: > "$R/app/public/wp-content/plugins/bcc-core/src/Log/Hollow.php"
+printf '# U\n\n`Hollow::anything()` names a file we cannot read.\n' > "$R/docs/u.md"
+OUT="$(run_guard "$R")"
+# ⚠ A finding drawn from a file that was never read would be a confident
+# wrong answer, so the guard declines...
+if echo "$OUT" | grep -q "Hollow::anything"; then
+  fail "reported a finding from a file it could not read"
+else
+  ok "declines rather than guessing"
+fi
+# ...but ⭐ it must not count as CHECKED either, which is what the old
+# `$hay !== ''` guard did: the "symbols checked" total silently included
+# files that were never read.
+if echo "$OUT" | grep -qE "[1-9][0-9]* unreadable file"; then
+  ok "counted with a reason"
+else
+  fail "an unreadable file was not attributed in the breakdown"
+fi
+if echo "$OUT" | grep -q "UNATTRIBUTED"; then
+  fail "the not-checked breakdown stopped summing"
+else
+  ok "the breakdown still sums"
+fi
+
 echo "────────────────────────────────────────────────────────────────────"
 if [ "$FAILED" -eq 0 ]; then
   echo "PASS: $CASES case(s), all assertions held."
