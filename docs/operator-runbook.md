@@ -3,7 +3,7 @@
 **Audience:** Phillip + Tialuxe. Both full superuser. Two-engineer team.
 **Format:** Lookup table — "I see X, what do I do?" Each row points at the admin surface that owns the signal and the next concrete action.
 **This is NOT:** A verification doctrine. For "prove the platform works end-to-end," use [GOLDEN_PATHS.md](GOLDEN_PATHS.md) — it walks every load-bearing seam systematically. This runbook is for incident triage at 2am, not periodic verification.
-**Last updated:** 2026-05-27 (two-engineer audit MEDIUM #7).
+**Last updated:** 2026-12-08 (the uptime-monitor wording now matches what actually exists; it was a phantom per the 2026-07-21 readiness audit, Gate 2). Before that: 2026-05-27 (two-engineer audit MEDIUM #7).
 
 ---
 
@@ -11,10 +11,10 @@
 
 Open these in order:
 
-1. **External uptime probe** — Better Stack monitor on `/wp-json/bcc/v1/system/ping`. If RED here, the site is unreachable or `/system/health` itself is reporting degraded. Skip to §1.
+1. **`/system/ping` (no external monitor on production yet).** No external uptime monitor watches production's `/wp-json/bcc/v1/system/ping`. Adding one waits on the project owner's decision. The only uptime monitor today is a single Sentry uptime monitor on the **staging frontend root**, and it says nothing about production. Until a production monitor exists, open `/wp-json/bcc/v1/system/ping` by hand. A 503, or no answer at all, means the site is unreachable or a critical subsystem is on a fallback. Skip to §1.
 2. **BCC System → Health.** Color-coded section badges. Any red row → §2 (find the matching scenario below).
 3. **BCC System → Cron.** Any "MISSING" rows in the canonical-hooks table → §3.
-4. **External monitoring (provider-side)** — Alchemy / Helius / Better Stack dashboards. If a third-party provider is degraded, no amount of admin clicking helps; switch to comms mode (alert users, defer launches).
+4. **External monitoring (provider-side)** — Alchemy / Helius dashboards. If a third-party provider is degraded, no amount of admin clicking helps; switch to comms mode (alert users, defer launches).
 5. **DegradationMetrics current+previous hour** (bottom of Health page) — any nonzero subsystem highlighted in pink? → §4.
 
 If nothing is red anywhere but a user reports a problem: go to the **Trust Engine → Activity** cluster and search for the user.
@@ -201,7 +201,7 @@ If Tialuxe sees `BCC_REPAIR_ENABLED` accidentally left on prod overnight, treat 
 
 ## Escalation
 
-Two-engineer team — no formal escalation matrix beyond "ping the other one." If both are unreachable and it's a P0, the platform's DegradationMetric system + external uptime probe will continue to fire, and any user-facing failure cascade is bounded by NullTrustReadService refusing all non-admin requests (the platform fails closed by design).
+Two-engineer team — no formal escalation matrix beyond "ping the other one." If both are unreachable and it's a P0, the platform's DegradationMetric system keeps recording. There is no external uptime probe on production yet (see item 1 of the first-look list), so nothing outside the site raises an alarm. Any user-facing failure cascade is bounded by NullTrustReadService refusing all non-admin requests (the platform fails closed by design).
 
 For incidents involving wallet linking, on-chain fraud, or holder-group abuse, capture before/after state with BCC System → Developer → Read Model snapshot + the relevant Activity Log filter, even if you don't have time to file a full incident report.
 

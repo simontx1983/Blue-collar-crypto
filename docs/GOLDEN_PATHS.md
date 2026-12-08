@@ -823,13 +823,13 @@ foreach (($dm["degradation_metrics"]["subsystems"] ?? []) as $name => $events) {
 
 - `throttle` (1 event — `activation`; every switch into rate-limit fail-closed mode)
 - `null_trust_read` (3 events — `activation`, plus the fail-closed `is_suspended` and `lock_active_vote_for_dispute`) + 9 other `null_*` NullService activations (each a single `activation` event; listed by name in `scripts/subsystem-count-allowlist.php`)
-- `peepso_absence` (23 events — the newest two are F-542, 2026-11-24, bcc-core `OrphanedPostRepair`: `orphan_repair_unconfirmed` (a post the hijack guard destroyed, whose removal could not be CONFIRMED because the read that would confirm it is the read that had already failed, so a pinned best-effort trash ran and a bounded retry was queued) and `orphan_repair_abandoned` (that retry gave up with the post still unconfirmed). ⚠ Neither event means "the post is still there" — only that nobody could prove it is gone, so both need the §12.3 check rather than a count alone; expected steady state zero)
+- `peepso_absence` (23 events — the newest two are F-542, 2026-11-24, bcc-core `OrphanedPostRepair`: `orphan_repair_unconfirmed` (a post the hijack guard destroyed, whose removal could not be CONFIRMED because the read that would confirm it is the read that had already failed, so a pinned best-effort trash ran and a bounded retry was queued) and `orphan_repair_abandoned` (that retry gave up with the post still unconfirmed). Since the F-615 follow-up the same two events also count the repair's draft target: a group post left published outside its group, put back to draft; the log line's `target` field tells them apart. ⚠ Neither event means "the post is still there" — only that nobody could prove it is gone, so both need the §12.3 check rather than a count alone; expected steady state zero)
 - `search_lkg` (2 events)
 - `search_ft_index` (1 event — FT-eligible query served by title-prefix fallback because the FULLTEXT index is missing; added 2026-07-19)
 - `search_trust` (1 event — `enrichment_unavailable`; a search or trending result served WITHOUT trust enrichment: text-only ranking, no impersonation guard; tagged `system_degraded`, cached 10 s, never as LKG; added 2026-11-11, F-24)
 - `read_model_fallback` (1 event)
 - `audit_log_swallow` (4 events)
-- `account_security_mail` (7 events — Tier D `sessions_revoked_all_send_failed` added 2026-05-16; `password_reset_requested_send_failed` added 2026-05-30)
+- `account_security_mail` (8 events — Tier D `sessions_revoked_all_send_failed` added 2026-05-16; `password_reset_requested_send_failed` added 2026-05-30; `validator_owner_replaced_send_failed` added 2026-12-03, the email to a Solana validator page's node-key owner whom the validator's owner key replaced)
 - `cron_dispatch` (1 event — `vote_job_dispatcher`, a soft wp_schedule_single_event / AsyncDispatcher enqueue failure of the post-vote job on the unrecoverable trust async surface; `endorsement_fraud_analyzer` retired 2026-11-24 (simontx1983/bcc-core#187): its only writer, the endorsement fraud-analysis enqueue, was removed with the Endorse→Attestation cutover, so the counter could never move)
 - `post_commit_task` (1 event — `vote_subtask_failed`; a post-commit trust step threw during execution and was swallowed; NOT a wp_options signal. `dispute_backfill_failed` retired with the §D5 backfill, Rank Phase 6)
 - `helius_dedup` (3 events — `replay_skipped` (webhook replay-protection activations; sustained = double-send or replay attempt), `ingest_failed_unmarked` (ingest threw, signatures unmarked so Helius can redeliver — recovered), `unmark_failed` (ingest threw and unmark incomplete — batch lost, resend refused, P1 manual replay))
@@ -848,9 +848,10 @@ foreach (($dm["degradation_metrics"]["subsystems"] ?? []) as $name => $events) {
 - `meta_cache` (2 events — `post_meta_read` (a post-meta cache read could not be trusted) and `user_meta_read` (the same for user meta); bcc-core `MetaCacheGuard`, F-459, 2026-11-19; a post- or user-meta read is verified through `ProbesReads` before its result is cached, and a read that cannot be trusted caches nothing, so the next request reads again rather than being served a remembered answer — no behaviour change on a healthy database; ⚠ containment only — the failing request still reads the meta as absent, and F-460 / F-461 close the residual by teaching gates to refuse; expected steady state zero)
 - `page_privacy` (1 event — `member_list_over_cap` (a member's Reviews or Disputes list, read by anyone else, covers more than `PageAccess::HIDDEN_LIST_CAP` secret pages, so it was refused with 503 rather than checked page by page; since F-571 (v1.242) also a batch of member cards whose members together cover more than the cap, whose reviews and disputes counts then show 0 instead); bcc-trust `PageAccess::refuseOverCap()`, F-528, 2026-11-23; ⚠ persistent for that member while they stay over the cap, so any count means real tabs cannot be read, and the paired error log names the member; expected steady state zero)
 - `auth_token` (1 event — `revoke_write_failed` (a token revocation write did not land: the revoke-all version bump on a password or email change, sign out everywhere or a suspension, a sign-out's denylist entry, or a refresh's retired-list entry; the caller answers 503 or logs it and claims nothing); bcc-trust `JwtToken`, the F-495 follow-up, 2026-11-23; expected steady state zero, any activation is worth a look)
-- `validator_relationships` (13 events — bcc-trust's validator owner and team relationship writers: `unknown_verification_method`, `log_lock_unavailable`, `claim_lock_unavailable`, `log_append_failed`, `followup_failed`, `page_owner_locked`, `page_owner_unknown`, `page_owner_misaligned`, `align_backlog_full`, `deletion_revoke_failed`, `log_chain_broken` (the daily log verification found a break; every administrator is emailed; any occurrence is an incident), `log_verify_incomplete`, `log_anchor_missing`; expected steady state zero, bake before alerting the rest; added 2026-11-24)
+- `validator_relationships` (14 events — bcc-trust's validator owner and team relationship writers: `unknown_verification_method`, `log_lock_unavailable`, `claim_lock_unavailable`, `log_append_failed`, `followup_failed`, `page_owner_locked`, `page_owner_unknown`, `page_owner_misaligned`, `align_backlog_full`, `deletion_revoke_failed`, `log_chain_broken` (the daily log verification found a break; every administrator is emailed; any occurrence is an incident), `log_verify_incomplete`, `log_anchor_missing`, `directory_owner_unreadable` (the staff validator directory listed a page whose owner record is inconsistent, without an owner; added 2026-12-02); expected steady state zero, bake before alerting the rest; added 2026-11-24)
 - `validator_index` (1 event — `solana_shared_identity` (a Solana identity named more than one vote account in `getVoteAccounts`, so its row keeps no `vote_account` and it can't be self-claimed until that resolves; counted once per identity per run); bcc-trust `SolanaFetcher`, F-550, 2026-11-23; expected rare)
 - `cosmos_tx_proof` (3 events — `endpoint_disagreement` (the two proof operators returned different bytes, height, result code or block time for one transaction hash), `network_mismatch` (a proof node or a block header it served named a network other than the pinned one) and `contact_disagreement` (the operators returned different `security_contact` values, so no warning email is sent); bcc-trust `CosmosTxInclusionFetcher`, the validator memo claim's inclusion check. Each leaves the claim "not yet" or the email unsent; expected steady state zero)
+- `solana_vote_authority` (2 events — `disagreement` (the two RPC endpoints gave different answers for one vote account, so nothing was decided: the owner-key claim is "not now" and the weekly re-verify skips the claim as unknown) and `owner_key_changed` (the weekly re-verify found both endpoints agreeing on a withdraw authority other than the wallet that proved an owner-key claim: in enforce mode the claim is ended, the relationship log records the reason and the member is told; in report mode it is audited; any count needs a look); bake before alerting, and `DegradationAlerter` sums both events against its one shared threshold, so a single `owner_key_changed` raises no alert by itself; bcc-trust `SolanaVoteAuthorityFetcher`, the Solana owner-key claim, F-591, 2026-12-03)
 - `validator_memo_claim` (2 events — `crowded_valoper` (a challenge was issued while 5 or more members hold live challenges on the same validator, which looks like a phishing campaign against that operator; the paired warning names the validator; flag for staff) and `valoper_backstop` (a new member was refused because 50 challenges are already live on one validator, the denial-of-service backstop); bcc-core `ValidatorMemoChallenge::issue()`, design A2, 2026-11-24; expected steady state zero for both)
 - `db_transaction` (3 events — `probe_unknown` (the probe could not tell whether a transaction is open, so the write was refused), `nested_start_refused` (code that starts its own transaction was called while one was open, and refused) and `required_missing` (code that must run inside a transaction was called outside one, and refused); for bcc-trust's transaction guard, which will ask bcc-core `DB\TransactionState::current()` (F-599 P3/P4; registered ahead of it). Steady state zero)
 - `wallet_challenge` (1 event — `tx_probe_unknown` (`ChallengeRepository::transactionState()`, the SAVEPOINT / RELEASE probe `consume()` and `consumeInTransaction()` ask first, could not tell whether a transaction is open: any error other than 1305, read by number, so the consume was refused); bcc-core, design A2, 2026-11-24; expected steady state zero; a sustained count means wallet sign-in and linking are failing, a P1)
@@ -875,29 +876,48 @@ curl -s "http://blue-collar-crypto-custom.local/wp-json/bcc/v1/system/health" | 
 ### 12.3 Orphaned-post repair — unconfirmed lines must be chased by hand
 
 `orphan_repair_unconfirmed` and `orphan_repair_abandoned` count something no
-other subsystem does: a post the platform tried to remove and **could not
-prove it removed**. `AsyncDispatcher::scheduleSingle()` returns `void`, so a
-retry that was never queued leaves NO trace in the queue. The file log is the
-only durable record, which is why `OrphanedPostRepair` writes it **before** it
-touches the database or the scheduler.
+other subsystem does: a post the platform tried to take out of view and
+**could not prove it did**. `AsyncDispatcher::scheduleSingle()` returns
+`void`, so a retry that was never queued leaves NO trace in the queue. The
+file log is the only durable record, which is why `OrphanedPostRepair` writes
+it **before** it touches the database or the scheduler.
+
+The repair has two targets, and each log line names its own in a `target`
+field:
+- **`trash`:** a post the platform refused to serve and tried to destroy (F-542). Lines written before the `target` field existed are all this kind.
+- **`draft`:** a group post that was published but could not be attached to its group, and could not be put back to draft either (F-615 follow-up, private tracker). The repair puts it back to draft, so the author's work is kept.
 
 ```bash
 # PROD logs live under domains/<site>/bcc-logs; STAGING under public_html/bcc-logs.
 # The filename carries a per-site secret, so glob it — never print or paste it.
 grep -h 'orphaned post repair' bcc-logs/bcc-*.log bcc-logs/bcc-*.log.*.old 2>/dev/null \
   | grep -oE '"post_id":[0-9]+' | sort -u
+# Which of those are draft-target leads:
+grep -h 'orphaned post repair' bcc-logs/bcc-*.log bcc-logs/bcc-*.log.*.old 2>/dev/null \
+  | grep '"target":"draft"' | grep -oE '"post_id":[0-9]+' | sort -u
 ```
 
 **Expected:** no output.
 
 **Failure means:** each `post_id` printed is a **lead, not a verdict**. Check
-that post's current status and act on it:
+that post's current status and act on it. For a **trash-target** lead (every
+lead not in the second list):
 
 | current status | what it means | action |
 |---|---|---|
 | no such post | the repair, or the original destroy, worked after all | none |
 | `trash` | the repair worked on a later attempt | none |
 | anything else | ⛔ a live orphan — a post the guard refused to serve, still published | trash it by hand, then find out why five attempts could not |
+
+For a **draft-target** lead, also check whether the post is in a group
+(`wp post meta get <post_id> peepso_group_id`, a positive id):
+
+| current status | what it means | action |
+|---|---|---|
+| `draft` | the repair worked | none |
+| no such post, or `trash` | removed by someone; the repair never brings back a trashed post | none |
+| `publish`, in a group | the author published it properly afterwards | none |
+| `publish` with no group, or anything else | ⛔ still readable outside its group | set it to draft by hand (status only; keep its content), then find out why five attempts could not |
 
 ⚠⚠ **Do NOT read "no `orphan_repair_abandoned`" as "resolved."** A retry chain
 can stop without ever abandoning: if the *reschedule* fails, the chain simply
@@ -909,7 +929,10 @@ it.
 from the first unconfirmed outcome. An administrator who deliberately restores
 one of these posts inside that window should expect it to be re-trashed by a
 pending attempt; restore it after the window, or confirm the chain has ended
-first.
+first. A draft-target chain is different: it leaves a post alone once it is a
+draft, in the trash, or published in a group. So an author who publishes the
+post properly inside the window keeps it published. A post that has no group
+yet still goes back to draft.
 
 ---
 

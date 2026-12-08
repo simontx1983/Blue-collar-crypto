@@ -132,6 +132,38 @@ const REPO_PREFIXES = [
  */
 const FOREIGN_PLUGIN_PREFIX = 'app/public/wp-content/plugins/';
 
+/**
+ * An EXCEPTION marker for a symbol citation, and deliberately nothing more.
+ *
+ * ```
+ * - (Other consumers route through `ServiceLocator::resolveX()`.) <!-- docs-guard: placeholder -->
+ * ```
+ *
+ * ⛔ NEVER AN OPT-IN. The marker only ever EXCUSES a line; a line without
+ * one is checked exactly as before. The inverse design — check only what
+ * is tagged — inverts the guard's failure direction: an untagged citation
+ * becomes invisible, so coverage shrinks silently with every new doc. That
+ * is the shape of the fence bug this guard already carries scars from (24
+ * real findings hidden while the summary said "Scanned 72 doc files"), so
+ * it is not a design this file will adopt.
+ *
+ * ⚠ LINE-SCOPED, with no range or file form, for the same reason. A marker
+ * that could silence a file would be one edit away from silencing the
+ * corpus, and nothing in the output would say so.
+ *
+ * ⚠ SYMBOL-SCOPED. It does not excuse a broken link, a missing path or a
+ * stale anchor — those are mechanical facts about the repository, not
+ * judgement calls about prose. A placeholder is a judgement call, which is
+ * why it needs a human marker at all.
+ *
+ * ⭐ COUNTED IN THE SUMMARY, always. An annotation that silenced a line
+ * without appearing in the output would be exactly the quiet silencer the
+ * fence state was. Two reasons are accepted, so the count can say which:
+ *   - `placeholder` — the span is illustrative prose, not a real citation;
+ *   - `historical`  — it cites a state that is deliberately no longer true.
+ */
+const GUARD_MARKER_RE = '/<!--\s*docs-guard:\s*(placeholder|historical)\s*-->/';
+
 /** Docs that carry a `Snapshot: YYYY-MM-DD` marker. */
 const SNAPSHOT_GLOBS = ['docs/ai/README.md', 'docs/ai/CURRENT_STATE.md', 'docs/ai/ROADMAP.md'];
 
@@ -324,6 +356,9 @@ $counts = [
     'sym_no_file'      => 0,
     'sym_ambiguous'    => 0,
     'sym_no_trees'     => 0,
+    'sym_placeholder'  => 0,
+    'sym_unreadable'   => 0,
+    'sym_historical'   => 0,
     'lines_in_fence'   => 0,
 ];
 
@@ -597,7 +632,21 @@ foreach ($docFiles as $rel) {
         // teach everyone to ignore this guard. A symbol cited with no file
         // on its line is NOT checked, and is not counted as checked
         // either.
+        // ⚠ An ANNOTATED line excuses its symbol spans, and every excused
+        // span is COUNTED so the excuse shows up in the output rather than
+        // thinning the corpus quietly. {@see GUARD_MARKER_RE}.
+        $markerMatch = [];
+        $marker = preg_match(GUARD_MARKER_RE, $line, $markerMatch) === 1
+            ? $markerMatch[1]
+            : null;
+
         foreach (symbols_on_line($line) as $sym) {
+            if ($marker !== null) {
+                $counts['symbols_unchecked']++;
+                $counts[$marker === 'historical' ? 'sym_historical' : 'sym_placeholder']++;
+                continue;
+            }
+
             // ⚠⚠ THE CLASS NAMES ITS OWN FILE. Measured over 885 symbol
             // spans in these docs: requiring the file to be cited BESIDE the
             // symbol checks 2 of them on the same line (4 in the same block,
@@ -639,9 +688,42 @@ foreach ($docFiles as $rel) {
                 continue;
             }
 
-            $counts['symbols']++;
             $hay = (string) @file_get_contents($REPO_ROOT . '/' . $owner[0]);
-            if ($hay !== '' && stripos($hay, $sym['member']) === false) {
+            if ($hay === '') {
+                // ⚠ Unreadable or empty. A confident finding drawn from a
+                // file we could not read is worse than no finding, so this
+                // still declines — but it is now counted WITH a reason
+                // instead of being tallied as CHECKED, which is what the
+                // old `$hay !== ''` guard did: the "symbols checked" figure
+                // silently included files that were never read.
+                $counts['symbols_unchecked']++;
+                $counts['sym_unreadable']++;
+                continue;
+            }
+
+            $counts['symbols']++;
+
+            // ⚠⚠ EXACT MEMBER MATCH, case-sensitive and whole-word.
+            //
+            // This was `stripos($hay, $member) === false` — a
+            // case-insensitive SUBSTRING search over the file's whole text.
+            // Note which way that failed: it made the guard MISS drift, not
+            // invent it. `Logger::warn()` was satisfied by `warning()`, and
+            // `Logger::WARNING()` by `warning()`, so a citation could name a
+            // member that does not exist and read as present.
+            //
+            // ⚠ Expect this to ADD findings on the real corpus. That is the
+            // point, and it is safe precisely because the guard is
+            // report-only: it cannot turn a merge red, so a burst of newly
+            // visible drift is information rather than an outage.
+            //
+            // ⚠ WHAT IT STILL CANNOT SEE: a member named only in a COMMENT
+            // reads as present, because the haystack is raw file text. A
+            // comment-stripping pass would need `token_get_all` for PHP and
+            // something else for the `.ts`/`.tsx` files this index also
+            // covers, so it is deliberately left as a follow-up rather than
+            // half-done for one language.
+            if (preg_match('/\b' . preg_quote($sym['member'], '/') . '\b/', $hay) !== 1) {
                 finding($rel, $lineNo, 'missing-symbol', sprintf(
                     '%s::%s is not in %s',
                     $sym['class'],
@@ -769,14 +851,34 @@ printf(
 // on the same trees reports a different split — a number nobody could have
 // contradicted, because the guard did not print it.
 $symReasons = $counts['sym_no_class'] + $counts['sym_no_file']
-    + $counts['sym_ambiguous'] + $counts['sym_no_trees'];
+    + $counts['sym_ambiguous'] + $counts['sym_no_trees']
+    + $counts['sym_placeholder'] + $counts['sym_historical']
+    + $counts['sym_unreadable'];
 printf(
-    "  symbols not checked: %d no class in the citation, %d no file of that name, %d ambiguous name, %d sibling tree absent.\n",
+    "  symbols not checked: %d no class in the citation, %d no file of that name, %d ambiguous name, "
+    . "%d sibling tree absent, %d annotated placeholder, %d annotated historical, %d unreadable file.\n",
     $counts['sym_no_class'],
     $counts['sym_no_file'],
     $counts['sym_ambiguous'],
-    $counts['sym_no_trees']
+    $counts['sym_no_trees'],
+    $counts['sym_placeholder'],
+    $counts['sym_historical'],
+    $counts['sym_unreadable']
 );
+
+// ⚠⚠ THE HAND-WRITTEN EXCEPTIONS GET THEIR OWN LINE, so nobody has to read
+// the breakdown to notice that a human switched checks off. An annotation
+// is the one "not checked" reason a person chooses, so it is the one most
+// worth seeing grow: a rising number here means the corpus is being
+// excused rather than fixed.
+if ($counts['sym_placeholder'] + $counts['sym_historical'] > 0) {
+    printf(
+        "  %d symbol span(s) excused by an in-doc `docs-guard:` annotation (%d placeholder, %d historical).\n",
+        $counts['sym_placeholder'] + $counts['sym_historical'],
+        $counts['sym_placeholder'],
+        $counts['sym_historical']
+    );
+}
 
 // ⚠⚠ THE BREAKDOWN MUST SUM, and says so when it does not. Every bucket
 // above is incremented beside the total, so a remainder means a `continue`
