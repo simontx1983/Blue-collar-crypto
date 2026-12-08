@@ -27,27 +27,64 @@
 
 set -euo pipefail
 
+# ── Where this scans, and how to point it at another checkout ────────
+# The umbrella root, with the plugin and frontend checkouts beside it,
+# is the default — what CI reassembles and what a bare
+# `bash scripts/cadence-pressure-guard.sh` reads. UNCHANGED.
+#
+# ⚠⚠ THAT DEFAULT CANNOT SEE A BRANCH WORKTREE. The scope paths are
+# written from the umbrella root ("bcc-frontend/src/components/…"), so a
+# run from, or against, a frontend or plugin worktree matched NONE of
+# them and scanned this repo's policy doc alone — and said PASS.
+# Frontend PRs carried a cadence claim the guard had never performed
+# (support agent 2, 2026-12-08). CI is unaffected: ci.yml checks the
+# siblings into their dev paths before this step, so every scope path
+# resolves there exactly as before.
+#
+# The override follows dependency-audit.sh's convention rather than a
+# new one — same variable names, same "elsewhere, point them at the
+# trees" shape:
+#
+#   BCC_FRONTEND_DIR=<dir>   the bcc-frontend checkout to scan
+#   BCC_PLUGINS_DIR=<dir>    the plugins directory to scan
+#   <path> [<path> …]        scan exactly these paths instead of the
+#                            scope below (relative to the umbrella root,
+#                            or absolute)
+#
+# So a frontend worktree needs only the one variable, and still gets the
+# WHOLE frontend scope:
+#
+#   BCC_FRONTEND_DIR=/path/to/worktree bash scripts/cadence-pressure-guard.sh
+#
+# ⚠ Prefer that to naming paths by hand: a path you simply forget to
+# name is scanned by nobody and nothing complains, whereas the scope
+# below is fail-closed per path (see the self-test).
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || echo "$(pwd)")"
 cd "$REPO_ROOT"
+
+FRONTEND_DIR="${BCC_FRONTEND_DIR:-$REPO_ROOT/bcc-frontend}"
+PLUGINS_DIR="${BCC_PLUGINS_DIR:-$REPO_ROOT/app/public/wp-content/plugins}"
+TRUST_SERVICES="$PLUGINS_DIR/bcc-trust/app/Domain/Core/Services"
 
 # Operator-facing scope. Tight on purpose — false positives in
 # technical PHP/TS identifiers ("daysSince", "lastSeen", etc.) are
 # unhelpful. Add paths as new operator-facing surfaces ship.
 SCOPE_PATHS=(
-  "bcc-frontend/src/app"
-  "bcc-frontend/src/components"
+  "$FRONTEND_DIR/src/app"
+  "$FRONTEND_DIR/src/components"
   # Lifted copy module — the file, not a directory; a bare "copy" path
   # here resolved to nothing and was silently skipped (fixed 2026-07-23).
-  "bcc-frontend/src/lib/copy.ts"
-  "app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/ContestedStateExplainer.php"
-  "app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/NotificationDispatcher.php"
-  "app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/AttestationService.php"
-  "app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/PolarizationTransitionNotifier.php"
+  "$FRONTEND_DIR/src/lib/copy.ts"
+  "$TRUST_SERVICES/ContestedStateExplainer.php"
+  "$TRUST_SERVICES/NotificationDispatcher.php"
+  "$TRUST_SERVICES/AttestationService.php"
+  "$TRUST_SERVICES/PolarizationTransitionNotifier.php"
   "docs/cadence-pressure-policy.md"
 )
 
 # Forbidden patterns. Each pattern targets English-text uses; the
 # regex is specific enough that random variable names won't match.
+# Matched CASE-INSENSITIVELY, so write them lower-case.
 # Add patterns sparingly — every new pattern is a false-positive
 # tax future contributors will have to navigate around.
 PATTERNS=(
@@ -82,16 +119,68 @@ VIOLATIONS=0
 # Plain filesystem grep below fixes the scan; this self-test makes the
 # failure mode structural: if the scope resolves to (almost) no files,
 # the guard fails loudly instead of passing blind.
-SCANNABLE_FILES=0
-for path in "${SCOPE_PATHS[@]}"; do
+# Positional arguments replace the scope entirely. The caller named them,
+# so the aggregate floor below does not apply to them — but the per-path
+# check does, because a path that resolves to nothing is the exact bug
+# this guard keeps having.
+EXPLICIT_SCOPE=0
+if [[ "$#" -gt 0 ]]; then
+  SCOPE_PATHS=("$@")
+  EXPLICIT_SCOPE=1
+fi
+
+# scannable_files <path> → the files this guard reads under <path>, one per
+# line. The counter below and the scanner above share it, so a count can
+# never describe a different set of files from the one actually read.
+scannable_files() {
+  local path="$1"
   if [[ -f "$path" ]]; then
-    SCANNABLE_FILES=$((SCANNABLE_FILES + 1))
+    printf '%s\n' "$path"
   elif [[ -d "$path" ]]; then
-    count="$(find "$path" -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.php' -o -name '*.md' \) 2>/dev/null | wc -l)"
-    SCANNABLE_FILES=$((SCANNABLE_FILES + count))
+    find "$path" -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.php' -o -name '*.md' \) 2>/dev/null
   fi
+}
+
+# scannable_count <path> → how many files this guard would actually read.
+scannable_count() {
+  local path="$1"
+  # ⚠ wc -l, NOT `grep -c .`: grep exits 1 on zero matches, and under
+  # `set -e` that killed the whole run at the first empty path — the guard
+  # exited 1 having printed no counts, which is the diagnostic it exists
+  # to print. Caught by the harness case below.
+  scannable_files "$path" | wc -l | tr -d ' '
+}
+
+# ⭐ PRINT THE SCOPE, ALWAYS. A green run that scanned nothing and a green
+# run that scanned everything used to read identically; now the counts are
+# in the output, so a false green is visible without reading this script.
+printf "cadence-pressure guard: umbrella %s\n" "$REPO_ROOT"
+printf "                        frontend %s\n" "$FRONTEND_DIR"
+printf "                        plugins  %s\n" "$PLUGINS_DIR"
+SCANNABLE_FILES=0
+EMPTY_PATHS=()
+for path in "${SCOPE_PATHS[@]}"; do
+  count="$(scannable_count "$path")"
+  SCANNABLE_FILES=$((SCANNABLE_FILES + count))
+  printf "  %6s  %s\n" "$count" "$path"
+  [[ "$count" -eq 0 ]] && EMPTY_PATHS+=("$path")
 done
-if [[ "$SCANNABLE_FILES" -lt 10 ]]; then
+printf "  %6s  TOTAL scannable files\n" "$SCANNABLE_FILES"
+
+# Fail closed per path: a scope path that resolves to no files is a wrong
+# path or a wrong root, never a clean sheet.
+if [[ "${#EMPTY_PATHS[@]}" -gt 0 ]]; then
+  printf "FAIL: %d scope path(s) resolved to no scannable file under %s:\n" \
+    "${#EMPTY_PATHS[@]}" "$REPO_ROOT" >&2
+  for path in "${EMPTY_PATHS[@]}"; do printf "        %s\n" "$path" >&2; done
+  printf "      Refusing to pass blind. Point the guard at a tree that has them\n" >&2
+  printf "      (BCC_FRONTEND_DIR / BCC_PLUGINS_DIR, or name paths as arguments).\n" >&2
+  exit 1
+fi
+
+# And the aggregate floor, for the default scope only: the original
+# blindness self-test, kept as it was.
+if [[ "$EXPLICIT_SCOPE" -eq 0 && "$SCANNABLE_FILES" -lt 10 ]]; then
   printf "FAIL: cadence-pressure guard resolved only %d scannable file(s) — the scope paths are wrong or the guard is running from the wrong root. Refusing to pass blind.\n" "$SCANNABLE_FILES" >&2
   exit 1
 fi
@@ -109,45 +198,63 @@ for pattern in "${PATTERNS[@]}"; do
     # no ignore-file handling is needed.
     # -H forces the filename prefix even when the scope path is a single
     # file (grep omits it otherwise and the file:line parse below breaks).
-    matches="$(grep -rnHIE "$pattern" "$path" 2>/dev/null || true)"
-    [[ -z "$matches" ]] && continue
+    # -i since 2026-12-08: the patterns are written lower-case, so a
+    # sentence-initial "Haven't you cast lately?" matched nothing and
+    # shipped (support agent 7). Measured before changing it: with -i the
+    # current trees still PASS over all 831 scannable files, so the
+    # case-insensitive match costs ZERO false positives today.
+    # ⚠⚠ ONE FILE AT A TIME, AND THE LINE NUMBER PARSED FROM A `-n`-ONLY
+    # GREP. The previous shape was a recursive `grep -rnH` whose output
+    # this loop split as "file:line:text" with `${match%%:*}` — which
+    # breaks the moment a path is absolute on Windows, because the FIRST
+    # colon is the drive letter ("C:/…"). The file then parsed as "C",
+    # the line number as the rest of the path, and the arithmetic below
+    # failed: the match was neither reported nor allowed, just dropped
+    # with a stderr note, while the guard still printed PASS. Making the
+    # scope paths absolute (so another checkout can be scanned) would
+    # have shipped exactly that, so the filename is never parsed now.
+    while IFS= read -r file; do
+      [[ -z "$file" ]] && continue
+      matches="$(grep -nIEi "$pattern" "$file" 2>/dev/null || true)"
+      [[ -z "$matches" ]] && continue
 
-    # For each match, check the same line and preceding line for an
-    # allow marker. The marker grants permission to use the pattern
-    # in that specific spot (e.g. explanatory copy in a policy doc).
-    while IFS= read -r match; do
-      [[ -z "$match" ]] && continue
-      file="${match%%:*}"
-      rest="${match#*:}"
-      lineno="${rest%%:*}"
+      # For each match, check the same line and preceding line for an
+      # allow marker. The marker grants permission to use the pattern
+      # in that specific spot (e.g. explanatory copy in a policy doc).
+      while IFS= read -r match; do
+        [[ -z "$match" ]] && continue
+        lineno="${match%%:*}"
+        # A line number is all we split off, so a path cannot corrupt it.
+        [[ "$lineno" =~ ^[0-9]+$ ]] || continue
 
-      # Pull the matched line + one above it.
-      same_line="$(sed -n "${lineno}p" "$file" 2>/dev/null || echo "")"
-      prev_lineno=$((lineno - 1))
-      prev_line=""
-      if [[ "$prev_lineno" -ge 1 ]]; then
-        prev_line="$(sed -n "${prev_lineno}p" "$file" 2>/dev/null || echo "")"
-      fi
+        # Pull the matched line + one above it.
+        same_line="$(sed -n "${lineno}p" "$file" 2>/dev/null || echo "")"
+        prev_lineno=$((lineno - 1))
+        prev_line=""
+        if [[ "$prev_lineno" -ge 1 ]]; then
+          prev_line="$(sed -n "${prev_lineno}p" "$file" 2>/dev/null || echo "")"
+        fi
 
-      if echo "$same_line" | grep -qE "cadence-pressure-guard:allow" \
-         || echo "$prev_line" | grep -qE "cadence-pressure-guard:allow"; then
-        # Allowed — skip.
-        continue
-      fi
+        if echo "$same_line" | grep -qE "cadence-pressure-guard:allow" \
+           || echo "$prev_line" | grep -qE "cadence-pressure-guard:allow"; then
+          # Allowed — skip.
+          continue
+        fi
 
-      # Comment lines are exempt per the header ("a comment explaining
-      # why we don't say 'you should attest' must itself contain the
-      # phrase"). A line whose first non-whitespace is a comment opener
-      # can't be operator-facing copy. String literals that merely
-      # FOLLOW a comment on the same line still match (the opener test
-      # anchors at line start).
-      if echo "$same_line" | grep -qE '^[[:space:]]*(//|/\*|\*|#)'; then
-        continue
-      fi
+        # Comment lines are exempt per the header ("a comment explaining
+        # why we don't say 'you should attest' must itself contain the
+        # phrase"). A line whose first non-whitespace is a comment opener
+        # can't be operator-facing copy. String literals that merely
+        # FOLLOW a comment on the same line still match (the opener test
+        # anchors at line start).
+        if echo "$same_line" | grep -qE '^[[:space:]]*(//|/\*|\*|#)'; then
+          continue
+        fi
 
-      printf "❌ cadence-pressure pattern \"%s\" — %s\n" "$pattern" "$match" >&2
-      VIOLATIONS=$((VIOLATIONS + 1))
-    done <<< "$matches"
+        printf "❌ cadence-pressure pattern \"%s\" — %s:%s\n" "$pattern" "$file" "$match" >&2
+        VIOLATIONS=$((VIOLATIONS + 1))
+      done <<< "$matches"
+    done < <(scannable_files "$path")
   done
 done
 
