@@ -154,7 +154,7 @@ it belongs in a change that can be reviewed on its own.
 
 ---
 
-## 4. `scripts/tests/pr77-mutation-controls.sh` is broken
+## 4. `scripts/tests/pr77-mutation-controls.sh` was broken — RESOLVED, the script no longer exists
 
 **Tracking:** newly observed; no issue filed
 
