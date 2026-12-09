@@ -101,7 +101,9 @@ until the duplicate scan is complete.
 - **Skills:** `/duplicate-scan` (before new code), `/new-repository`,
   `/api-contract-guard` (before declaring a REST/view-model change
   done — a contract break is P0), `/frontend-feature`, `/code-cleanup`,
-  `/peepso-write-guard`, `/ux-review`. `/security-review` (built-in
+  `/peepso-write-guard`, `/ux-review`, `/pr-review` (before posting
+  any review), `/merge-gate` (coordinator, before any merge).
+  `/security-review` (built-in
   command) before merging anything touching REST, auth, wallet linking,
   on-chain writers, cron, or user input.
 - **Subagents:** reviewers `duplicate-scanner`, `arch-guardrails-reviewer`,

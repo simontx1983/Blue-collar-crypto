@@ -12,6 +12,9 @@ auto-deploys it from GitHub.
   `environment: production`. A deliberate button, per the staging-first
   validation cadence.
 - **Git Updater is retired** (deactivated on staging; it was never on prod).
+- **After any upgrade on the servers** (PeepSo or another plugin, WordPress,
+  PHP), run [the post-upgrade checks](#after-an-upgrade-on-the-servers),
+  staging first.
 
 ## Why this replaced Git Updater
 
@@ -168,6 +171,101 @@ misread an unknown historical slug as a promotion is deleted with the old rank
 stack — no interim data surgery. The cutover is a code deploy, nothing more.
 This item unblocks later production phases; it does **not** gate any staging
 slice.
+
+## After an upgrade on the servers
+
+Run these after any upgrade that does not go through the `Deploy` workflow: a
+PeepSo or other third-party plugin update, a WordPress core update, or a PHP
+version change. Do staging first, then production. The `Deploy` workflow's
+own checks (version, health probe) cover only BCC's plugins, and they cannot
+see any of the failures below (F-583, private tracker).
+
+### 1. Member search still answers
+
+bcc-search's member search (`GET /bcc/v1/search/users`) refuses to answer
+unless it can confirm that its own privacy-filtered read ran
+(`UserSearchRepository`, bcc-search #50 and #51). If a plugin or a `db.php`
+drop-in rewrites SQL through WordPress's `query` filter, or adds a query after
+that read, the check trips and **every** member search answers **503
+`bcc_upstream_unavailable`**. That is fail-closed on purpose, which also means
+an upgrade can switch member search off with no other symptom.
+
+- Search for a member you know is visible to you, using a query you haven't
+  sent in the last minute (results are cached for 45 seconds). Expect a 200
+  with that member in the results.
+- An empty 200 proves nothing: a query the quality gate rejects (junk,
+  stopwords only, too short) returns an empty list without running the read.
+- A 503 means the check tripped. The BCC log ([hosting.md](hosting.md), "The
+  server account") has a `[bcc-search] user search failed` line for it. Roll
+  the upgrade back, or fix the cause, before the same upgrade goes to
+  production.
+- Search for the same member in the members directory and in the @-mention
+  picker too. Both use bcc-trust's `MemberSearchCandidates`, but they fail
+  safe: a read that didn't run answers "nobody matched", so there the
+  symptom is a member who can't be found, not a 503.
+
+### 2. Before adding a plugin that hooks `users_pre_query`
+
+Decide how member search applies its privacy rule **before** such a plugin is
+activated anywhere. WordPress lets a plugin answer a user query itself through
+`users_pre_query`. When one does, the SQL that PeepSo's privacy predicate is
+added to is never built, so member search refuses any answer that did not
+come through its own read and returns 503. This trade (privacy over
+availability) is deliberate, and a bcc-search test pins it (#51). BCC's own
+plugins don't hook `users_pre_query`.
+
+### 3. After a PHP version change: lint on the server's PHP
+
+Don't use the PHP error log to look for deprecations. With `WP_DEBUG` off,
+WordPress sets an error level that leaves out `E_DEPRECATED`, so a clean log
+after a PHP upgrade proves nothing. Lint every non-vendor file of the three BCC
+plugins on the server instead, with every error level on, and run a positive
+control first so a lint that can't see deprecations doesn't pass blind.
+
+First check that `php -v` reports the version the site runs. If it doesn't,
+use the binary for that version.
+
+```sh
+cd ~/domains/<site>/public_html/wp-content/plugins
+# staging: ~/domains/<site>/public_html/stage/wp-content/plugins
+LINT='php -d error_reporting=-1 -d display_errors=1 -l'
+
+# 1. Positive control. It must print a "Deprecated" line (the (integer)
+#    cast is deprecated from PHP 8.5). No such line: stop, the lint is blind.
+printf '<?php $x = (integer) "1";' | $LINT
+
+# 2. How many files the lint covers. 0 means the wrong directory.
+find bcc-core bcc-search bcc-trust -name '*.php' -not -path '*/vendor/*' | wc -l
+
+# 3. The lint. Any output is a finding.
+find bcc-core bcc-search bcc-trust -name '*.php' -not -path '*/vendor/*' -print0 \
+  | xargs -0 -n1 $LINT 2>&1 | grep -v '^No syntax errors detected in '
+```
+
+A lint sees only what PHP reports while compiling. A deprecation raised at run
+time (a deprecated function call, for example) needs a short window with every
+error level logged on staging, or CI on the new version. CI still pins PHP
+8.3 ([docs/ai/DEPLOYMENT.md](ai/DEPLOYMENT.md), "Runtime").
+
+### 4. The standing rules still hold
+
+After any change on the server, confirm the rules from the 2026-12-09 hosting
+move ([hosting.md](hosting.md), "The server account"):
+
+- **The host key is pinned.** Each plugin's `deploy.yml` writes
+  `DEPLOY_HOST_KEY` into `known_hosts` and runs every SSH step with
+  `StrictHostKeyChecking=yes`, with no keyscan fallback. If the server's host
+  key changes, deploys fail closed. Record the new key and check its
+  fingerprint against the hosting panel ("Secrets" above). Never add a
+  keyscan back.
+- **No hPanel Git / Deployments connection.** hPanel's Git page lists none for
+  either site. A connection replaces the whole document root (F-651, private
+  tracker).
+- **BCC logs stay outside the web root.** New lines land in
+  `~/domains/<site>/bcc-logs` (production) and `~/logs/bcc-stage` (staging).
+  A `wp-content/bcc-logs` directory means the Logger fell back, so treat it as a
+  fault. The log file's name carries a per-site secret: glob `bcc-*.log` and
+  never print the name.
 
 ## Troubleshooting
 

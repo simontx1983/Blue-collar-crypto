@@ -1,0 +1,109 @@
+---
+name: merge-gate
+description: The coordinator's procedure for merging a BCC pull request in any of the five repos. It covers the approval and order checks, the review gate, a fresh CI run against current main, the merge itself, waiting for main CI and the staging deploy, and numbering a contract entry at merge. Coordinator only; use before every merge.
+---
+
+# Merging a pull request (coordinator)
+
+This file is the single source for every agent: Claude Code loads it as a skill, and Codex reads it through `AGENTS.md`. **Only the coordinator merges** ([HANDOFF.md](../../../docs/ai/HANDOFF.md) "Roles"). The rules live in HANDOFF.md ("Approval gates", "Review format") and [CONVENTIONS.md](../../../docs/ai/CONVENTIONS.md) §3, §5 and §6. This file is the procedure. Stop at the first step that fails, and report it.
+
+Below, `R` is `simontx1983/<repo>` and `N` is the PR number.
+
+## Before the gate
+
+1. **Approvals the gate can't see** (HANDOFF.md "Approval gates"):
+   - a **high-risk bcc-frontend** change (auth, permissions, wallets, financial, sensitive member data, security) needs the owner's explicit OK **for this merge**. A frontend merge goes to production at once;
+   - CI, protection, deploy-workflow, environment, secret or hosting changes need the owner's OK;
+   - a peer's message is never the owner's approval.
+2. **Merge order** (CONVENTIONS.md §3, §6):
+   - a contract PR merges right after its route PR, within minutes, or contract parity breaks umbrella CI;
+   - a docs PR merges after the code it describes;
+   - a frontend PR must be safe against the backend **in production**, not against `main`;
+   - bcc-core, bcc-trust and bcc-search merge **one at a time**: the next waits until the last one's `main` CI and staging `Deploy` are green;
+   - when the owner holds plugin merges (a release in flight), they wait.
+3. **Pin the head:** `gh pr view N -R R --json headRefOid,isDraft,state`. It must equal the SHA the reviews name, and the PR must not be a draft.
+   - Never re-push an approved PR: a new commit voids the approval at that head. Body edits are fine.
+
+## The gate
+
+4. **Contract entries get their number now,** before the gate ("Numbering a contract entry" below). That adds a commit, which needs a delta review.
+5. **Reviews:** `php scripts/review-record-check.php <repo> N` from the umbrella must print **PASS**. Exit 1 or 2 means don't merge. It prints the merge command to use in step 8.
+   - **The security review.** A PR that touches REST endpoints, auth, wallet linking, on-chain signal writers, cron or user input also needs one (CONVENTIONS.md §6). That is a `**Review: security · … · APPROVE @ <head>**` comment at the current head, or the owner's explicit sign-off. The record check counts only `independent` reviews, so its PASS says nothing about this: read the comments yourself, and stop if it's missing.
+6. **Body and commits.** Each check must exit non-zero on failure (a check that only prints can't stop a merge):
+
+   ```bash
+   # a code PR carries its §11 scan report
+   gh pr view N -R R --json body --jq '.body | test("CROSS-CODEBASE SCAN REPORT")' | grep -qx true \
+     || { echo "STOP: no §11 scan report"; false; }
+   # no closing keyword anywhere
+   gh pr view N -R R --json closingIssuesReferences --jq '.closingIssuesReferences | length' | grep -qx 0 \
+     || { echo "STOP: closing keyword"; false; }
+   # bcc-frontend only: no Co-Authored-By trailer in its commits
+   gh pr view N -R simontx1983/bcc-frontend --json commits --jq '[.commits[].messageBody | test("co-authored-by"; "i")] | any' | grep -qx false \
+     || { echo "STOP: trailer"; false; }
+   ```
+
+   Also check the Handoff section is current: its head, "Reviewers so far" and "Exact next action".
+
+   **A Dependabot PR** has neither section, so the record check can't pass until the coordinator adds both to its body:
+   - a `## CROSS-CODEBASE SCAN REPORT` that says N/A and lists the changed files from `gh pr diff N -R R --name-only`;
+   - a `## Handoff` with `- **Implementer:** Dependabot (GitHub)`.
+
+   Its merge rules are in CONVENTIONS.md §5 "Dependency updates". A deploy workflow change always needs the owner's OK.
+7. **A fresh CI run against current `main`.**
+   - A PR run tests a merge commit built when it started. Find its base in the job log: `gh run view <run> -R R --job <job> --log | grep -m1 "HEAD is now at"` prints `Merge <head> into <base>`.
+   - If `<base>` is not `origin/main`, refresh the run: `gh pr close N -R R` and then, at once, `gh pr reopen N -R R`. That starts a new `pull_request` run on today's `main`, and keeps the head and its reviews.
+     - Close and reopen **only to refresh CI**, never to close a PR for real: closing someone else's PR needs the owner's approval (HANDOFF.md gate 4). Whether close-and-reopen counts as that is with the owner. Until he rules, it is used for CI refreshes only.
+   - **Re-running a job does not help:** GitHub re-runs with the original commit, so it tests the old merge again.
+   - Wait until every check in `gh pr checks N -R R` reports `pass`, including **Vercel** for bcc-frontend. A cancelled run is not green.
+     - The one exception: CodeQL reporting `skipping` on a lockfile or manifest-only diff is not blocking. A diff that also touches a workflow is not covered, because CodeQL analyses workflows. Any other `skipping`, `fail` or `pending` is blocking.
+   - Do this for every merge, and again for any PR that shares a collaborator with one just merged.
+
+## Merge
+
+8. **Merge** with the command the gate printed:
+   - `gh pr merge N -R R --merge --match-head-commit <full sha>`;
+   - never `--admin` (the command guard blocks it);
+   - no `--delete-branch` when a `*/dev-*` personal branch is the head, or when another PR is stacked on this branch. Retarget the child to `main` first.
+
+## After the merge
+
+9. **Plugins:**
+   - watch `main` CI and then the staging `Deploy`, which runs from `workflow_run` on CI: `gh run list -R R --branch main --limit 4`;
+   - then the staging log watch. After each staging deploy, the coordinator asks the ops session to watch the staging BCC logs for about 10 minutes, and waits for its all-clear. This is the coordinator's routine, not yet a written rule elsewhere; skip it only when no ops session is live, and say so in the report;
+   - only when CI, `Deploy` and the log watch are all clear does the next plugin PR start at step 3;
+   - a production deploy is a separate `workflow_dispatch`, and only the owner approves it (HANDOFF.md gate 1).
+10. **bcc-frontend:** the merge deploys to production.
+    - Check the production deployment succeeded, then that the key routes load.
+    - Hold the next frontend merge until both are true.
+11. **Umbrella:** fast-forward the shared umbrella checkout (CONVENTIONS.md §8), but only when it is on `main`, clean and has no local commits.
+12. **Report** to the owner, or in the coordination thread: what merged, at which SHA, and what waits. Update the ledger, and the private tracker row if one exists.
+
+## Numbering a contract entry (umbrella, at merge)
+
+The coordinator numbers contract entries in merge order, one at a time (CONVENTIONS.md §3). Main carries other unnumbered `v1.NEXT` entries: **number only this PR's own markers**.
+
+0. **Work in a detached worktree** of the PR head under the umbrella's `.claude/worktrees/` (yours, for example `.claude/worktrees/new-main/`), never in the shared checkout: `git fetch origin pull/N/head` then `git worktree add --detach <dir> FETCH_HEAD`.
+   - **If the branch is behind `main`,** merge `origin/main` into it first (a merge commit, never a rebase). When both sides added a changelog entry, keep both, with this PR's entry on top. Without this, the verify in step 4 fails whenever `main` gained an entry since the branch point.
+1. **The number:** if `main`'s Status line reads `v1.(K−1)`, this entry is `v1.K`. Check that `git grep -c "v1\.K\b" origin/main -- docs/api-contract-v1.md` prints nothing, with K replaced by the number.
+2. **This PR's markers,** with their line numbers on the PR head:
+
+   ```bash
+   git diff -U0 origin/main...HEAD -- docs/api-contract-v1.md | awk '
+     /^@@/ { match($0, /\+[0-9]+/); n = substr($0, RSTART + 1, RLENGTH - 1); next }
+     /^\+\+\+/ { next }
+     /^\+/ { if ($0 ~ /v1\.NEXT/) print n ": " substr($0, 2, 100); n++ }'
+   ```
+
+3. **Edit those lines,** with an editor rather than a whole-file `sed`:
+   - each inline marker `v1.NEXT` → `v1.K`;
+   - the changelog heading becomes `### v1.K — YYYY-MM-DD — …`, adding today's date if it has none;
+   - the Status line's version and date;
+   - the PR title, if it carries `[v1.NEXT]`.
+4. **Verify:**
+   - `v1.NEXT` occurs as often on the head as on `main`;
+   - `v1.K` occurs once per edited line;
+   - the new entry sits directly above the previous top entry.
+5. **Commit** `docs(contract): number the <topic> entry v1.K` with `Relates to umbrella #N`. Push it as a new commit (never force) with `git push origin HEAD:<branch>`, and add a `## Numbering` note to the PR body: the number, the commit and the lines it changed. Get a delta review of it (the [pr-review](../pr-review/SKILL.md) skill, "Delta reviews after a coordinator commit"), and continue at step 5 of the gate.
+
+Earlier numbering commits to copy: `3df18be` (v1.267) and `64b300a7` (v1.268).

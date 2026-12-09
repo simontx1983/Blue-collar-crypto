@@ -191,7 +191,8 @@ The hook requires literal Actions item IDs for `gh api` writes except DELETE. Fo
 - **Merge order:**
   - a docs PR describing code in another repo merges after that code;
   - a contract PR merges right after its route PR.
-- **Two green PRs that share a collaborator can break `main` together.** After merging the first, re-run the second's CI. A cancelled run is not a green run.
+- **Two green PRs that share a collaborator can break `main` together.** After merging the first, give the second a fresh run against the new `main`: close and reopen the PR. Re-running its jobs reuses the merge commit the old run built, so it tests the old `main` again. A cancelled run is not a green run.
+- **Procedures:** reviewing is in [`.claude/skills/pr-review/SKILL.md`](../../.claude/skills/pr-review/SKILL.md) (including how to see which `main` a green run tested). The coordinator's merge steps, including contract numbering, are in [`.claude/skills/merge-gate/SKILL.md`](../../.claude/skills/merge-gate/SKILL.md).
 - **Security-sensitive PRs** get a security review before the normal review. That covers REST endpoints, auth, wallet linking, on-chain signal writers, cron, and anything handling user input. In Claude Code, `/security-review` is a built-in command, not a project skill. Fix findings or get explicit sign-off.
 - **Admin and analytics PRs** (wp-admin screens, the frontend's admin and analytics pages, and the REST endpoints behind them) carry two lines in the PR body, and reviewers check both (owner, 2026-12-02):
   - `N+1: checked — <how>`: no query per row inside a loop; use a batched read, a bounded `IN ()` or cache priming;
@@ -289,6 +290,8 @@ The umbrella repo provides these for Claude Code under `.claude/`. Codex and oth
 | Skill | `code-cleanup` | dead-code, duplicate and performance sweep |
 | Skill | `peepso-write-guard` | checks every `PeepSoGroupWriter::join` caller is gated |
 | Skill | `ux-review` | reviews UI flows against V1's UX bars |
+| Skill | `pr-review` | reviewing a PR so the merge gate counts it: header, delta method, which `main` CI tested, wording check |
+| Skill | `merge-gate` | the coordinator's merge steps: gate, fresh CI, merge, staging wait, contract numbering |
 | Subagents | `duplicate-scanner`, `arch-guardrails-reviewer`, `frontend-reviewer` (read-only reviewers); `backend-implementer`, `frontend-implementer` | see [`.claude/AGENTS.md`](../../.claude/AGENTS.md) for multi-agent workflows |
 | Hook (PreToolUse) | `block-protected-files.sh` | refuses edits to `vendor/`, `node_modules/`, lock files, `.env*` and TS build artifacts |
 | Hooks (PostToolUse) | `php-lint.sh`, `ts-check.sh`, `eslint-frontend.sh`, `color-token-check.sh` | `php -l`; `tsc`; ESLint; the colour-token rule |
