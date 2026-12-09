@@ -2432,7 +2432,7 @@ First factor of the password login. Validates credentials, then **always** initi
   { "status": "2fa_required", "method": "email", "challenge_token": "<64-hex>" }
   ```
   No JWT here. The client routes to the 2FA code screen and completes `/auth/2fa/verify` with the `challenge_token` (10-min TTL) + the 6-digit code emailed to the account (5-min TTL).
-- **Errors:** `bcc_invalid_request` 422 (missing identifier or empty password) · `bcc_invalid_credentials` 401 (user-not-found OR wrong password — generic, anti-enumeration; identical for email- and handle-shaped identifiers) · `bcc_email_not_verified` 403 · `bcc_invalid_state` 409 (account has no handle) · `bcc_rate_limited` 429 · `bcc_captcha_required` 429 *(since v1.161; see **Captcha step-up**)*
+- **Errors:** `bcc_invalid_request` 422 (missing identifier or empty password) · `bcc_invalid_credentials` 401 (user-not-found OR wrong password — generic, anti-enumeration; identical for email- and handle-shaped identifiers) · `bcc_email_not_verified` 403 · `bcc_invalid_state` 409 (account has no handle) · `bcc_rate_limited` 429 · `bcc_captcha_required` 429 *(since v1.161; see **Captcha step-up**)* · `bcc_unavailable` 503 *(v1.NEXT, F-477: the account's verification state could not be read; nothing is issued, retry — the attempt still counts against the login limits)*
 - **Captcha step-up (since v1.161):** off until the server is configured with Cloudflare Turnstile keys; normal sign-ins never see it. It turns on:
   - for one typed identifier, after **more than 10 wrong passwords in 15 min** from networks the account has not recently signed in from;
   - for everyone, after **more than 50 failed sign-ins site-wide in 5 min**.
@@ -5250,7 +5250,7 @@ Create a comment on the parent post.
   - `bcc_too_many_mentions 400` — body contains more than `max` mention tokens. Error payload echoes `{max: 10}`.
   - `bcc_rate_limited 429` — burst seatbelt fired.
   - `bcc_not_found 404` — feed_id resolves to no activity, **or (v1.99) the caller fails the gate on a post they cannot see at all**. Same body ("Post not found.") either way.
-  - `bcc_unavailable 503` — PeepSo `add_comment` returned a falsey result for any other reason.
+  - `bcc_unavailable 503` — PeepSo `add_comment` returned a falsey result for any other reason; *(v1.NEXT, F-477)* or the post's comment setting could not be read. The setting is read before the throttle and the permission check, so a refused attempt is not counted. Retry.
 - **Side effects:**
   - PeepSo notifications fire to the parent post author + post followers. Mentions are notified by BCC's dispatcher (§4.10), not PeepSo's `Tags::after_save_comment` *(since v1.196, F-423)*.
   - `bcc_comment_created` event emitted on the §A3 bus (subscribers: NotificationDispatcher, future analytics).
@@ -10523,6 +10523,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-09 — additive (errors) — login and comment writes answer 503 when a gate read is unavailable (F-477)
+
+Pairs with bcc-trust #976 (F-477, F-481, F-482, F-487). The gates in that batch read their deciding post/user meta through bcc-core's guarded tri-state readers; a read that could not be trusted takes the closed answer, and where that answer refuses a write it is the existing retryable code. No new error code, no shape change.
+
+- **`POST /auth/login`:** gains `bcc_unavailable` 503 — the account's verification state could not be read; nothing is issued, retry. The attempt still counts against the login limits. The existing answers are unchanged: a legacy account with no flag signs in, `'0'` stays `bcc_email_not_verified` 403.
+- **`POST /posts/:feed_id/comments`:** the existing `bcc_unavailable` 503 also covers "the post's comment setting could not be read". It is answered before the write throttle and the permission check, so a refused attempt is not counted.
+- **Unchanged shapes:** `GET /groups` (discovery), the profile Groups tab and `GET /groups/:id` keep `trust_min: int|null`, and answer `can_join.reason_code: unavailable` (already in the vocabulary, F-244/F-469) when the group's trust minimum could not be read; `trust_min` is `null` in that case, never a guessed minimum. `GET /me/notification-prefs` is unchanged (an unreadable preference reads `false`).
 
 ### v1.271 — 2026-12-09 — behavior clarification — weekly digest unsubscribe
 
