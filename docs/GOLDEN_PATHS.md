@@ -888,12 +888,13 @@ field:
 - **`draft`:** a group post that was published but could not be attached to its group, and could not be put back to draft either (F-615 follow-up, private tracker). The repair puts it back to draft, so the author's work is kept.
 
 ```bash
-# PROD logs live under domains/<site>/bcc-logs; STAGING under public_html/bcc-logs.
+# Run from the BCC log directory (hosting.md, "The server account"):
+#   PROD ~/domains/<site>/bcc-logs · STAGING ~/logs/bcc-stage
 # The filename carries a per-site secret, so glob it — never print or paste it.
-grep -h 'orphaned post repair' bcc-logs/bcc-*.log bcc-logs/bcc-*.log.*.old 2>/dev/null \
+grep -h 'orphaned post repair' bcc-*.log bcc-*.log.*.old 2>/dev/null \
   | grep -oE '"post_id":[0-9]+' | sort -u
 # Which of those are draft-target leads:
-grep -h 'orphaned post repair' bcc-logs/bcc-*.log bcc-logs/bcc-*.log.*.old 2>/dev/null \
+grep -h 'orphaned post repair' bcc-*.log bcc-*.log.*.old 2>/dev/null \
   | grep '"target":"draft"' | grep -oE '"post_id":[0-9]+' | sort -u
 ```
 
