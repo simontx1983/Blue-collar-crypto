@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.267 · 2026-12-08 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.270 · 2026-12-09 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -3458,7 +3458,7 @@ Claims a validator or collection page with a wallet the member has **already lin
   - `bcc_not_found` **404** — the page does not exist or is not a `peepso-page`; **or (new in v1.86) the claimed entity itself could not be found.**
   - `bcc_conflict` **409** — the entity is already claimed by another user.
   - `bcc_precondition_failed` **412** — no wallet connected yet (`Connect a wallet first to claim this.`).
-  - `bcc_rate_limited` **429**. *(v1.267, S2)* Also from a **Solana validator's owner-key read**, which has limits of its own on top of this route's: **5 per member and 20 per validator, per 10 minutes**. They are counted only when the member has a wallet to check, and before the read. Same message as the route's own limit (`Too many claim attempts. Please wait.`). Nothing is read or written. The validator's limit is shared by everyone claiming it, so a member can be refused before reaching their own.
+  - `bcc_rate_limited` **429**. *(v1.267, S2)* Also from a **Solana validator's owner-key read**, which has limits of its own on top of this route's: **5 per member and 20 per validator, per 10 minutes**. They apply only when the member has a wallet to check, and they refuse before any read. Same message as the route's own limit (`Too many claim attempts. Please wait.`). Nothing is read or written. *(v1.NEXT)* The member's limit counts every such attempt. The validator's limit counts **chain reads**: a settled owner-key answer is reused for up to a minute, and an attempt answered from it makes no read and is not counted against the validator.
   - `bcc_unavailable` **503 (new in v1.86)** — the claim could not be completed for a **server-side, transient** reason: an advisory-lock timeout (two submissions in quick succession), a failed write, or a database error. **Retryable** — a client may re-submit the same claim unchanged, and should offer that rather than suggesting the wallet is wrong.
     - **(v1.173, F-339)** with `error.data.reason: "verification_unavailable"` — a **Solana** collection whose creator could not be read this time (the on-chain provider failed, or answered something unreadable): `We couldn't verify this collection's creator on-chain right now. Try again in a few minutes.` **Retryable**, and never a statement about the wallet.
     - **(v1.267, S2)** with the same `error.data.reason: "verification_unavailable"` — a **Solana validator** whose owner key could not be settled this time: the two chain endpoints failed, disagreed, or answered something that is not this validator's vote account. Message: `We couldn't check this validator's owner key on-chain right now. Try again in a few minutes.` **Retryable**. Nothing is decided or written, and it never says the wallet is wrong.
@@ -3527,6 +3527,8 @@ viewer's primary Hall.
 #### `GET /bcc/v1/halls`
 
 List of available Halls (PeepSo Groups in BCC clothing).
+
+*(v1.268, topic Halls 3b)* **An archived Hall** (§4.34) is unpublished. It is absent from this list and from every other Hall and group list. Every route that reaches a group by id answers `404` for it, exactly as for a missing group: its feed and members, join (the Hall door, invitations, join requests), leave, posting, commenting and reacting. Its posts leave every feed (global, hot, tag, the permalink and trending), and its group-blog posts leave the profile Blog tab, for its own members too. Unarchiving brings all of it back. Other groups that are not published are unchanged.
 
 - **Auth:** Anonymous OR Bearer
 - **Query:** `page` (default 1), `page_size` (default 20, max 50), `chain` (optional filter), `q` (optional; v1.239), `kind` (optional; *v1.260*)
@@ -4071,7 +4073,7 @@ The invitee declines. Nobody is notified. **200:** `{ "status": "none", "group_i
 
 #### `GET /bcc/v1/groups`
 
-Cross-kind discovery list. Sort key: `verified DESC, heat_score DESC, member_count DESC`. Verified groups rank above non-verified, but active verified beats sleepy verified — so a "verified but dead" community doesn't dominate the discovery surface.
+Cross-kind discovery list, ordered by activity *(v1.269, F-631; bcc-trust #969)*: the 7-day post count (`activity.posts_last_7d`) DESC, then `member_count` DESC, then the group id DESC (the newest group first) as the deterministic tiebreaker, so paging is stable. Being on-chain verified is **not** a sort key. It used to come first (`verified DESC, heat_score DESC, member_count DESC`), which put every auto-managed holder and delegator group above the busiest rooms, even with one member and no posts. Nothing is hidden; a quiet group ranks lower. When the 7-day post count cannot be read (the §4.7.1 activity read fails closed), the order falls back to member count, then age (newest first). Every list this route serves uses this order: All, `mine=1`, a `q` search, a `chain` and each `kind`. The `verified=1` filter is unchanged.
 
 - **Auth:** Anonymous OR Bearer
 - **Query:** `verified` (0/1; default 0), `q`, `kind`, `chain`, `mine` (0/1; default 0), `page` (default 1), `page_size` (default 20, max 50)
@@ -7452,7 +7454,7 @@ A client must not sum or blend them.
     network alone when signed out.)*
   Treat them as a sense of reach, not a ledger. Nothing in trust, ranking,
   eligibility or moderation reads them.
-- **Per-source floor** *(v1.NEXT, F-324; owner decision 2026-12-08)*. The
+- **Per-source floor** *(v1.270, F-324; owner decision 2026-12-08)*. The
   totals (`reach.views`, `reach.daily_unique_viewers`,
   `reach.profile_visits`) are **exact**. In `reach.by_source`, each figure
   is shown only from **5**:
@@ -9874,8 +9876,9 @@ The admin dashboard's Halls tab. Every route is **site administrators only** (`m
   - `reason` `invalid_value` with `field` and `rule`. `rule` is one of `empty`, `too_long`, `markup`, `format` (also a non-string field), `no_letter`, `ends_with_hall` or `reserved`.
   - `reason` `not_editable` or `unknown_field`, with `field`.
   - `reason` `nothing_to_change`.
-- `409 bcc_conflict`: `reason` `topic_exists` (with `group_id`), `address_taken` or `create_in_progress`.
+- `409 bcc_conflict`: `reason` `topic_exists` (with `group_id`), `address_taken` or `create_in_progress`. *(v1.268, archive)* Also `not_published`, `chain_active`, `chain_unknown` and `not_archived`.
 - `503 bcc_unavailable`: `reason` `unverified` (a check could not be read) or `create_failed`.
+- *(v1.268, archive)* `403 bcc_step_up_failed`: `reason` `password`. `429 bcc_rate_limited`: `retry_after` (seconds), also sent as the `Retry-After` header.
 
 `AdminHall` (the item every route returns):
 
@@ -9890,6 +9893,8 @@ The admin dashboard's Halls tab. Every route is **site administrators only** (`m
   "chain": null,
   "member_count": 12,
   "editable": { "name": true, "description": true, "topic_label": true },
+  "archived": false,
+  "can_archive": { "allowed": true, "reason_code": null },
   "links": { "self": "/communities/defi" }
 }
 ```
@@ -9899,14 +9904,24 @@ The admin dashboard's Halls tab. Every route is **site administrators only** (`m
   - a topic Hall: all three;
   - any other Hall: `description` only. A chain Hall's name and chain come from the chain registry, and chain Halls are still created in wp-admin ▸ Chains. A Hall not known to be a topic Hall fails closed to its description.
 - `slug` is the Hall's address, `/communities/{slug}`. It never changes.
+- *(v1.268)* `archived`: the Hall is archived (unpublished; see `POST …/archive`).
+- *(v1.268)* `can_archive`: whether to offer Archive, and why not. Render a disabled control with the reason; never hide it silently. `reason_code` is `null` when allowed, else one of:
+  - `already_archived`;
+  - `not_published`: a draft or trashed Hall;
+  - `chain_active`: a chain Hall whose chain is still active;
+  - `chain_unknown`: a chain Hall whose chain is not in the registry;
+  - `unavailable`: the Hall's kind could not be read.
+
+  It is advisory: the chain's state comes from the cached chain list, and archive re-checks everything before it writes.
 
 #### `GET /bcc/v1/admin/halls`
 
-Every published Hall, chain and topic alike, filtered as `GET /halls` is.
+Every published Hall, chain and topic alike, filtered as `GET /halls` is. *(v1.268)* Or, with `status=archived`, every archived Hall.
 
-- **Query:** `page` (default 1), `page_size` (default 20, max 50), `kind` (`chain` | `topic`; anything else is `400 bcc_invalid_request`), `chain` (a chain slug), `q` (a name search, at most 100 characters, else `400`).
+- **Query:** `page` (default 1), `page_size` (default 20, max 50), `kind` (`chain` | `topic`; anything else is `400 bcc_invalid_request`), `chain` (a chain slug), `q` (a name search, at most 100 characters, else `400`), *(v1.268)* `status` (`active`, the default, or `archived`; anything else is `400`, `reason` `invalid_value`, `field` `status`).
+- **`status=archived`:** the archived Halls by name, with the same `kind` / `chain` / `q` filters and pagination. A list that cannot be read whole is `503 bcc_unavailable`, never a shorter list.
 - **Response 200:** `{ "items": AdminHall[], "pagination": { "page", "page_size", "total", "total_pages" } }`. `total` uses the same filters as the rows.
-- **Mapping:** `AdminHallsEndpoint::list` → `AdminHallsService::list` (the `GET /halls` reads, then `findManyByIds` + `HallRepository::kindFactsForHalls`).
+- **Mapping:** `AdminHallsEndpoint::list` → `AdminHallsService::list` (the `GET /halls` reads, then `findManyByIds` + `HallRepository::kindFactsForHalls`; `status=archived` reads `HallRepository::archivedHallIds`). Every item's `archived` comes from a verified status read; when it cannot be read the answer is `503`, never a guessed `false`.
 
 #### `POST /bcc/v1/admin/halls`
 
@@ -9949,6 +9964,30 @@ Edit a Hall's `name`, `description` or `topic_label` (send only what changes), w
   - `404 bcc_not_found`: not a Hall.
   - `503 bcc_unavailable`: the Hall could not be read, or the write failed.
 - **Mapping:** `AdminHallsEndpoint::update` → `AdminHallsService::update` (`PeepSoGroup::update` for name and description, `HallRepository::writeTopicLabel` for the label).
+
+#### `POST /bcc/v1/admin/halls/:id/archive` *(v1.268, topic Halls 3b)*
+
+Archive a published Hall. It becomes `private`: unpublished, with its address, date, members, posts and settings kept. What that hides is set out in §4.7 (`GET /halls`, "An archived Hall").
+
+- **Body:** `{ "current_password": string }`: the admin's own current password, re-asked for every archive.
+- **Checked in this order. Each refusal writes nothing:**
+  1. `404 bcc_not_found`: not a Hall. `503 bcc_unavailable`: the Hall could not be read.
+  2. An archived Hall: `200`, nothing written (a retry is safe, and no password is asked). A Hall that is not published (a draft, in the trash): `409`, `reason` `not_published`.
+  3. **A chain Hall only once its chain is retired.** `409`, `reason` `chain_active` (the chain is still active) or `chain_unknown` (its chain is not in the registry). `503` when the chain could not be read; it is read past every cache, never from a stale state. Topic Halls, and Halls with neither kind, are not checked here. This runs before the password, so a refusal spends no attempt.
+  4. **The password:**
+     - an account with no password, no `current_password`, or a wrong one: `403 bcc_step_up_failed`, `reason` `password`;
+     - more than 10 attempts in 15 minutes per admin: `429 bcc_rate_limited` with `retry_after` and `Retry-After`.
+- **Response 200:** `{ "hall": AdminHall, "audit_degraded": bool }`, with `archived: true`. The change is read back before it is reported (`503` otherwise; resend), and recorded with the checked audit `admin_hall_archived`. A correct archive whose audit row could not be written is kept and reported.
+- **Mapping:** `AdminHallsEndpoint::archive` → `AdminHallsService::archive` (`wp_update_post`, pinned, so bcc-core's deny-list and trending caches drop at once; `ChainRepository::findByIdAnyStateStrict`; the password checks of the validator step-up).
+
+#### `POST /bcc/v1/admin/halls/:id/unarchive` *(v1.268, topic Halls 3b)*
+
+Bring an archived Hall back: `private` → published. No password.
+
+- **Body:** none.
+- **Response 200:** `{ "hall": AdminHall, "audit_degraded": bool }`, with `archived: false`, recorded with the checked audit `admin_hall_unarchived`. A published Hall is `200` with nothing written.
+- **Errors:** `404` / `503` as for archive. `409 bcc_conflict`, `reason` `not_archived`: the Hall is neither archived nor published (a draft, in the trash), so only what archive did is undone. A retired chain's Hall may come back. Re-activating a chain does not unarchive its Hall; an admin does.
+- **Mapping:** `AdminHallsEndpoint::unarchive` → `AdminHallsService::unarchive`.
 
 ### 4.35 Admin validator owners — manual owner management *(v1.264)*
 
@@ -10485,7 +10524,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-08 — behaviour change (privacy) — the author's per-source figures read "<5" below 5 (F-324)
+### v1.270 — 2026-12-09 — behaviour change (privacy) — the author's per-source figures read "<5" below 5 (F-324)
 
 Ships with bcc-trust #972. Owner decision, 2026-12-08. Affects `GET /me/posts/:id/analytics` only.
 
@@ -10495,6 +10534,26 @@ Ships with bcc-trust #972. Owner decision, 2026-12-08. Affects `GET /me/posts/:i
 - ⚠ **Limit:** a per-source figure below 5 is withheld. When only one source is withheld, the exact total still bounds it.
 - **Reverses** the §3.3 note that the author's analytics "still carry every figure from the first view, breakdown included". The totals still do; the breakdown no longer does.
 - **Clients:** in the reach types, retype the three `by_source` figures to `number | null` and add `below_floor: string[]`. Then render "<5" only for a figure named in `below_floor`, and keep the server's row order. The only client is the stats panel, which has not shipped yet, so no released client reads the old shape.
+
+### v1.269 — 2026-12-09 — behaviour change — Groups Discovery ranks by activity, not verified first (F-631, bcc-trust #969)
+
+Ships with bcc-trust #969 (merged 2026-12-09). No route, field or shape change: only the order of `GET /groups` items changes. The project owner's decision, 2026-12-08.
+
+- **Order (§4.7.4):** the 7-day post count (`activity.posts_last_7d`) DESC, then `member_count` DESC, then the group id DESC (the newest group first) as the deterministic tiebreaker, so paging is stable. Being on-chain verified is no longer a sort key. The old key was `verified DESC, heat_score DESC, member_count DESC`.
+- ⚠ **Behaviour (§4.7.4):** every auto-managed holder and delegator group counts as verified, so they led the list even with one member and no posts, and the busiest rooms sank below them. They now rank by the same activity as every other group. Nothing is hidden or filtered; the `verified=1` filter, every other filter and pagination are unchanged.
+- **Which lists:** every list the route serves: All, `mine=1`, a `q` search, a `chain` and each `kind`. Within one `kind` every group has the same verified value, so only All, My communities and a search actually reorder. `GET /halls` is a different route and is unaffected.
+- **On a failed post count:** when the activity read fails closed, the order falls back to member count, then age (newest first). Before, it fell back to verified, then member count.
+- **Clients:** none at the type level. No `types.ts` field changes; bcc-frontend #560 updates the comment there that described the old order.
+
+### v1.268 — 2026-12-09 — additive (admin) + behaviour change — archive and unarchive a Hall (F-597, topic Halls 3b)
+
+Ships with bcc-trust (topic Halls 3b) after bcc-core #202 is in production. Admin-only routes: §4.34.
+
+- **New:** `POST /admin/halls/:id/archive` (`current_password`; a chain Hall only once its chain is retired) and `POST /admin/halls/:id/unarchive`.
+- **`AdminHall`** gains `archived` and `can_archive`; `GET /admin/halls` gains `status=active|archived`.
+- **§4.34 refusals** gain `403 bcc_step_up_failed`, `429 bcc_rate_limited`, and the `409` reasons `not_published`, `chain_active`, `chain_unknown`, `not_archived`.
+- ⚠ **Behaviour (§4.7):** an archived Hall leaves every list. Every route that reaches a group by id answers `404` for it, as for a missing group. Its posts leave every feed, trending and the profile Blog tab (bcc-core #202's deny list). Other unpublished groups are unchanged.
+- **Clients:** additive for the admin dashboard (an Archive control that renders `can_archive`'s reason, and the StepUpDialog's password). No public field changes.
 
 ### v1.267 — 2026-12-08 — additive — a Solana validator is claimed by its owner key
 
@@ -10525,6 +10584,16 @@ Ships with bcc-trust #962 and bcc-core #206, which registers its metric events. 
 - **`GET /me/watching/summary`:** adds `reputation_distribution`, a server-labelled breakdown of recorded reputation tiers across both watch sources. Unknown history remains explicit, and a failed summary read answers 503.
 - **Compatibility:** legacy `total`, `tier_distribution` and monthly activity remain unchanged. New clients tolerate an older server by showing the tier breakdown as unavailable, rather than inferring reputation from rarity labels.
 - **Clients:** update `WatchingSummaryResponse` and render the new buckets with canonical colour tokens, positive-count visibility and summary recovery.
+
+### v1.NEXT — 2026-12-08 — behaviour change — the owner-key validator limit counts chain reads
+
+Ships with bcc-trust #971. **No shape change**: no field, code, status or message changes, and no client needs a code change.
+
+- **`POST /pages/:id/claim`, the 429 note (§4):** a Solana validator's owner-key limit of **20 per validator per 10 minutes** now counts **chain reads**, not attempts.
+  - A settled owner-key answer (both chain endpoints agree on the withdraw authority) is reused on the claim path for **up to a minute**. An attempt answered from it makes no read and is not counted against the validator.
+  - The **member's** limit (5 per 10 minutes) is unchanged: it still counts every attempt.
+  - An answer the endpoints cannot settle is never reused, so it is still the retryable 503.
+  - The weekly re-verify does not reuse answers: it always reads the chain.
 
 ### v1.NEXT — 2026-12-03 — correction — a member's `gif` post is admitted to `authored_only`
 

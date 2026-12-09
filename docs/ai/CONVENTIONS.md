@@ -111,9 +111,11 @@ Nothing checks `types.ts` automatically.
 ## 4. Copy and vocabulary
 
 - **No cadence-pressure copy:** no streaks, "days since", "you haven't…" or "you should…" ([`cadence-pressure-policy.md`](../cadence-pressure-policy.md)).
-  - `scripts/cadence-pressure-guard.sh` checks operator-facing copy: the frontend's `src/app`, `src/components` and `src/lib/copy.ts`, plus four bcc-trust services that emit user-facing strings.
+  - `scripts/cadence-pressure-guard.sh` checks operator-facing copy: the frontend's `src/app`, `src/components` and `src/lib/copy.ts`, plus four bcc-trust services that emit user-facing strings. It prints the scan root and a per-path file count on every run, and refuses (exit 1) when any scope path resolves to no file, so a run that read nothing cannot report PASS.
+  - ⚠ **From a branch worktree, point it at the checkouts** — the scope paths resolve from the umbrella root, so a bare run elsewhere matched none of them and scanned the policy doc alone. Same variables as `dependency-audit.sh`:
+    `BCC_FRONTEND_DIR=/path/to/worktree bash scripts/cadence-pressure-guard.sh`. Naming paths as arguments also works, but prefer the variable: a path you forget to name is simply not scanned.
   - **Run it before merging any branch that adds or changes such copy.** Umbrella CI checks the sibling repos only at their default-branch tip, so a frontend or plugin PR is not checked before it merges.
-  - The guard scans fixed paths relative to the umbrella root, so run it with your branch checked out where those paths point.
+  - The scope itself is fixed (those paths, not a diff), so the guard always answers for a whole tree — the variables above choose which tree.
   - Override only inline, with `cadence-pressure-guard:allow — <reason>` on the same or the preceding line.
 - **Never price.** No market data in copy or storage ([PROJECT.md](PROJECT.md)).
 - **No public dates** of verification, claim or join (join date is month only).

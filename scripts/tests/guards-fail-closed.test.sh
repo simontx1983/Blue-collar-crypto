@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 #
-# Regression harness for the fail-closed behaviour of three umbrella guards:
+# Regression harness for the fail-closed behaviour of four umbrella guards:
 #   scripts/contract-parity-guard.php
 #   scripts/dead-file-scan.php
 #   scripts/subsystem-count-guard.php
+#   scripts/cadence-pressure-guard.sh   (added 2026-12-08)
 #
 # ── WHY THIS EXISTS ──────────────────────────────────────────────────────
 # Each guard used to PASS over nothing:
@@ -16,7 +17,10 @@
 #   - subsystem-count passed when its doc-claim regex matched no line, and
 #     (F-601) checked only what the docs claimed, so a mapped subsystem
 #     with no doc line passed silently.
-# A bare umbrella checkout (no plugin trees) turned all three green.
+#   - cadence-pressure resolved its scope paths from the umbrella root only,
+#     so a run from or against a frontend/plugin worktree matched none of
+#     them and scanned this repo's policy doc alone — and reported PASS.
+# A bare umbrella checkout (no plugin trees) turned all four green.
 #
 # ── HOW THE CASES AVOID READING GREEN BY ACCIDENT ────────────────────────
 # Each case runs a COPY of the guard inside a throwaway fixture root, with
@@ -40,6 +44,8 @@ command -v php >/dev/null 2>&1 || { echo "harness: php not available" >&2; exit 
 for g in contract-parity-guard dead-file-scan subsystem-count-guard lib/rest-routes; do
   [ -f "$SCRIPTS/$g.php" ] || { echo "harness: cannot find $SCRIPTS/$g.php" >&2; exit 2; }
 done
+# The fourth guard is bash, not PHP, so it needs its own precondition.
+[ -f "$SCRIPTS/cadence-pressure-guard.sh" ]   || { echo "harness: cannot find $SCRIPTS/cadence-pressure-guard.sh" >&2; exit 2; }
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -319,6 +325,167 @@ R="$(subsys_root ssc-no-reason "$MAP2" '`demo_sub` (2 events)' 'demo_sub / 2 eve
 run "$R" subsystem-count-guard
 check "an allowlist entry without a reason FAILS" \
   '[ "$RC" -ne 0 ] && has "'"'"'quiet_sub'"'"' needs a non-empty reason"'
+
+# ── cadence-pressure-guard (bash, not PHP) ───────────────────────────────
+# Added 2026-12-08. This guard had no harness at all, and its default scope
+# resolves from the UMBRELLA root, so it could only ever see the reassembled
+# layout — a run from or against a frontend/plugin worktree resolved none of
+# its paths and scanned one doc. The cases below pin both halves: the scope
+# accounting (so a run that reads nothing can never report PASS) and the
+# pattern matching itself (so a guard that reads everything and notices
+# nothing cannot pass either).
+echo "cadence-pressure-guard"
+
+CADENCE="$SCRIPTS/cadence-pressure-guard.sh"
+
+# cad_root <name>: fixture root with the guard and a frontend-shaped tree.
+# $2 clean .tsx files under src/components, so a scope is never empty by
+# accident; cases add their own copy on top.
+cad_root() {
+  local root="$TMP/$1" n="${2:-12}" i
+  mkdir -p "$root/scripts" "$root/src/app" "$root/src/components" "$root/src/lib" "$root/docs"
+  cp "$CADENCE" "$root/scripts/cadence-pressure-guard.sh"
+  for i in $(seq 1 "$n"); do
+    printf 'export const C%s = "Your standing is Trusted.";\n' "$i" > "$root/src/components/C$i.tsx"
+  done
+  printf 'export const APP = "The floor.";\n' > "$root/src/app/page.tsx"
+  printf 'export const COPY = "Operators on the floor.";\n' > "$root/src/lib/copy.ts"
+  printf '%s' "$root"
+}
+
+# cad_siblings <root>: the scope paths that are NOT the frontend, so a case
+# about the frontend is not also failing on the trust services and the policy
+# doc. Without it every case would report eight empty paths instead of one.
+cad_siblings() {
+  local root="$1" f
+  mkdir -p "$root/app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services"
+  for f in ContestedStateExplainer NotificationDispatcher AttestationService PolarizationTransitionNotifier; do
+    printf '<?php
+' > "$root/app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/$f.php"
+  done
+  printf 'policy
+' > "$root/docs/cadence-pressure-policy.md"
+}
+
+# run_cadence <root> <frontend-dir> [paths…] → sets OUT and RC.
+# <frontend-dir> is what BCC_FRONTEND_DIR points at — the same variable
+# dependency-audit.sh uses. "-" leaves it unset, so the default (the
+# umbrella's own bcc-frontend/) applies, which is CI's shape.
+run_cadence() {
+  local root="$1" fe="$2"; shift 2
+  if [ "$fe" = "-" ]; then
+    OUT="$(cd "$root" && bash scripts/cadence-pressure-guard.sh "$@" 2>&1)"
+  else
+    OUT="$(cd "$root" && BCC_FRONTEND_DIR="$fe" bash scripts/cadence-pressure-guard.sh "$@" 2>&1)"
+  fi
+  RC=$?
+}
+
+# ⭐ POSITIVE CONTROL. Everything below is an exit-code assertion, so the
+# suite is worthless unless the guard can actually catch copy. One nudge
+# string in one component must fail, naming the pattern.
+R="$(cad_root cad-control)"
+printf 'export const N = "You haven%st cast in a while.";\n' "'" > "$R/src/components/Nudge.tsx"
+run_cadence "$R" "$R" src/components
+check "CONTROL: a nudge string in scope FAILS, naming the pattern" \
+  '[ "$RC" -ne 0 ] && has "cadence-pressure violation" && has "src/components/Nudge.tsx"'
+
+# The mirror of the control: the same tree without the nudge must PASS, so a
+# guard that failed on everything could not pass this suite either.
+R="$(cad_root cad-clean)"
+run_cadence "$R" "$R" src/components
+check "a clean tree PASSES" '[ "$RC" -eq 0 ] && has "PASS: no cadence-pressure patterns"'
+
+# ⚠ ANTI-VACUITY: the PASS above must be a PASS over real files. The scope
+# line is printed on every run, so assert the count rather than trusting it.
+check "a passing run reports how many files it read" \
+  'has "12  src/components" && has "12  TOTAL scannable files"'
+
+# The patterns are written lower-case and were matched case-sensitively, so
+# a sentence-initial nudge shipped (support agent 7, 2026-12-08). Measured
+# before the change: -i costs zero false positives on the current trees.
+R="$(cad_root cad-case)"
+printf 'export const N = "Haven%st cast lately?";\n' "'" > "$R/src/components/Cap.tsx"
+run_cadence "$R" "$R" src/components
+check "a sentence-initial capital Haven t is caught (case-insensitive match)" \
+  '[ "$RC" -ne 0 ] && has "Cap.tsx"'
+
+# ── the bug this change fixes ────────────────────────────────────────────
+# Default scope under a tree with no reassembled layout: every path resolves
+# to nothing. It used to scan the policy doc alone; it must refuse.
+R="$(cad_root cad-blind)"
+printf 'policy\n' > "$R/docs/cadence-pressure-policy.md"
+run_cadence "$R" "-"
+check "default scope against a worktree FAILS and names the empty paths" \
+  '[ "$RC" -ne 0 ] && has "resolved to no scannable file" && has "bcc-frontend/src/components"'
+
+# A single named path that resolves to nothing is the same bug, even when
+# the other named paths are full — this is the case the aggregate floor
+# could never catch, because 12 files cleared it.
+R="$(cad_root cad-one-empty)"
+run_cadence "$R" "-" src/components src/does-not-exist
+check "one empty path among full ones FAILS (the aggregate floor missed this)" \
+  '[ "$RC" -ne 0 ] && has "src/does-not-exist"'
+
+# ── the override, which is the point of the change ───────────────────────
+R="$(cad_root cad-explicit)"
+printf 'export const N = "Here is your streak.";\n' > "$R/src/app/Streak.tsx"
+run_cadence "$R" "$R" src/components
+check "explicit paths scan ONLY those paths (a violation outside them is not read)" \
+  '[ "$RC" -eq 0 ] && ! has "Streak.tsx"'
+run_cadence "$R" "$R" src/app src/components
+check "naming the other path finds it" '[ "$RC" -ne 0 ] && has "Streak.tsx"'
+
+# The scan root is what relative paths resolve against: same arguments, a
+# different root, a different tree.
+# ⭐ THE CASE THE CHANGE IS FOR: the guard runs in checkout A and reads
+# checkout B's frontend, under the DEFAULT scope — no path list, so a
+# path someone forgets to name cannot silently narrow the scan.
+R="$(cad_root cad-root-a)"
+R2="$(cad_root cad-root-b)"
+cad_siblings "$R"
+printf 'export const N = "You haven%st cast in a while.";\n' "'" > "$R2/src/components/Nudge.tsx"
+run_cadence "$R" "$R2"
+check "BCC_FRONTEND_DIR decides which frontend is read, under the default scope" \
+  '[ "$RC" -ne 0 ] && has "Nudge.tsx"'
+
+R="$(cad_root cad-fe-missing)"
+cad_siblings "$R"
+run_cadence "$R" "$R/nope"
+check "a frontend dir that does not exist FAILS (never a clean sheet)" \
+  '[ "$RC" -ne 0 ] && has "resolved to no scannable file"'
+
+# ── behaviour that must NOT have changed ─────────────────────────────────
+R="$(cad_root cad-allow)"
+printf 'export const N = "You haven%st cast."; // cadence-pressure-guard:allow — fixture\n' "'" \
+  > "$R/src/components/Allowed.tsx"
+run_cadence "$R" "$R" src/components
+check "the inline allow marker still suppresses a match" '[ "$RC" -eq 0 ]'
+
+R="$(cad_root cad-comment)"
+printf '// we never say "you haven%st cast" to anyone\nexport const N = "Standing.";\n' "'" \
+  > "$R/src/components/Comment.tsx"
+run_cadence "$R" "$R" src/components
+check "a comment line is still exempt" '[ "$RC" -eq 0 ]'
+
+# ⛔ CI RUNS THIS GUARD WITH NO ARGUMENTS AND NO ENV VAR. The reassembled
+# layout is what it sees, so this case proves the default path still passes
+# over a full tree — i.e. this change cannot have altered CI's answer.
+R="$(cad_root cad-ci 12)"
+mkdir -p "$R/bcc-frontend/src/app" "$R/bcc-frontend/src/components" "$R/bcc-frontend/src/lib" \
+         "$R/app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services"
+printf 'export const A = "The floor.";\n' > "$R/bcc-frontend/src/app/page.tsx"
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  printf 'export const K%s = "Trusted.";\n' "$i" > "$R/bcc-frontend/src/components/K$i.tsx"
+done
+printf 'export const COPY = "Operators.";\n' > "$R/bcc-frontend/src/lib/copy.ts"
+for f in ContestedStateExplainer NotificationDispatcher AttestationService PolarizationTransitionNotifier; do
+  printf '<?php\n// %s\n' "$f" > "$R/app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/$f.php"
+done
+printf 'policy\n' > "$R/docs/cadence-pressure-policy.md"
+OUT="$(cd "$R" && bash scripts/cadence-pressure-guard.sh 2>&1)"; RC=$?
+check "CI's exact invocation (no args, no env) still PASSES over a full layout" \
+  '[ "$RC" -eq 0 ] && has "PASS: no cadence-pressure patterns" && has "TOTAL scannable files"'
 
 echo
 echo "passed=$PASSED failed=$FAILED"

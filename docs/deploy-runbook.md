@@ -78,17 +78,42 @@ stranded-path guard exists. The dev-only files above are the opposite case:
 
 ## Secrets (per repo)
 
-Seven Actions secrets, identical across `bcc-trust`, `bcc-core`, `bcc-search`:
+The same secrets exist in `bcc-trust`, `bcc-core` and `bcc-search`. The six
+`DEPLOY_*` secrets are **environment secrets**, set separately on each repo's
+`staging` and `production` environments. They are not repo-level secrets.
+An environment secret shadows a repo-level secret of the same name, so a
+leftover repo-level copy goes stale without anyone noticing. Those copies
+were deleted on 2026-12-09; don't re-create them. `DISPATCH_TOKEN` is the
+only repo-level secret.
 
 | Secret | Value / meaning |
 |---|---|
 | `DEPLOY_SSH_KEY` | Private half of the dedicated deploy keypair. |
-| `DEPLOY_HOST` | Server IP. |
+| `DEPLOY_HOST` | Server address for SSH. |
 | `DEPLOY_PORT` | SSH port. |
 | `DEPLOY_USER` | Server (account) user. |
 | `DEPLOY_BASE` | **Home-relative** path to the webroot, e.g. `domains/<site>/public_html` — **no leading slash**. |
-| `DEPLOY_HOST_KEY` | The server's SSH host key line(s), written to `known_hosts` (no keyscan / trust-on-first-use). |
-| `DISPATCH_TOKEN` | Used by `notify-root.yml` to trigger the umbrella cross-repo guards on push to `main`. |
+| `DEPLOY_HOST_KEY` | The server's SSH host key, one `[host]:port ssh-ed25519 …` line, written to `known_hosts` as is (no keyscan / trust-on-first-use at deploy time). Take it with `ssh-keyscan -p <port> -t ed25519 <host>`. Save it with no trailing newline, and only after its SHA256 fingerprint matches the one the hosting panel shows. |
+| `DISPATCH_TOKEN` | Repo-level. Used by `notify-root.yml` to trigger the umbrella cross-repo guards on push to `main`. |
+
+### Moving the plugins to a new server
+
+The 2026-12-09 hosting move followed these steps. Each one needs the owner's
+explicit approval, and changing the secrets also needs a security review first.
+
+1. Add the deploy public keys to the new account's `~/.ssh/authorized_keys`
+   (back up the file first).
+2. Record the new server's host key and check its fingerprint against the
+   hosting panel.
+3. Set `DEPLOY_HOST`, `DEPLOY_USER` and `DEPLOY_HOST_KEY` in **both**
+   environments of all three repos. Also set `DEPLOY_BASE` and `DEPLOY_PORT`
+   if they changed. Use `gh secret set NAME --env <env> --repo <repo> < file`
+   with each value in a mode-600 file, so no value appears on a command line
+   or in a log.
+4. Prove it on staging: dispatch `Deploy` with `environment=staging` from
+   `main` in each repo. Expect "Confirm deployed version" and the health probe
+   to pass. Production waits for the next approved release.
+5. Check the run logs: the host, user, port and base must show as `***`.
 
 > **`DEPLOY_BASE` gotcha:** set it as a *relative* path. Under Git Bash on
 > Windows, `gh secret set --body "/home/…"` triggers MSYS path conversion and
