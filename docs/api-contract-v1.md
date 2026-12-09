@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.267 · 2026-12-08 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.268 · 2026-12-09 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -3528,7 +3528,7 @@ viewer's primary Hall.
 
 List of available Halls (PeepSo Groups in BCC clothing).
 
-*(v1.NEXT, topic Halls 3b)* **An archived Hall** (§4.34) is unpublished. It is absent from this list and from every other Hall and group list. Every route that reaches a group by id answers `404` for it, exactly as for a missing group: its feed and members, join (the Hall door, invitations, join requests), leave, posting, commenting and reacting. Its posts leave every feed (global, hot, tag, the permalink and trending), and its group-blog posts leave the profile Blog tab, for its own members too. Unarchiving brings all of it back. Other groups that are not published are unchanged.
+*(v1.268, topic Halls 3b)* **An archived Hall** (§4.34) is unpublished. It is absent from this list and from every other Hall and group list. Every route that reaches a group by id answers `404` for it, exactly as for a missing group: its feed and members, join (the Hall door, invitations, join requests), leave, posting, commenting and reacting. Its posts leave every feed (global, hot, tag, the permalink and trending), and its group-blog posts leave the profile Blog tab, for its own members too. Unarchiving brings all of it back. Other groups that are not published are unchanged.
 
 - **Auth:** Anonymous OR Bearer
 - **Query:** `page` (default 1), `page_size` (default 20, max 50), `chain` (optional filter), `q` (optional; v1.239), `kind` (optional; *v1.260*)
@@ -9851,9 +9851,9 @@ The admin dashboard's Halls tab. Every route is **site administrators only** (`m
   - `reason` `invalid_value` with `field` and `rule`. `rule` is one of `empty`, `too_long`, `markup`, `format` (also a non-string field), `no_letter`, `ends_with_hall` or `reserved`.
   - `reason` `not_editable` or `unknown_field`, with `field`.
   - `reason` `nothing_to_change`.
-- `409 bcc_conflict`: `reason` `topic_exists` (with `group_id`), `address_taken` or `create_in_progress`. *(v1.NEXT, archive)* Also `not_published`, `chain_active`, `chain_unknown` and `not_archived`.
+- `409 bcc_conflict`: `reason` `topic_exists` (with `group_id`), `address_taken` or `create_in_progress`. *(v1.268, archive)* Also `not_published`, `chain_active`, `chain_unknown` and `not_archived`.
 - `503 bcc_unavailable`: `reason` `unverified` (a check could not be read) or `create_failed`.
-- *(v1.NEXT, archive)* `403 bcc_step_up_failed`: `reason` `password`. `429 bcc_rate_limited`: `retry_after` (seconds), also sent as the `Retry-After` header.
+- *(v1.268, archive)* `403 bcc_step_up_failed`: `reason` `password`. `429 bcc_rate_limited`: `retry_after` (seconds), also sent as the `Retry-After` header.
 
 `AdminHall` (the item every route returns):
 
@@ -9879,8 +9879,8 @@ The admin dashboard's Halls tab. Every route is **site administrators only** (`m
   - a topic Hall: all three;
   - any other Hall: `description` only. A chain Hall's name and chain come from the chain registry, and chain Halls are still created in wp-admin ▸ Chains. A Hall not known to be a topic Hall fails closed to its description.
 - `slug` is the Hall's address, `/communities/{slug}`. It never changes.
-- *(v1.NEXT)* `archived`: the Hall is archived (unpublished; see `POST …/archive`).
-- *(v1.NEXT)* `can_archive`: whether to offer Archive, and why not. Render a disabled control with the reason; never hide it silently. `reason_code` is `null` when allowed, else one of:
+- *(v1.268)* `archived`: the Hall is archived (unpublished; see `POST …/archive`).
+- *(v1.268)* `can_archive`: whether to offer Archive, and why not. Render a disabled control with the reason; never hide it silently. `reason_code` is `null` when allowed, else one of:
   - `already_archived`;
   - `not_published`: a draft or trashed Hall;
   - `chain_active`: a chain Hall whose chain is still active;
@@ -9891,9 +9891,9 @@ The admin dashboard's Halls tab. Every route is **site administrators only** (`m
 
 #### `GET /bcc/v1/admin/halls`
 
-Every published Hall, chain and topic alike, filtered as `GET /halls` is. *(v1.NEXT)* Or, with `status=archived`, every archived Hall.
+Every published Hall, chain and topic alike, filtered as `GET /halls` is. *(v1.268)* Or, with `status=archived`, every archived Hall.
 
-- **Query:** `page` (default 1), `page_size` (default 20, max 50), `kind` (`chain` | `topic`; anything else is `400 bcc_invalid_request`), `chain` (a chain slug), `q` (a name search, at most 100 characters, else `400`), *(v1.NEXT)* `status` (`active`, the default, or `archived`; anything else is `400`, `reason` `invalid_value`, `field` `status`).
+- **Query:** `page` (default 1), `page_size` (default 20, max 50), `kind` (`chain` | `topic`; anything else is `400 bcc_invalid_request`), `chain` (a chain slug), `q` (a name search, at most 100 characters, else `400`), *(v1.268)* `status` (`active`, the default, or `archived`; anything else is `400`, `reason` `invalid_value`, `field` `status`).
 - **`status=archived`:** the archived Halls by name, with the same `kind` / `chain` / `q` filters and pagination. A list that cannot be read whole is `503 bcc_unavailable`, never a shorter list.
 - **Response 200:** `{ "items": AdminHall[], "pagination": { "page", "page_size", "total", "total_pages" } }`. `total` uses the same filters as the rows.
 - **Mapping:** `AdminHallsEndpoint::list` → `AdminHallsService::list` (the `GET /halls` reads, then `findManyByIds` + `HallRepository::kindFactsForHalls`; `status=archived` reads `HallRepository::archivedHallIds`). Every item's `archived` comes from a verified status read; when it cannot be read the answer is `503`, never a guessed `false`.
@@ -9940,7 +9940,7 @@ Edit a Hall's `name`, `description` or `topic_label` (send only what changes), w
   - `503 bcc_unavailable`: the Hall could not be read, or the write failed.
 - **Mapping:** `AdminHallsEndpoint::update` → `AdminHallsService::update` (`PeepSoGroup::update` for name and description, `HallRepository::writeTopicLabel` for the label).
 
-#### `POST /bcc/v1/admin/halls/:id/archive` *(v1.NEXT, topic Halls 3b)*
+#### `POST /bcc/v1/admin/halls/:id/archive` *(v1.268, topic Halls 3b)*
 
 Archive a published Hall. It becomes `private`: unpublished, with its address, date, members, posts and settings kept. What that hides is set out in §4.7 (`GET /halls`, "An archived Hall").
 
@@ -9955,7 +9955,7 @@ Archive a published Hall. It becomes `private`: unpublished, with its address, d
 - **Response 200:** `{ "hall": AdminHall, "audit_degraded": bool }`, with `archived: true`. The change is read back before it is reported (`503` otherwise; resend), and recorded with the checked audit `admin_hall_archived`. A correct archive whose audit row could not be written is kept and reported.
 - **Mapping:** `AdminHallsEndpoint::archive` → `AdminHallsService::archive` (`wp_update_post`, pinned, so bcc-core's deny-list and trending caches drop at once; `ChainRepository::findByIdAnyStateStrict`; the password checks of the validator step-up).
 
-#### `POST /bcc/v1/admin/halls/:id/unarchive` *(v1.NEXT, topic Halls 3b)*
+#### `POST /bcc/v1/admin/halls/:id/unarchive` *(v1.268, topic Halls 3b)*
 
 Bring an archived Hall back: `private` → published. No password.
 
@@ -10499,7 +10499,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — additive (admin) + behaviour change — archive and unarchive a Hall (F-597, topic Halls 3b)
+### v1.268 — 2026-12-09 — additive (admin) + behaviour change — archive and unarchive a Hall (F-597, topic Halls 3b)
 
 Ships with bcc-trust (topic Halls 3b) after bcc-core #202 is in production. Admin-only routes: §4.34.
 
