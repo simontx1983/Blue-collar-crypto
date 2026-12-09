@@ -4073,7 +4073,7 @@ The invitee declines. Nobody is notified. **200:** `{ "status": "none", "group_i
 
 #### `GET /bcc/v1/groups`
 
-Cross-kind discovery list. Sort key: `verified DESC, heat_score DESC, member_count DESC`. Verified groups rank above non-verified, but active verified beats sleepy verified — so a "verified but dead" community doesn't dominate the discovery surface.
+Cross-kind discovery list, ordered by activity *(v1.NEXT, F-631; bcc-trust #969)*: the 7-day post count (`activity.posts_last_7d`) DESC, then `member_count` DESC, then the group id DESC (the newest group first) as the deterministic tiebreaker, so paging is stable. Being on-chain verified is **not** a sort key. It used to come first (`verified DESC, heat_score DESC, member_count DESC`), which put every auto-managed holder and delegator group above the busiest rooms, even with one member and no posts. Nothing is hidden; a quiet group ranks lower. When the 7-day post count cannot be read (the §4.7.1 activity read fails closed), the order falls back to member count, then age (newest first). Every list this route serves uses this order: All, `mine=1`, a `q` search, a `chain` and each `kind`. The `verified=1` filter is unchanged.
 
 - **Auth:** Anonymous OR Bearer
 - **Query:** `verified` (0/1; default 0), `q`, `kind`, `chain`, `mine` (0/1; default 0), `page` (default 1), `page_size` (default 20, max 50)
@@ -10498,6 +10498,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — Groups Discovery ranks by activity, not verified first (F-631, bcc-trust #969)
+
+Ships with bcc-trust #969 (merged 2026-12-09). No route, field or shape change: only the order of `GET /groups` items changes. The project owner's decision, 2026-12-08.
+
+- **Order (§4.7.4):** the 7-day post count (`activity.posts_last_7d`) DESC, then `member_count` DESC, then the group id DESC (the newest group first) as the deterministic tiebreaker, so paging is stable. Being on-chain verified is no longer a sort key. The old key was `verified DESC, heat_score DESC, member_count DESC`.
+- ⚠ **Behaviour (§4.7.4):** every auto-managed holder and delegator group counts as verified, so they led the list even with one member and no posts, and the busiest rooms sank below them. They now rank by the same activity as every other group. Nothing is hidden or filtered; the `verified=1` filter, every other filter and pagination are unchanged.
+- **Which lists:** every list the route serves: All, `mine=1`, a `q` search, a `chain` and each `kind`. Within one `kind` every group has the same verified value, so only All, My communities and a search actually reorder. `GET /halls` is a different route and is unaffected.
+- **On a failed post count:** when the activity read fails closed, the order falls back to member count, then age (newest first). Before, it fell back to verified, then member count.
+- **Clients:** none at the type level. No `types.ts` field changes; bcc-frontend #560 updates the comment there that described the old order.
 
 ### v1.268 — 2026-12-09 — additive (admin) + behaviour change — archive and unarchive a Hall (F-597, topic Halls 3b)
 
