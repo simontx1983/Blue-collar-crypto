@@ -128,11 +128,14 @@ and, where relevant, its dependency ordering.
 - **Acceptance:** anon REST TTL 60 verified on prod; ext object cache active; docs updated.
 - **Deps:** prod authorization; precedes CL-33 · **Risk:** medium (cache correctness) · **Size:** small · **Tracker:** perf-review §A1/B1; TODO.md:56-58 · **Evidence:** —.
 
-### ☐ CL-31 — External uptime monitor + degradation alerts — **BLOCKED — PROD FROZEN**
+### ☐ CL-31 — External uptime monitor + degradation alerts — **OPEN (monitor live; test alert + alert email outstanding)**
 - **Priority:** P1 · **Timing:** before-production · **Type:** external · **Surface:** Better Stack/UptimeRobot + wp-config
 - **F-IDs:** F189, F265, F270
 - **Location:** monitor on `GET /bcc/v1/system/ping`; `BCC_DEGRADATION_ALERT_EMAIL` in prod wp-config; `operator-runbook.md:14`
-- **Current:** endpoint live; no external monitor wired; runbook names a phantom monitor.
+- **Current (2026-12-08):**
+  - **Done:** the endpoint is live; a Sentry uptime monitor on production `/system/ping` is live (60 s interval, an issue after 3 consecutive failures); the operator runbook names it.
+  - **Still open:** no test alert has been received; the `BCC_DEGRADATION_ALERT_EMAIL` / `bcc_core_degradation_alert_check` half is not covered by this update.
+  - **Earlier (07-21):** no external monitor wired; the runbook named a phantom monitor.
 - **Outcome:** monitor + alert channel live; one test alert received; runbook updated to the real monitor.
 - **Acceptance:** test alert received; `bcc_core_degradation_alert_check` cron scheduled.
 - **Deps:** prod authorization · **Risk:** low · **Size:** small · **Tracker:** perf-review §A3 · **Evidence:** —.

@@ -3,7 +3,11 @@
 **Audience:** Phillip + Tialuxe. Both full superuser. Two-engineer team.
 **Format:** Lookup table — "I see X, what do I do?" Each row points at the admin surface that owns the signal and the next concrete action.
 **This is NOT:** A verification doctrine. For "prove the platform works end-to-end," use [GOLDEN_PATHS.md](GOLDEN_PATHS.md) — it walks every load-bearing seam systematically. This runbook is for incident triage at 2am, not periodic verification.
-**Last updated:** 2026-12-08 (the uptime-monitor wording now matches what actually exists; it was a phantom per the 2026-07-21 readiness audit, Gate 2). Before that: 2026-05-27 (two-engineer audit MEDIUM #7).
+**Last updated:** 2026-12-08:
+- First-look item 1 and the Escalation note describe the Sentry uptime monitor now live on production's `/system/ping`. The Better Stack monitor named before was a phantom, per the 2026-07-21 readiness audit, Gate 2.
+- §1 step 2 now lists all five checks behind a 503.
+
+Before that: 2026-05-27 (two-engineer audit MEDIUM #7).
 
 ---
 
@@ -11,7 +15,12 @@
 
 Open these in order:
 
-1. **`/system/ping` (no external monitor on production yet).** No external uptime monitor watches production's `/wp-json/bcc/v1/system/ping`. Adding one waits on the project owner's decision. The only uptime monitor today is a single Sentry uptime monitor on the **staging frontend root**, and it says nothing about production. Until a production monitor exists, open `/wp-json/bcc/v1/system/ping` by hand. A 503, or no answer at all, means the site is unreachable or a critical subsystem is on a fallback. Skip to §1.
+1. **External uptime probe** — a Sentry uptime monitor on production's `/wp-json/bcc/v1/system/ping`.
+   - **What it does:** checks once a minute. After 3 failed checks in a row it opens an uptime issue in Sentry, and it recovers after one good check.
+   - **What counts as a failure:** any answer outside 2xx (a 503 included), no answer within 10 s, or a DNS failure.
+   - **Who hears about it:** whether that issue also reaches you by email or push depends on your Sentry notification settings.
+   - **If it is red,** or `/system/ping` answers 503 when you open it by hand, the site is unreachable or one of the endpoint's five checks failed. Skip to §1.
+   - **Staging:** the older Sentry monitor on the staging frontend root is paused, because production took its uptime-monitor seat.
 2. **BCC System → Health.** Color-coded section badges. Any red row → §2 (find the matching scenario below).
 3. **BCC System → Cron.** Any "MISSING" rows in the canonical-hooks table → §3.
 4. **External monitoring (provider-side)** — Alchemy / Helius dashboards. If a third-party provider is degraded, no amount of admin clicking helps; switch to comms mode (alert users, defer launches).
@@ -26,7 +35,7 @@ If nothing is red anywhere but a user reports a problem: go to the **Trust Engin
 | Step | Action |
 |---|---|
 | 1 | Confirm the wp-admin login page loads at all. If not, hosting issue — check Local-by-Flywheel / Hostinger panel. |
-| 2 | If wp-admin loads but `/system/ping` is 503: open **BCC System → Health**. The 503 means a critical subsystem is on a NullObject fallback. Look at the Trust subsystem row — `BCC_ENCRYPTION_KEY` missing locks out all non-admin users. |
+| 2 | If wp-admin loads but `/system/ping` is 503: open **BCC System → Health**. The public response only says `degraded`; Health shows which check failed. A 503 means at least one of the endpoint's five checks failed: <br>• the trust read service is on its NullObject fallback <br>• the dispute adjudicator is on its NullObject fallback <br>• the score recalculation cron is more than 15 min overdue (step 4) <br>• the read-model dirty queue has been stuck for more than 10 min (step 5) <br>• the object cache is not writable <br>For the Trust row: a missing `BCC_ENCRYPTION_KEY` locks out all non-admin users. |
 | 3 | Confirm `BCC_ENCRYPTION_KEY` is defined in wp-config.php. If missing, restore from secret storage and reload PHP. |
 | 4 | If recalc cron is >15 min overdue: jump to §3 (cron). |
 | 5 | If read-model dirty queue is stuck >10 min: BCC System → Developer → Read Model panel will show `Pending recalculations` count. If high (>1000), the recalc worker isn't draining. Investigate `bcc_trust_hourly_recalc` cron. |
@@ -201,7 +210,7 @@ If Tialuxe sees `BCC_REPAIR_ENABLED` accidentally left on prod overnight, treat 
 
 ## Escalation
 
-Two-engineer team — no formal escalation matrix beyond "ping the other one." If both are unreachable and it's a P0, the platform's DegradationMetric system keeps recording. There is no external uptime probe on production yet (see item 1 of the first-look list), so nothing outside the site raises an alarm. Any user-facing failure cascade is bounded by NullTrustReadService refusing all non-admin requests (the platform fails closed by design).
+Two-engineer team — no formal escalation matrix beyond "ping the other one." If both are unreachable and it's a P0, the platform's DegradationMetric system keeps recording. The Sentry uptime monitor on `/system/ping` opens an issue when production stops answering or returns 503 (see item 1 of the first-look list). Any user-facing failure cascade is bounded by NullTrustReadService refusing all non-admin requests (the platform fails closed by design).
 
 For incidents involving wallet linking, on-chain fraud, or holder-group abuse, capture before/after state with BCC System → Developer → Read Model snapshot + the relevant Activity Log filter, even if you don't have time to file a full incident report.
 
