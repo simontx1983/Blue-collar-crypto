@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.271 · 2026-12-09 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.272 · 2026-12-09 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -3604,8 +3604,8 @@ reimplement these as a per-Hall lookup — that is an N+1 across the default 20-
 Join a Hall. The join/leave verb is `/membership` — same path, two methods.
 
 - **Auth:** Bearer
-- **Body:** none. *(Corrected in v1.NEXT, F-659: this listed a `set_as_primary` flag, which the route has never read. To make a Hall primary, use `POST /me/halls/:id/primary`.)*
-- **Response 200** *(corrected in v1.NEXT, F-659: this showed a 201 with `joined`, `hall` and `celebration`, which the route has never sent)*:
+- **Body:** none. *(Corrected in v1.272, F-659: this listed a `set_as_primary` flag, which the route has never read. To make a Hall primary, use `POST /me/halls/:id/primary`.)*
+- **Response 200** *(corrected in v1.272, F-659: this showed a 201 with `joined`, `hall` and `celebration`, which the route has never sent)*:
   ```json
   {
     "ok": true,
@@ -3619,8 +3619,8 @@ Join a Hall. The join/leave verb is `/membership` — same path, two methods.
   ```
   `joined_at` is PeepSo's join time (ISO 8601, UTC), or `null` when it can't be read. A new join is never primary. Joining a Hall you are already in is idempotent: the same 200 shape, nothing written, `joined_at` the original join time, and `is_primary` `true` when this Hall is already your primary.
 - **Errors:** `bcc_unauthorized`, `bcc_forbidden` (403 — account suspended "Your account is suspended.", the Hall does not accept open membership, or **(v1.129)** the caller is banned from the Hall: "A moderator removed you from this Hall, so you cannot rejoin it."), `bcc_conflict` (already a member), `bcc_rate_limited`
-- **Rate limit:** 10 joins per 60 seconds per member, the same as the holder, delegator and plain group joins. Over it → `429 bcc_rate_limited`. *(Corrected in v1.NEXT, F-659: this said 10/hour/user.)*
-- **Mapping:** `PeepSoGroupWriter::join` (PeepSo's group join, `peepso_group_members`), after the Hall, open-membership and ban checks. *(Corrected in v1.NEXT, F-659: this said the route emits `bcc_hall_joined`; no code emits it. PeepSo's own join action fires.)*
+- **Rate limit:** 10 joins per 60 seconds per member, the same as the holder, delegator and plain group joins. Over it → `429 bcc_rate_limited`. *(Corrected in v1.272, F-659: this said 10/hour/user.)*
+- **Mapping:** `PeepSoGroupWriter::join` (PeepSo's group join, `peepso_group_members`), after the Hall, open-membership and ban checks. *(Corrected in v1.272, F-659: this said the route emits `bcc_hall_joined`; no code emits it. PeepSo's own join action fires.)*
 
 #### `DELETE /bcc/v1/me/halls/:id/membership`
 
@@ -10524,7 +10524,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — documentation correction — `POST /me/halls/:id/membership` describes what the route sends (F-659)
+### v1.272 — documentation correction — `POST /me/halls/:id/membership` describes what the route sends (F-659)
 
 No behaviour change. The Hall join section described a response, a body flag, a rate limit and an event that the route has never had. It now describes the implementation, which is the intended behaviour.
 
