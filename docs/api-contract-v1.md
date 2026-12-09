@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.268 · 2026-12-09 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.269 · 2026-12-09 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -4073,7 +4073,7 @@ The invitee declines. Nobody is notified. **200:** `{ "status": "none", "group_i
 
 #### `GET /bcc/v1/groups`
 
-Cross-kind discovery list, ordered by activity *(v1.NEXT, F-631; bcc-trust #969)*: the 7-day post count (`activity.posts_last_7d`) DESC, then `member_count` DESC, then the group id DESC (the newest group first) as the deterministic tiebreaker, so paging is stable. Being on-chain verified is **not** a sort key. It used to come first (`verified DESC, heat_score DESC, member_count DESC`), which put every auto-managed holder and delegator group above the busiest rooms, even with one member and no posts. Nothing is hidden; a quiet group ranks lower. When the 7-day post count cannot be read (the §4.7.1 activity read fails closed), the order falls back to member count, then age (newest first). Every list this route serves uses this order: All, `mine=1`, a `q` search, a `chain` and each `kind`. The `verified=1` filter is unchanged.
+Cross-kind discovery list, ordered by activity *(v1.269, F-631; bcc-trust #969)*: the 7-day post count (`activity.posts_last_7d`) DESC, then `member_count` DESC, then the group id DESC (the newest group first) as the deterministic tiebreaker, so paging is stable. Being on-chain verified is **not** a sort key. It used to come first (`verified DESC, heat_score DESC, member_count DESC`), which put every auto-managed holder and delegator group above the busiest rooms, even with one member and no posts. Nothing is hidden; a quiet group ranks lower. When the 7-day post count cannot be read (the §4.7.1 activity read fails closed), the order falls back to member count, then age (newest first). Every list this route serves uses this order: All, `mine=1`, a `q` search, a `chain` and each `kind`. The `verified=1` filter is unchanged.
 
 - **Auth:** Anonymous OR Bearer
 - **Query:** `verified` (0/1; default 0), `q`, `kind`, `chain`, `mine` (0/1; default 0), `page` (default 1), `page_size` (default 20, max 50)
@@ -10499,7 +10499,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — behaviour change — Groups Discovery ranks by activity, not verified first (F-631, bcc-trust #969)
+### v1.269 — 2026-12-09 — behaviour change — Groups Discovery ranks by activity, not verified first (F-631, bcc-trust #969)
 
 Ships with bcc-trust #969 (merged 2026-12-09). No route, field or shape change: only the order of `GET /groups` items changes. The project owner's decision, 2026-12-08.
 
