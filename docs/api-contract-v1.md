@@ -9860,23 +9860,27 @@ writes were accepted.
 
 ### 4.33 Public index (sitemap) — v1.228
 
-The app's `/sitemap.xml` is built from these three routes (F-518). Each lists what a signed-out visitor may open, as paths the app serves. WordPress's own sitemaps are off, so this is the only sitemap.
+The app's `/sitemap.xml` is built from these routes (F-518; `announcements` since v1.NEXT, F-678). Each lists what a signed-out visitor may open, as paths the app serves. WordPress's own sitemaps are off, so this is the only sitemap.
 
-**Shared rules (all three routes):**
+**Shared rules (all four routes):**
 
 - **Auth:** Anonymous. ⚠ **Viewer-independent:** the answer is the anonymous one whoever asks. A Bearer token, an admin's included, never widens it.
 - **Query:** `after` (optional, default 0, at least 0) · `limit` (optional, default 500, 1–1000). A value out of range, or not a whole number, is refused with `bcc_invalid_request` **400**, never clamped.
 - **Response 200:**
   ```json
-  { "data": { "items": [ { "path": "/u/alice" } ], "next_after": 1234 },
+  { "data": { "items": [ { "path": "/v/example-validator", "updated_at": "2026-03-01T10:00:00Z" } ], "next_after": 1234 },
     "_meta": { "version": "v1" } }
   ```
   Items ascend by id. `path` is the page's canonical path, the one its canonical tag and `links.self` carry; the client adds its origin.
+- **`updated_at`** *(v1.NEXT, F-678; optional)*: ISO 8601 UTC, for the sitemap's `<lastmod>`. It is the later of the item's publish time and last modified time.
+  - Sent on `pages`, `groups` and `announcements` items. An item whose time is not set carries no key rather than an invented date.
+  - **Never sent on `members` items.** No stored time records a profile change, so nothing trustworthy exists to send.
+  - A client treats it as optional on every section and omits `<lastmod>` when it is absent.
 - **Paging:** keyset. Pass `next_after` back as `after`. `next_after` is the last id **scanned**: eligibility is checked after the scan, so a page can hold fewer than `limit` items, even none, and still have a next page. It is `null` only when the scan reached the end.
 - **Errors:** `bcc_invalid_request` 400 · `bcc_rate_limited` 429 · `bcc_unavailable` **503** when any read behind the page could not be trusted. ⚠ **Never a partial list:** a 503 carries no items, and a client keeps its last good copy.
 - **Cache:** `Cache-Control: public, max-age=300` · `Vary: Authorization, Cookie`. A 503 is `no-store`.
-- **Rate limit:** 120/min per caller.
-- **Mapping:** `SitemapEndpoint` → `PublicProfileIndex`, the one owner of the rule, which `GET /users/:handle`'s `indexable` also uses → `PublicIndexRepository` (ProbesReads), and bcc-core's `UserMetaRepository` and `PeepSoGroupRepository::openGroupsAfter`, with `GroupContextResolver` for groups. Paths come from `CardUrlMap`.
+- **Rate limit:** 120/min per caller. ⚠ All four routes share one bucket, so a rebuild's pages across every section count against the same 120.
+- **Mapping:** `SitemapEndpoint` → `PublicProfileIndex`, the one owner of the rule, which `GET /users/:handle`'s `indexable` also uses → `PublicIndexRepository` (ProbesReads), and bcc-core's `UserMetaRepository` and `PeepSoGroupRepository::openGroupsAfter`, with `GroupContextResolver` for groups. Paths come from `CardUrlMap` (announcements: `AnnouncementViewService::permalinkFor`).
 
 #### `GET /bcc/v1/sitemap/members`
 
@@ -9899,6 +9903,20 @@ Validator, project and creator pages, as `/v/`, `/p/` or `/c/{slug}`: published,
 #### `GET /bcc/v1/sitemap/groups`
 
 Open communities and Halls, as `/communities/{slug}` *(Halls too since v1.248, F-594; they were `/halls/{slug}`)*: published, with a slug, and **explicitly** open (a privacy row reads open and none reads closed or secret). Closed and secret groups are never listed. A group the app cannot place, one with disagreeing kind rows for example, is left out, so every listed URL is one the app serves.
+
+#### `GET /bcc/v1/sitemap/announcements` *(v1.NEXT, F-678)*
+
+Validator-page announcements (§4.32), as `/v/{slug}/a/{id}`, the permalink `links.self` carries. Items ascend by announcement id. An announcement is listed only when **both** of these hold:
+
+- it is public by the §4.32.1 rule every announcement read uses: published, its date reached, a valid publication authorization, and not taken down by an administrator. Archived announcements are still public (§4.32.6), so they are listed;
+- its page is listed by `GET /sitemap/pages` as a validator page (`/v/{slug}`): published, not secret, with a slug, and of the validator type. An announcement on any other page is not listed.
+
+With the announcements feature switched off the answer is an empty page (`items: []`, `next_after: null`), as every announcement read answers nothing then.
+
+```json
+{ "data": { "items": [ { "path": "/v/example-validator/a/4821", "updated_at": "2026-03-01T10:00:00Z" } ], "next_after": null },
+  "_meta": { "version": "v1" } }
+```
 
 ### 4.34 Admin Halls — topic Halls (F-597) *(v1.261)*
 
@@ -10556,6 +10574,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — additive — sitemap announcements section; lastmod (F-678; bcc-trust #981)
+
+Ships with bcc-trust #981. Additive: no existing field, code or status changes.
+
+- **New (§4.33):** `GET /bcc/v1/sitemap/announcements` lists public validator-page announcements at `/v/{slug}/a/{id}`. It lists exactly those that pass the §4.32.1 public rule and whose page `GET /sitemap/pages` lists as a validator page. It has the same envelope, paging, bounds, cache headers and fail-closed 503 as the other three, and shares their one rate-limit bucket. With the announcements feature off it answers an empty page.
+- **New field (§4.33):** optional `updated_at` (ISO 8601 UTC) on `pages`, `groups` and `announcements` items, for `<lastmod>`. It is the later of the publish and last-modified time. `members` items never carry it, because no trustworthy profile-change time exists. An item whose time is not set carries no key.
+- **Not in this entry:** a blogs section is planned as a separate change.
 
 ### v1.273 — documentation correction — the Hall leave, primary and detail routes describe what they send (F-664)
 
