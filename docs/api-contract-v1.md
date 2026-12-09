@@ -3627,24 +3627,54 @@ Join a Hall. The join/leave verb is `/membership` — same path, two methods.
 Leave a Hall. Sibling of the join above.
 
 - **Auth:** Bearer
-- **Response 200:** `{ "left": true }`
-- **Errors:** `bcc_unauthorized`, `bcc_not_found`
-- **Mapping:** PeepSo group leave (`peepso_group_members` delete). If the user was using this Hall as primary, `primary_hall` becomes `null` until they pick another (or until they explicitly clear via `DELETE /me/halls/primary`). Emits `bcc_hall_left`.
+- **Response 200** *(corrected in v1.NEXT, F-664: this showed `{ "left": true }`, which the route has never sent)*:
+  ```json
+  {
+    "ok": true,
+    "group_id": 4231,
+    "primary_cleared": false,
+    "viewer_membership": {
+      "is_member": false,
+      "is_primary": false,
+      "joined_at": null
+    }
+  }
+  ```
+  `primary_cleared` is `true` when this Hall was the caller's primary. The pointer is cleared once PeepSo has accepted the leave, and `primary_hall` stays `null` until they pick another. Leaving is idempotent: a caller who is not a member gets the same 200 and nothing changes. A caller a moderator removed from the Hall also gets the 200, and the ban stays in place.
+- **Errors** *(completed in v1.NEXT, F-664)*:
+  - `bcc_unauthorized` (401).
+  - `bcc_invalid_request` (400): the id is not a positive integer.
+  - `bcc_not_found` (404): no such group, the group is not a Hall, or the Hall is archived (v1.268).
+  - `bcc_forbidden` (403) "Your account is suspended.", with `error.data.reason_code: "account_suspended"`, from the one write gate (see `GET /auth/session`).
+  - `bcc_unavailable` (503): the membership could not be read or the leave could not be written. Retryable. A Hall's owner cannot leave it, and today that is answered with this 503 too (F-667, private tracker).
+- **Mapping:** `PeepSoGroupWriter::leave` (PeepSo's group leave, `peepso_group_members`), which fires PeepSo's own `peepso_action_group_user_delete`. *(Corrected in v1.NEXT, F-664: this said the route emits `bcc_hall_left`; no code emits it.)*
 
 #### `POST /bcc/v1/me/halls/:id/primary`
 
 Mark a Hall as the user's primary.
 
 - **Auth:** Bearer
-- **Response 200:**
+- **Response 200** *(corrected in v1.NEXT, F-664: this showed `{ "primary_hall": … }` with a Hall view-model, which the route has never sent)*:
   ```json
   {
-    "primary_hall": { "...": "Hall view-model" }
+    "ok": true,
+    "group_id": 4231,
+    "viewer_membership": {
+      "is_member": true,
+      "is_primary": true,
+      "joined_at": "2026-01-12T00:00:00Z"
+    }
   }
   ```
-- **Errors:** `bcc_unauthorized`, `bcc_forbidden` (not a member of this Hall; *v1.252:* also any group that is not a published, non-secret Hall, with the same message), `bcc_unavailable` 503 *(v1.252)* (the check could not be read; nothing was written; retry)
+  `joined_at` is PeepSo's join time, as on the join, or `null` when it can't be read. Setting the Hall that is already your primary answers the same 200.
+- **Errors:**
+  - `bcc_unauthorized` (401).
+  - `bcc_invalid_request` (400): the id is not a positive integer. *(v1.NEXT, F-664)*
+  - `bcc_forbidden` (403): not a member of this Hall; *v1.252:* also any group that is not a published, non-secret Hall, with the same message ("Join the Hall before setting it as your home Hall."). The one write gate's `account_suspended` refusal (see `GET /auth/session`) also applies. *(v1.NEXT, F-664)*
+  - `bcc_rate_limited` (429): the per-account bucket for self-scoped writes (§1.4.4). *(v1.NEXT, F-664)*
+  - `bcc_unavailable` (503) *(v1.252)*: the check could not be read; nothing was written; retry.
 - **A home Hall accepts only published, non-secret Halls** *(v1.252)*. A member's `primary_hall` (and a member card's home Hall) shows only while the pointer still names a published, non-secret Hall. If that check cannot be read, no home Hall is shown.
-- **Mapping:** Writes the `bcc_primary_hall_group_id` usermeta pointer (singleton — one Hall per user). Emits `bcc_hall_primary_changed`.
+- **Mapping:** Writes the `bcc_primary_hall_group_id` usermeta pointer (singleton — one Hall per user). *(Corrected in v1.NEXT, F-664: this said the route emits `bcc_hall_primary_changed`; no code emits it.)*
 
 #### `DELETE /bcc/v1/me/halls/primary`
 
@@ -3653,11 +3683,12 @@ Clear the user's primary-Hall pointer. Note the path is bare `/primary`
 `bcc_primary_hall_group_id` usermeta value.
 
 - **Auth:** Bearer
-- **Response 200:** `{ "cleared": true }`
-- **Errors:** `bcc_unauthorized`
+- **Response 200:** `{ "ok": true, "group_id": null }` *(corrected in v1.NEXT, F-664: this showed `{ "cleared": true }`, which the route has never sent)*
+- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429, the per-account bucket for self-scoped writes, §1.4.4) · `bcc_forbidden` (403, `account_suspended`, from the one write gate; see `GET /auth/session`). *(The last two added in v1.NEXT, F-664.)*
 - **Mapping:** Deletes the `bcc_primary_hall_group_id` usermeta pointer (if any).
-  Idempotent — calling when no primary is set still returns 200 with
-  `cleared: true`. Emits `bcc_hall_primary_changed`.
+  Idempotent — calling when no primary is set still returns the same 200.
+  *(Corrected in v1.NEXT, F-664: this said the route emits
+  `bcc_hall_primary_changed`; no code emits it.)*
 
 #### Hall detail page — composition note (no new REST surface)
 
@@ -3671,8 +3702,10 @@ A Hall is a semantic wrapper around a PeepSo group; the slug is identical on bot
 
 No `/bcc/v1/halls/:slug/feed` endpoint exists or is planned. The two read calls are independent: a failed `/groups/:slug` read does not 500 the page — the header still renders and the feed slot shows a non-blocking notice. A 404 from `/halls/:slug` is still authoritative for page existence (Next `notFound()`).
 
-**`GET /bcc/v1/halls/:slug` chain-content preview.** The detail response is a
-**superset** of a `GET /halls` item — same keys, plus two preview lists:
+**`GET /bcc/v1/halls/:slug` chain-content preview.** The detail response carries
+every key of a `GET /halls` item **except `card`**, plus two preview lists
+*(corrected in v1.NEXT, F-664: this said "same keys"; the detail has never
+carried `card`)*:
 
 ```json
 {
@@ -7781,7 +7814,7 @@ Create a plain (non-gated, non-Hall) PeepSo group owned by the viewer. (Join/lea
 
 #### `GET /bcc/v1/halls/:slug`
 
-Single Hall detail (auth-optional). Same item shape as the `/halls` directory rows. The Hall's page (`/communities/[slug]`) also composes `GET /groups/:slug` + `GET /groups/:id/feed` (§4.7 composition note).
+Single Hall detail (auth-optional). Every key of a `/halls` directory row except `card`, plus `validators`, `collections` and `chain_profile` (§4.7 composition note). *(Corrected in v1.NEXT, F-664: this said "same item shape as the `/halls` directory rows".)* The Hall's page (`/communities/[slug]`) also composes `GET /groups/:slug` + `GET /groups/:id/feed` (§4.7 composition note).
 
 - **Auth:** Anonymous OR Bearer.
 - **Path:** `slug` — `[a-z0-9][a-z0-9-]{0,99}`, required.
@@ -7789,10 +7822,10 @@ Single Hall detail (auth-optional). Same item shape as the `/halls` directory ro
   ```json
   { "id": 342, "slug": "cosmos-hall", "name": "Cosmos Hall", "chain": "cosmos", "hall_kind": "chain", "topic": null, "member_count": 412, "viewer_membership": { "is_member": true, "is_primary": true, "joined_at": "2026-01-12T00:00:00Z" }, "links": { "self": "/communities/cosmos-hall" } }
   ```
-  `chain` comes from the `_bcc_chain_tag` meta FK (`null` when absent). `viewer_membership` carries `is_primary` (Halls own the primary pointer; unlike §4.7.5). `hall_kind` and `topic` *(v1.260)* follow the `GET /halls` rule; a topic Hall has `chain: null`, `chain_profile: null` and empty `validators` / `collections`.
+  The example is abbreviated: `validator_count`, `collection_count`, `validators`, `collections` and `chain_profile` are always present too (§4.7). `chain` comes from the `_bcc_chain_tag` meta FK (`null` when absent). `viewer_membership` carries `is_primary` (Halls own the primary pointer; unlike §4.7.5). `hall_kind` and `topic` *(v1.260)* follow the `GET /halls` rule; a topic Hall has `chain: null`, `chain_profile: null` and empty `validators` / `collections`.
 - **Errors:** `bcc_invalid_request` 400 (empty slug) · `bcc_not_found` 404
 - **Cache:** anon → `public, max-age=300`; authed → `private, no-store`.
-- **Mapping:** `HallsEndpoint::showBySlug` (route `HallsEndpoint.php:82`) → `HallsService::getHall` (`PeepSoGroupRepository::findOneBySlug` + `findUserMemberships` + `bcc_primary_hall_group_id`).
+- **Mapping:** `HallsEndpoint::showBySlug` → `HallsService::getHall` (`PeepSoGroupRepository::findHallBySlug` + `findUserMemberships` + `bcc_primary_hall_group_id`). *(Corrected in v1.NEXT, F-664: this named `findOneBySlug`.)*
 
 #### `GET /bcc/v1/entities/:target_kind/:target_id/reviews`
 
@@ -10523,6 +10556,26 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — documentation correction — the Hall leave, primary and detail routes describe what they send (F-664)
+
+No behaviour change. The §4.7 sections for leaving a Hall, setting and clearing the primary Hall, and the Hall detail described responses, errors and events that the routes have never had. They now describe the implementation, which is the intended behaviour.
+
+- **`DELETE /me/halls/:id/membership`:**
+  - Success is `200` with `{ ok, group_id, primary_cleared, viewer_membership }`, not `{ "left": true }`.
+  - The errors add `400`, `403` `account_suspended` (the one write gate) and `503`.
+  - Leaving is idempotent, including for a caller a moderator removed, whose ban stays.
+- **`POST /me/halls/:id/primary`:**
+  - Success is `200` with `{ ok, group_id, viewer_membership }`, not `{ primary_hall }`.
+  - The errors add `400`, `429` (the §1.4.4 bucket for self-scoped writes) and the write gate's `account_suspended`.
+- **`DELETE /me/halls/primary`:**
+  - Success is `200` with `{ ok: true, group_id: null }`, not `{ "cleared": true }`.
+  - The errors add `429` and `account_suspended`.
+- **Events:** no `bcc_hall_left` or `bcc_hall_primary_changed` exists. A leave fires PeepSo's own `peepso_action_group_user_delete`.
+- **`GET /halls/:slug`:**
+  - The detail has every directory key except `card`, plus `validators`, `collections` and `chain_profile`.
+  - Its mapping names `findHallBySlug`.
+- **Clients:** the frontend's response types already have these shapes. bcc-frontend #564 types `JoinHallResponse.viewer_membership.is_primary` as `boolean`, since a repeat join reports the current state (v1.272), and moves test fixtures off the old shapes.
 
 ### v1.272 — documentation correction — `POST /me/halls/:id/membership` describes what the route sends (F-659)
 
