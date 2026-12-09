@@ -3458,7 +3458,7 @@ Claims a validator or collection page with a wallet the member has **already lin
   - `bcc_not_found` **404** — the page does not exist or is not a `peepso-page`; **or (new in v1.86) the claimed entity itself could not be found.**
   - `bcc_conflict` **409** — the entity is already claimed by another user.
   - `bcc_precondition_failed` **412** — no wallet connected yet (`Connect a wallet first to claim this.`).
-  - `bcc_rate_limited` **429**. *(v1.267, S2)* Also from a **Solana validator's owner-key read**, which has limits of its own on top of this route's: **5 per member and 20 per validator, per 10 minutes**. They are counted only when the member has a wallet to check, and before the read. Same message as the route's own limit (`Too many claim attempts. Please wait.`). Nothing is read or written. The validator's limit is shared by everyone claiming it, so a member can be refused before reaching their own.
+  - `bcc_rate_limited` **429**. *(v1.267, S2)* Also from a **Solana validator's owner-key read**, which has limits of its own on top of this route's: **5 per member and 20 per validator, per 10 minutes**. They apply only when the member has a wallet to check, and they refuse before any read. Same message as the route's own limit (`Too many claim attempts. Please wait.`). Nothing is read or written. *(v1.NEXT)* The member's limit counts every such attempt. The validator's limit counts **chain reads**: a settled owner-key answer is reused for up to a minute, and an attempt answered from it makes no read and is not counted against the validator.
   - `bcc_unavailable` **503 (new in v1.86)** — the claim could not be completed for a **server-side, transient** reason: an advisory-lock timeout (two submissions in quick succession), a failed write, or a database error. **Retryable** — a client may re-submit the same claim unchanged, and should offer that rather than suggesting the wallet is wrong.
     - **(v1.173, F-339)** with `error.data.reason: "verification_unavailable"` — a **Solana** collection whose creator could not be read this time (the on-chain provider failed, or answered something unreadable): `We couldn't verify this collection's creator on-chain right now. Try again in a few minutes.` **Retryable**, and never a statement about the wallet.
     - **(v1.267, S2)** with the same `error.data.reason: "verification_unavailable"` — a **Solana validator** whose owner key could not be settled this time: the two chain endpoints failed, disagreed, or answered something that is not this validator's vote account. Message: `We couldn't check this validator's owner key on-chain right now. Try again in a few minutes.` **Retryable**. Nothing is decided or written, and it never says the wallet is wrong.
@@ -10538,6 +10538,16 @@ Ships with bcc-trust #962 and bcc-core #206, which registers its metric events. 
 - **`GET /me/watching/summary`:** adds `reputation_distribution`, a server-labelled breakdown of recorded reputation tiers across both watch sources. Unknown history remains explicit, and a failed summary read answers 503.
 - **Compatibility:** legacy `total`, `tier_distribution` and monthly activity remain unchanged. New clients tolerate an older server by showing the tier breakdown as unavailable, rather than inferring reputation from rarity labels.
 - **Clients:** update `WatchingSummaryResponse` and render the new buckets with canonical colour tokens, positive-count visibility and summary recovery.
+
+### v1.NEXT — 2026-12-08 — behaviour change — the owner-key validator limit counts chain reads
+
+Ships with bcc-trust #971. **No shape change**: no field, code, status or message changes, and no client needs a code change.
+
+- **`POST /pages/:id/claim`, the 429 note (§4):** a Solana validator's owner-key limit of **20 per validator per 10 minutes** now counts **chain reads**, not attempts.
+  - A settled owner-key answer (both chain endpoints agree on the withdraw authority) is reused on the claim path for **up to a minute**. An attempt answered from it makes no read and is not counted against the validator.
+  - The **member's** limit (5 per 10 minutes) is unchanged: it still counts every attempt.
+  - An answer the endpoints cannot settle is never reused, so it is still the retryable 503.
+  - The weekly re-verify does not reuse answers: it always reads the chain.
 
 ### v1.NEXT — 2026-12-03 — correction — a member's `gif` post is admitted to `authored_only`
 
