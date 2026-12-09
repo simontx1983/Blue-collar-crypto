@@ -3994,15 +3994,18 @@ For non-gated, non-Hall PeepSo groups (the residual case: user/system groups cre
 - **Auth:** Bearer (401 anonymous)
 - **Response 200:** `{ "joined": true, "group_id": 4231 }`
 - **Errors:**
-  - `bcc_forbidden` (403) — account suspended ("Your account is suspended."). Checked before everything else; admin bypass off — a suspended account is blocked regardless of role.
+  - `bcc_rate_limited` (429) "Too many requests." — over the rate limit below. *(Documented in v1.NEXT; the route has always sent it.)*
+  - `bcc_forbidden` (403) — account suspended ("Your account is suspended."). Checked right after the rate limit, before everything else; admin bypass off — a suspended account is blocked regardless of role.
   - `bcc_invalid_request` (404) — group not found, **or (v1.99) a `secret` group the caller is not an active member of**. The two are byte-identical, so the response never confirms that an id is a secret group. **(v1.214)** A group whose kind can't be read answers the same 404, and nothing is joined.
-  - `bcc_invalid_request` (400) — group is a holder group or Hall; use the dedicated endpoint
+  - `bcc_invalid_request` (400) — group is a holder group, Hall or delegator community; use the dedicated endpoint *(delegator community documented in v1.NEXT)*
+  - `bcc_permission_denied` (403) — the community has a reputation minimum and the caller's score is below it: "Earn a reputation score of {min} to join this community. You're at {score}." `{min}` is the community's minimum and `{score}` is the caller's reputation score rounded to a whole number. No `error.data`. Checked before the `closed` and `secret` checks and before any write. *(Documented in v1.NEXT; the route has always sent it.)*
   - `bcc_permission_denied` (403):
     - `closed` group: "This community requires admin approval. Visit the group page to request access." *(v1.132: ask with `POST /me/groups/:id/request-join`)*
     - `secret` group, caller already a member: "This community is invite-only." *(v1.99: a non-member gets the 404 above instead; v1.132: an invitee accepts with `POST /me/groups/:id/invite/accept`)*
   - `bcc_permission_denied` (403) — **(v1.129)** the caller is banned from the group: "A moderator removed you from this community, so you cannot rejoin it." Checked before the write.
   - `bcc_unavailable` (503) — the membership write failed (PeepSo unavailable), **or (v1.214) the community's trust minimum could not be read** (a stored minimum that is not a number counts as unreadable), **or (v1.227, F-469) the viewer's own reputation score could not be read**. Fail-closed; nothing was joined; retryable. Same surface as the Halls join. (Before v1.129 a ban also landed here.)
-- **Mapping:** Resolves `GroupContext`; if `type` is `nft` or `hall` rejects (use the dedicated endpoint); for `open` groups calls `PeepSoGroupWriter::join` and honors its verdict — a `false` return is surfaced as `bcc_unavailable`, never as `joined: true`. Closed/secret are not joined here — PeepSo's request-flow / invitation machinery is not replicated by this endpoint.
+- **Rate limit:** 10 joins per 60 seconds per member, in its own bucket (`group_join:{user}`), the same as the holder, delegator and Hall joins. Over it → `429 bcc_rate_limited`. It is checked first, before the suspension check and any read. *(Documented in v1.NEXT.)*
+- **Mapping:** Resolves `GroupContext`; if `type` is `nft`, `hall` or `validator` rejects (use the dedicated endpoint); for `open` groups calls `PeepSoGroupWriter::join` and honors its verdict — a `false` return is surfaced as `bcc_unavailable`, never as `joined: true`. Closed/secret are not joined here — PeepSo's request-flow / invitation machinery is not replicated by this endpoint.
 
 #### `POST /bcc/v1/me/groups/:id/leave`
 
@@ -10556,6 +10559,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — documentation correction — the plain group join lists its reputation-minimum 403 and its rate limit
+
+No behaviour change. §4.7.3 `POST /me/groups/:id/join` now lists what the route already sends:
+- **`403 bcc_permission_denied`** when the community has a reputation minimum and the caller's score is below it: "Earn a reputation score of {min} to join this community. You're at {score}." It carries no `error.data`.
+- **`429 bcc_rate_limited`**: 10 joins per 60 seconds per member, in its own bucket. It is checked first, so the suspension 403 is "checked right after the rate limit", not "before everything else".
+- **`400 bcc_invalid_request`** also covers a delegator community, which has its own join route (§4.7.8), as it does a holder group or a Hall.
+- **Clients:** this 403 is not final. The caller can join once their score reaches the minimum.
 
 ### v1.273 — documentation correction — the Hall leave, primary and detail routes describe what they send (F-664)
 
