@@ -23,7 +23,9 @@ This page connects them and records what was verified on 2026-11-25. Where those
 | Staging | `app.stage.bluecollarcrypto.io` on Vercel [no staging branch is known or confirmed] | `stage.bluecollarcrypto.io` (Hostinger, LiteSpeed). **Not split**: one host | plugins deploy automatically when CI on `main` is green |
 | Production | `bluecollarcrypto.io` on Vercel | `cms.bluecollarcrypto.io` (Hostinger, LiteSpeed, MariaDB 11.8) | plugins: manual dispatch. Frontend: every merge to `main` |
 
-**Runtime.** Production and staging run PHP 8.3. CI pins PHP 8.3 for all three plugins. The umbrella guards run on PHP 8.2.
+**Hosting.** Production and staging WordPress moved to a new Hostinger plan on 2026-12-09, with the same layout in one account. The rules that came out of the move are in [`hosting.md`](../hosting.md) ("The server account"): never use hPanel's Git deployments, keep the CDN off for `cms.` and `stage.`, how WP-Cron runs, and why PeepSo's own background jobs stay off. The deploy secrets are environment secrets ([`deploy-runbook.md`](../deploy-runbook.md), "Secrets").
+
+**Runtime.** Production and staging run PHP 8.5 (since the 2026-12-09 move; 8.3 before). CI pins PHP 8.3 for all three plugins, so CI does not yet test on the version the servers run. The umbrella guards run on PHP 8.2.
 
 **Environment identity.** `BCC_ENV` uses a closed set of values ([`environment.md`](../environment.md)). `/bcc/v1/internal/identity` and the scheduled `site-url-guard` workflow catch a database restored into the wrong environment.
 

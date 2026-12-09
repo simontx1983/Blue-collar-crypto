@@ -176,7 +176,7 @@ WordPress-host derivation — it boundary-checks the prefix, so
 | `BCC_ENV` | `local` | `staging` | `production` (banner + `site-url-guard` identity) |
 | Secrets (A/B/D) | dev/test keys | real keys, separate from production | real keys, rotated out-of-band |
 | RPC URLs (C) | public defaults fine | paid/owned endpoints | paid/owned endpoints |
-| Cron | WP-cron OK | system cron + `DISABLE_WP_CRON` if wired | system cron + `DISABLE_WP_CRON` if wired |
+| Cron | WP-cron OK | hPanel cron every minute + `DISABLE_WP_CRON` | hPanel cron every minute; `DISABLE_WP_CRON` not set, so page loads also run cron ([hosting.md](hosting.md)) |
 | `BCC_HIGHLIGHTS_DEMO`, `BCC_TRUST_TEST_MODE` | fine to enable | **never** | **never** |
 
 ### Platform
@@ -187,7 +187,7 @@ It gets a column here for that reason.
 | Concern | local | **CI** | staging | production |
 |---|---|---|---|---|
 | Stack | Local by Flywheel — nginx 1.26.1, MySQL 8.0.35 | `ubuntu-latest` + `shivammathur/setup-php` | LiteSpeed on Hostinger | LiteSpeed on Hostinger |
-| PHP | site **8.3.29**; ⚠ the `php` on PATH is **8.2.30** | **varies by repo** — `bcc-core` 8.3, `bcc-trust` + `bcc-search` 8.2 | **8.3.30** | **8.3.30** |
+| PHP | site **8.3.29**; ⚠ the `php` on PATH is **8.2.30** | **varies by repo** — `bcc-core` 8.3, `bcc-trust` + `bcc-search` 8.2 | **8.5.13** (since 2026-12-09; 8.3.30 before) | **8.5.13** (since 2026-12-09; 8.3.30 before) |
 | Object cache | Redis drop-in present | none | — | — |
 | Redis | optional | none | recommended; mind the `WP_REDIS_TIMEOUT` gotcha | recommended; same gotcha |
 
@@ -199,6 +199,10 @@ It gets a column here for that reason.
 > needs `PHPRC` pointing at one that enables `gmp`, `mbstring`, `intl` and `mysqli`
 > before it can run the suite.
 >
+> ⚠ **Since the 2026-12-09 hosting move the remotes run 8.5.13**, so local (8.3)
+> and CI (8.2/8.3) no longer match the servers' minor version. The rest of this
+> note describes the state before the move.
+>
 > **Local's PHP minor version now matches the remotes** (local was 8.2.30 until the
 > 2026-08 parity audit; the 8.2-vs-8.3 gap meant 8.3-only behaviour could not
 > reproduce locally at all). A patch gap remains — 8.3.29 local vs 8.3.30 remote —
@@ -207,6 +211,10 @@ It gets a column here for that reason.
 > exactly requires its UI, not a config edit.
 
 ### ⚠️ CI runs PHP 8.2 while both remotes run 8.3.30 — partly closed
+
+> ⚠ **Superseded on 2026-12-09:** both remotes now run PHP **8.5.13** (hosting
+> move). The 8.2-vs-8.3 analysis below is history; the open gap is now CI
+> (8.2/8.3) against the servers (8.5).
 
 ⚠ **This section was audited in 2026-08 and three of its findings had gone stale
 by 2026-11-19.** They are corrected below; the reasoning that follows them was
