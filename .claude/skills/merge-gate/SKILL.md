@@ -42,11 +42,19 @@ Below, `R` is `simontx1983/<repo>` and `N` is the PR number.
    ```
 
    Also check the Handoff section is current: its head, "Reviewers so far" and "Exact next action".
+
+   **A Dependabot PR** has neither section, so the record check can't pass until the coordinator adds both to its body:
+   - a `## CROSS-CODEBASE SCAN REPORT` that says N/A and lists the changed files from `gh pr diff N -R R --name-only`;
+   - a `## Handoff` with `- **Implementer:** Dependabot (GitHub)`.
+
+   Its merge rules are in CONVENTIONS.md §5 "Dependency updates". A deploy workflow change always needs the owner's OK.
 7. **A fresh CI run against current `main`.**
    - A PR run tests a merge commit built when it started. Find its base in the job log: `gh run view <run> -R R --job <job> --log | grep -m1 "HEAD is now at"` prints `Merge <head> into <base>`.
    - If `<base>` is not `origin/main`, refresh the run: `gh pr close N -R R` and then, at once, `gh pr reopen N -R R`. That starts a new `pull_request` run on today's `main`, and keeps the head and its reviews.
+     - Close and reopen **only to refresh CI**, never to close a PR for real: closing someone else's PR needs the owner's approval (HANDOFF.md gate 4). Whether close-and-reopen counts as that is with the owner. Until he rules, it is used for CI refreshes only.
    - **Re-running a job does not help:** GitHub re-runs with the original commit, so it tests the old merge again.
-   - Wait until every required check is green on the new run, including **Vercel** for bcc-frontend. A cancelled or skipped run is not green.
+   - Wait until every check on the new run reports `pass`, including **Vercel** for bcc-frontend. A cancelled run is not green.
+     - The one exception: CodeQL reporting `skipping` on a dependency-only diff is not blocking. Any other `skipping`, `fail` or `pending` is.
    - Do this for every merge, and again for any PR that shares a collaborator with one just merged.
 
 ## Merge
