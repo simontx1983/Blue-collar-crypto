@@ -54,7 +54,7 @@ The Health page is structured the same way every time. Match the failing section
 
 ### Read model section red
 
-- **`Dirty pages: > 500`** — recalc worker isn't draining. The `bcc_trust_hourly_recalc` cron should be processing these. If it's been stalled for hours and Cron page shows the hook is scheduled but not running → host-level cron issue (DISABLE_WP_CRON might be on without an external trigger). On Hostinger / prod, an external system-cron should hit `wp-cron.php`.
+- **`Dirty pages: > 500`** — recalc worker isn't draining. The `bcc_trust_hourly_recalc` cron should be processing these. If it's been stalled for hours and Cron page shows the hook is scheduled but not running → host-level cron issue (DISABLE_WP_CRON might be on without an external trigger). On Hostinger, an hPanel cron job (Custom type) requests `wp-cron.php` every minute for each site: check it in hPanel → Advanced → Cron Jobs, and its last output under `~/.logs/` ([hosting.md](hosting.md), "The server account").
 - **`Oldest age (s): > 1800`** — the dirty queue is taking >30 minutes to drain. Same cron-stall investigation as above.
 
 ### Recalculation queue red
@@ -79,7 +79,7 @@ The Health page is structured the same way every time. Match the failing section
 
 ### wp_cron red
 
-- **`disabled: NO`** — on prod, internal wp-cron is firing on every page load. That's expected on dev, but on prod with the cron volume BCC has, it tanks request latency. Confirm `DISABLE_WP_CRON` is true in prod wp-config and an external cron is hitting `wp-cron.php` every minute.
+- **`disabled: NO`** — internal wp-cron fires from page loads. That's expected on dev. **Production is in this state today** (2026-12-09): `DISABLE_WP_CRON` is not set, and an hPanel cron job also hits `wp-cron.php` every minute. If cron volume starts to hurt request latency, set `DISABLE_WP_CRON` to true in production's wp-config; the minute job keeps cron running. That is a production configuration change, so it needs the owner's approval. Staging already has it set.
 
 ---
 
