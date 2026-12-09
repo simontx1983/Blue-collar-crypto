@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.272 · 2026-12-09 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.273 · 2026-12-09 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -3627,7 +3627,7 @@ Join a Hall. The join/leave verb is `/membership` — same path, two methods.
 Leave a Hall. Sibling of the join above.
 
 - **Auth:** Bearer
-- **Response 200** *(corrected in v1.NEXT, F-664: this showed `{ "left": true }`, which the route has never sent)*:
+- **Response 200** *(corrected in v1.273, F-664: this showed `{ "left": true }`, which the route has never sent)*:
   ```json
   {
     "ok": true,
@@ -3641,20 +3641,20 @@ Leave a Hall. Sibling of the join above.
   }
   ```
   `primary_cleared` is `true` when this Hall was the caller's primary. The pointer is cleared once PeepSo has accepted the leave, and `primary_hall` stays `null` until they pick another. Leaving is idempotent: a caller who is not a member gets the same 200 and nothing changes. A caller a moderator removed from the Hall also gets the 200, and the ban stays in place.
-- **Errors** *(completed in v1.NEXT, F-664)*:
+- **Errors** *(completed in v1.273, F-664)*:
   - `bcc_unauthorized` (401).
   - `bcc_invalid_request` (400): the id is not a positive integer.
   - `bcc_not_found` (404): no such group, the group is not a Hall, or the Hall is archived (v1.268).
   - `bcc_forbidden` (403) "Your account is suspended.", with `error.data.reason_code: "account_suspended"`, from the one write gate (see `GET /auth/session`).
   - `bcc_unavailable` (503): the membership could not be read or the leave could not be written. Retryable. A Hall's owner cannot leave it, and today that is answered with this 503 too (F-667, private tracker).
-- **Mapping:** `PeepSoGroupWriter::leave` (PeepSo's group leave, `peepso_group_members`), which fires PeepSo's own `peepso_action_group_user_delete`. *(Corrected in v1.NEXT, F-664: this said the route emits `bcc_hall_left`; no code emits it.)*
+- **Mapping:** `PeepSoGroupWriter::leave` (PeepSo's group leave, `peepso_group_members`), which fires PeepSo's own `peepso_action_group_user_delete`. *(Corrected in v1.273, F-664: this said the route emits `bcc_hall_left`; no code emits it.)*
 
 #### `POST /bcc/v1/me/halls/:id/primary`
 
 Mark a Hall as the user's primary.
 
 - **Auth:** Bearer
-- **Response 200** *(corrected in v1.NEXT, F-664: this showed `{ "primary_hall": … }` with a Hall view-model, which the route has never sent)*:
+- **Response 200** *(corrected in v1.273, F-664: this showed `{ "primary_hall": … }` with a Hall view-model, which the route has never sent)*:
   ```json
   {
     "ok": true,
@@ -3669,12 +3669,12 @@ Mark a Hall as the user's primary.
   `joined_at` is PeepSo's join time, as on the join, or `null` when it can't be read. Setting the Hall that is already your primary answers the same 200.
 - **Errors:**
   - `bcc_unauthorized` (401).
-  - `bcc_invalid_request` (400): the id is not a positive integer. *(v1.NEXT, F-664)*
-  - `bcc_forbidden` (403): not a member of this Hall; *v1.252:* also any group that is not a published, non-secret Hall, with the same message ("Join the Hall before setting it as your home Hall."). The one write gate's `account_suspended` refusal (see `GET /auth/session`) also applies. *(v1.NEXT, F-664)*
-  - `bcc_rate_limited` (429): the per-account bucket for self-scoped writes (§1.4.4). *(v1.NEXT, F-664)*
+  - `bcc_invalid_request` (400): the id is not a positive integer. *(v1.273, F-664)*
+  - `bcc_forbidden` (403): not a member of this Hall; *v1.252:* also any group that is not a published, non-secret Hall, with the same message ("Join the Hall before setting it as your home Hall."). The one write gate's `account_suspended` refusal (see `GET /auth/session`) also applies. *(v1.273, F-664)*
+  - `bcc_rate_limited` (429): the per-account bucket for self-scoped writes (§1.4.4). *(v1.273, F-664)*
   - `bcc_unavailable` (503) *(v1.252)*: the check could not be read; nothing was written; retry.
 - **A home Hall accepts only published, non-secret Halls** *(v1.252)*. A member's `primary_hall` (and a member card's home Hall) shows only while the pointer still names a published, non-secret Hall. If that check cannot be read, no home Hall is shown.
-- **Mapping:** Writes the `bcc_primary_hall_group_id` usermeta pointer (singleton — one Hall per user). *(Corrected in v1.NEXT, F-664: this said the route emits `bcc_hall_primary_changed`; no code emits it.)*
+- **Mapping:** Writes the `bcc_primary_hall_group_id` usermeta pointer (singleton — one Hall per user). *(Corrected in v1.273, F-664: this said the route emits `bcc_hall_primary_changed`; no code emits it.)*
 
 #### `DELETE /bcc/v1/me/halls/primary`
 
@@ -3683,11 +3683,11 @@ Clear the user's primary-Hall pointer. Note the path is bare `/primary`
 `bcc_primary_hall_group_id` usermeta value.
 
 - **Auth:** Bearer
-- **Response 200:** `{ "ok": true, "group_id": null }` *(corrected in v1.NEXT, F-664: this showed `{ "cleared": true }`, which the route has never sent)*
-- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429, the per-account bucket for self-scoped writes, §1.4.4) · `bcc_forbidden` (403, `account_suspended`, from the one write gate; see `GET /auth/session`). *(The last two added in v1.NEXT, F-664.)*
+- **Response 200:** `{ "ok": true, "group_id": null }` *(corrected in v1.273, F-664: this showed `{ "cleared": true }`, which the route has never sent)*
+- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429, the per-account bucket for self-scoped writes, §1.4.4) · `bcc_forbidden` (403, `account_suspended`, from the one write gate; see `GET /auth/session`). *(The last two added in v1.273, F-664.)*
 - **Mapping:** Deletes the `bcc_primary_hall_group_id` usermeta pointer (if any).
   Idempotent — calling when no primary is set still returns the same 200.
-  *(Corrected in v1.NEXT, F-664: this said the route emits
+  *(Corrected in v1.273, F-664: this said the route emits
   `bcc_hall_primary_changed`; no code emits it.)*
 
 #### Hall detail page — composition note (no new REST surface)
@@ -3704,7 +3704,7 @@ No `/bcc/v1/halls/:slug/feed` endpoint exists or is planned. The two read calls 
 
 **`GET /bcc/v1/halls/:slug` chain-content preview.** The detail response carries
 every key of a `GET /halls` item **except `card`**, plus two preview lists
-*(corrected in v1.NEXT, F-664: this said "same keys"; the detail has never
+*(corrected in v1.273, F-664: this said "same keys"; the detail has never
 carried `card`)*:
 
 ```json
@@ -7814,7 +7814,7 @@ Create a plain (non-gated, non-Hall) PeepSo group owned by the viewer. (Join/lea
 
 #### `GET /bcc/v1/halls/:slug`
 
-Single Hall detail (auth-optional). Every key of a `/halls` directory row except `card`, plus `validators`, `collections` and `chain_profile` (§4.7 composition note). *(Corrected in v1.NEXT, F-664: this said "same item shape as the `/halls` directory rows".)* The Hall's page (`/communities/[slug]`) also composes `GET /groups/:slug` + `GET /groups/:id/feed` (§4.7 composition note).
+Single Hall detail (auth-optional). Every key of a `/halls` directory row except `card`, plus `validators`, `collections` and `chain_profile` (§4.7 composition note). *(Corrected in v1.273, F-664: this said "same item shape as the `/halls` directory rows".)* The Hall's page (`/communities/[slug]`) also composes `GET /groups/:slug` + `GET /groups/:id/feed` (§4.7 composition note).
 
 - **Auth:** Anonymous OR Bearer.
 - **Path:** `slug` — `[a-z0-9][a-z0-9-]{0,99}`, required.
@@ -7825,7 +7825,7 @@ Single Hall detail (auth-optional). Every key of a `/halls` directory row except
   The example is abbreviated: `validator_count`, `collection_count`, `validators`, `collections` and `chain_profile` are always present too (§4.7). `chain` comes from the `_bcc_chain_tag` meta FK (`null` when absent). `viewer_membership` carries `is_primary` (Halls own the primary pointer; unlike §4.7.5). `hall_kind` and `topic` *(v1.260)* follow the `GET /halls` rule; a topic Hall has `chain: null`, `chain_profile: null` and empty `validators` / `collections`.
 - **Errors:** `bcc_invalid_request` 400 (empty slug) · `bcc_not_found` 404
 - **Cache:** anon → `public, max-age=300`; authed → `private, no-store`.
-- **Mapping:** `HallsEndpoint::showBySlug` → `HallsService::getHall` (`PeepSoGroupRepository::findHallBySlug` + `findUserMemberships` + `bcc_primary_hall_group_id`). *(Corrected in v1.NEXT, F-664: this named `findOneBySlug`.)*
+- **Mapping:** `HallsEndpoint::showBySlug` → `HallsService::getHall` (`PeepSoGroupRepository::findHallBySlug` + `findUserMemberships` + `bcc_primary_hall_group_id`). *(Corrected in v1.273, F-664: this named `findOneBySlug`.)*
 
 #### `GET /bcc/v1/entities/:target_kind/:target_id/reviews`
 
@@ -10557,7 +10557,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — documentation correction — the Hall leave, primary and detail routes describe what they send (F-664)
+### v1.273 — documentation correction — the Hall leave, primary and detail routes describe what they send (F-664)
 
 No behaviour change. The §4.7 sections for leaving a Hall, setting and clearing the primary Hall, and the Hall detail described responses, errors and events that the routes have never had. They now describe the implementation, which is the intended behaviour.
 
