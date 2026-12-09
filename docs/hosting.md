@@ -63,6 +63,18 @@ every repo.
   notification centre is built on them (F-652, private tracker). Don't add
   PeepSo's `?peepso_process_*` cron URLs either; the front-end gate redirects
   them.
+- **BCC logs** sit outside each site's web root. bcc-core's `Logger` writes
+  `bcc-<secret>.log`. The name carries a per-site secret, so glob it
+  (`bcc-*.log`) and never print or paste it.
+  - **Production:** `~/domains/<site>/bcc-logs`. That's the Logger's
+    default, `dirname(ABSPATH)/bcc-logs`.
+  - **Staging:** `~/logs/bcc-stage`, set by `BCC_LOG_DIR`. Staging needs the
+    override because its install sits inside production's web root, so the
+    default directory would land there.
+  - The Logger tries `BCC_LOG_DIR` first, then the default, then
+    `wp-content/bcc-logs` if the default is not writable (bcc-core
+    `src/Log/Logger.php`). A log found under `wp-content/` means the first
+    two failed; treat it as a fault.
 - **Server tooling limits.** `wp db query` and other WP-CLI commands that
   spawn processes fail (`proc_open` is disabled). Use `wp eval-file` or the
   `mysql` client directly.

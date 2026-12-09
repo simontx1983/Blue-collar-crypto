@@ -221,5 +221,6 @@ For incidents involving wallet linking, on-chain fraud, or holder-group abuse, c
 - [GOLDEN_PATHS.md](GOLDEN_PATHS.md) — full verification doctrine, 14 sections, copy-paste commands.
 - [pattern-registry.md](pattern-registry.md) — what canonical implementations live where (Search, Trust, Onchain, Disputes…).
 - [cron-registry.md](cron-registry.md) — all scheduled hooks + intervals.
+- [hosting.md](hosting.md), "The server account": the server layout, where each site's BCC logs are, how WP-Cron runs, and what never to switch on in the hosting panel.
 - [api-contract-v1.md](api-contract-v1.md) — REST envelope + error code reference.
 - [validator-messaging-rollout.md](validator-messaging-rollout.md) — gated staging procedure for enabling validator messaging (kill-switch is OFF by default).
