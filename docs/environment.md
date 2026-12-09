@@ -187,7 +187,7 @@ It gets a column here for that reason.
 | Concern | local | **CI** | staging | production |
 |---|---|---|---|---|
 | Stack | Local by Flywheel — nginx 1.26.1, MySQL 8.0.35 | `ubuntu-latest` + `shivammathur/setup-php` | LiteSpeed on Hostinger | LiteSpeed on Hostinger |
-| PHP | site **8.3.29**; ⚠ the `php` on PATH is **8.2.30** | **varies by repo** — `bcc-core` 8.3, `bcc-trust` + `bcc-search` 8.2 | **8.5.13** (since 2026-12-09; 8.3.30 before) | **8.5.13** (since 2026-12-09; 8.3.30 before) |
+| PHP | site **8.3.29**; ⚠ the `php` on PATH is **8.2.30** | **8.3** in all three plugin repos (`ci.yml`); the umbrella guards run 8.2 | **8.5.13** (since 2026-12-09; 8.3.30 before) | **8.5.13** (since 2026-12-09; 8.3.30 before) |
 | Object cache | Redis drop-in present | none | — | — |
 | Redis | optional | none | recommended; mind the `WP_REDIS_TIMEOUT` gotcha | recommended; same gotcha |
 
@@ -200,7 +200,7 @@ It gets a column here for that reason.
 > before it can run the suite.
 >
 > ⚠ **Since the 2026-12-09 hosting move the remotes run 8.5.13**, so local (8.3)
-> and CI (8.2/8.3) no longer match the servers' minor version. The rest of this
+> and CI (8.3; umbrella guards 8.2) no longer match the servers' minor version. The rest of this
 > note describes the state before the move.
 >
 > **Local's PHP minor version now matches the remotes** (local was 8.2.30 until the
@@ -214,7 +214,7 @@ It gets a column here for that reason.
 
 > ⚠ **Superseded on 2026-12-09:** both remotes now run PHP **8.5.13** (hosting
 > move). The 8.2-vs-8.3 analysis below is history; the open gap is now CI
-> (8.2/8.3) against the servers (8.5).
+> (8.3 in all three plugin repos; umbrella guards 8.2) against the servers (8.5).
 
 ⚠ **This section was audited in 2026-08 and three of its findings had gone stale
 by 2026-11-19.** They are corrected below; the reasoning that follows them was
