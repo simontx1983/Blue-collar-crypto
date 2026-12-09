@@ -23,7 +23,9 @@ This page connects them and records what was verified on 2026-11-25. Where those
 | Staging | `app.stage.bluecollarcrypto.io` on Vercel [no staging branch is known or confirmed] | `stage.bluecollarcrypto.io` (Hostinger, LiteSpeed). **Not split**: one host | plugins deploy automatically when CI on `main` is green |
 | Production | `bluecollarcrypto.io` on Vercel | `cms.bluecollarcrypto.io` (Hostinger, LiteSpeed, MariaDB 11.8) | plugins: manual dispatch. Frontend: every merge to `main` |
 
-**Runtime.** Production and staging run PHP 8.3. CI pins PHP 8.3 for all three plugins. The umbrella guards run on PHP 8.2.
+**Hosting.** Production and staging WordPress moved to a new Hostinger plan on 2026-12-09, with the same layout in one account. The rules that came out of the move are in [`hosting.md`](../hosting.md) ("The server account"): never use hPanel's Git deployments, keep the CDN off for `cms.` and `stage.`, how WP-Cron runs, and why PeepSo's own background jobs stay off. The deploy secrets are environment secrets ([`deploy-runbook.md`](../deploy-runbook.md), "Secrets").
+
+**Runtime.** Production and staging run PHP 8.5 (since the 2026-12-09 move; 8.3 before). CI pins PHP 8.3 for all three plugins, so CI does not yet test on the version the servers run. The umbrella guards run on PHP 8.2.
 
 **Environment identity.** `BCC_ENV` uses a closed set of values ([`environment.md`](../environment.md)). `/bcc/v1/internal/identity` and the scheduled `site-url-guard` workflow catch a database restored into the wrong environment.
 
@@ -62,6 +64,18 @@ Merging to a plugin's `main` triggers CI. On success, the `Deploy` workflow rsyn
 ### Production (manual) [VERIFIED]
 
 `Deploy` is run with `workflow_dispatch`, `environment=production`, from `main`, with an `expected_sha` input.
+- **A production dispatch of `Deploy` waits for the owner** (since 2026-12-01). Each plugin's `production` environment has the owner as its required reviewer, and only protected branches (`main`) may use it.
+  - The dispatch waits at "Review deployments" until the owner approves it on the run page or in the GitHub mobile app.
+  - All agents share the owner's GitHub account, so **agents never approve a pending deployment, by any route**: API, CLI, script or browser.
+  - **Environment rules** (reviewers, branch policies, wait timers) are changed only by the owner, in the GitHub UI.
+  - **Environment secrets and variables** are set only by ops, with the owner's explicit approval for that action (gate 5). Ops uses `gh secret set NAME --env <env> < file`, never `gh api`, so no value appears on a command line or in a log.
+  - The Bash/PowerShell hook blocks approvals and environment writes through `gh api` (REST and GraphQL), `curl`, `wget` and `Invoke-RestMethod`/`Invoke-WebRequest`. That includes calls made through `cmd`, `powershell`/`pwsh`, `bash -c`, `eval`, `Invoke-Expression`, `gh alias` and command substitutions.
+  - GraphQL queries it can't read are blocked too: a pipe, a redirect, an unreadable file, a command substitution, or an unquoted heredoc that the shell fills in.
+  - The hook requires literal Actions item IDs for `gh api` writes except DELETE. Use `gh run rerun` and `gh run cancel` with variable run IDs. The hook checks commands passed through runners with grouped short options.
+  - The rule still binds where the hook can't see.
+  - When a deploy is waiting, post the run URL to the owner and wait. An agent may cancel its own mistaken dispatch with `gh run cancel <id>`.
+  - `prevent_self_review` is deliberately off: with one shared account it would make every deploy unapprovable.
+  - Staging is unchanged and still deploys automatically after green CI on `main`.
 - The workflow refuses unless `expected_sha` equals the checked-out `main` tip. It is an assertion, not a selector: **a release is always `main`'s tip**, and you cannot deploy an older SHA.
 - Consequence: **anything merged to a plugin's `main` ships with the next production dispatch**, whatever that dispatch was meant for. Merge with that in mind, and freeze plugin merges while a release is being cut.
 
@@ -79,7 +93,7 @@ The specific gates for each release are tracked privately by the maintainers. Th
 2. **Staging is green.** The same SHAs are on staging, and staging checks pass. For releases touching wallets, disputes or sign-in, a human runs the relevant end-to-end smoke test on staging with test accounts.
 3. **Back up.** A pre-deploy database dump is mandatory and is the rollback point. The deploy workflow takes no backup.
 4. **Get the owner's approval** for this release.
-5. **Dispatch** core, then search, then trust. Each dispatch passes its `expected_sha`, and each health probe must pass before the next plugin.
+5. **Dispatch** core, then search, then trust. Each dispatch passes its `expected_sha`, then waits for the owner to approve it in GitHub ("Review deployments"). Each health probe must pass before the next plugin.
 6. **Schema.** If any trust schema file's normalised hash changed, `dbDelta` runs on the first request ([DATABASE.md](DATABASE.md)). Watch for the version being stamped.
 7. **Caches.** Purge where the release notes say to: an object-cache group or tag, or the LiteSpeed cache on `cms.`. A stale persistent object cache can make the schema installer re-run on every request, so flush it on upgrade ([`testnet-deploy-checklist.md`](../testnet-deploy-checklist.md), caching section).
 8. **Read-only post-checks.** Health endpoint, probes, and the specific checks named in the release notes.

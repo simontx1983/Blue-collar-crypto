@@ -48,7 +48,9 @@ As of 2026-11-25, every agent works through the **same GitHub account**, and Git
 | Rule | Enforced by |
 |---|---|
 | Required CI checks must pass on `main`; no force-push or deletion of `main`, admins included | **GitHub (mechanical)**, via branch protection |
-| PR before merge; independent review; two reviews for bcc-frontend; reviewer ≠ implementer; merge order; contract numbering; owner approval before production; high-risk approval | **This procedure.** Binding on every agent, but not mechanically enforced |
+| A production dispatch of the `Deploy` workflow waits for the owner's approval; only `main` may use the `production` environment | **GitHub (mechanical)**, via the `production` environment's required reviewer and branch policy, plus a hook that stops agents approving for the owner ([DEPLOYMENT.md](DEPLOYMENT.md)) |
+| Pushes containing a secret format GitHub recognises are blocked | **GitHub (mechanical)**, via secret scanning push protection on all five repos. It doesn't catch arbitrary passwords or custom keys. Never bypass a block: change the content instead |
+| PR before merge; independent review; two reviews for bcc-frontend; reviewer ≠ implementer; merge order; contract numbering; the owner's go-ahead for a release; high-risk approval | **This procedure**, with `scripts/review-record-check.php` as the coordinator's pre-merge check. Binding on every agent |
 
 The project owner may introduce separate identities for agents, after which GitHub could enforce some of these too. Until then, a formal GitHub "Approve" isn't possible from the shared account. Reviews are recorded as PR comments in the format below, and the coordinator checks them before merging.
 
@@ -56,7 +58,7 @@ The project owner may introduce separate identities for agents, after which GitH
 
 You **must** have the project owner's explicit approval, for the specific action, at the time, before any of these:
 
-1. **Deploying plugins to production:** any production dispatch.
+1. **Deploying plugins to production:** any production dispatch. GitHub also holds each dispatch until the owner approves it ("Review deployments"); agents never approve it for him.
 2. **Merging a high-risk `bcc-frontend` change.** A frontend merge deploys to production immediately, so it needs the owner's approval when it touches any of:
    - authentication or sessions;
    - authorisation or permissions;
@@ -76,6 +78,7 @@ You **must** have the project owner's explicit approval, for the specific action
    - closing someone else's PR;
    - removing worktrees you didn't create.
 5. **Changing configuration:** CI, branch protection or rulesets, deploy workflows or environments, secrets, or hosting.
+   - Standing exception (owner, 2026-12-01): a Dependabot PR that changes only the version reference of an action already in use may be merged after an independent review. Deploy workflows are excluded and always need the owner's OK. See [CONVENTIONS.md §5 "Dependency updates"](CONVENTIONS.md#dependency-updates).
 6. **Product decisions:**
    - anything in [PROJECT.md](PROJECT.md) "Open product questions";
    - anything that reverses [DECISIONS.md](DECISIONS.md);
@@ -146,6 +149,30 @@ All agents share one GitHub account, so a review is a PR comment (`gh pr comment
 The comment then lists the findings (`file:line | severity | problem | fix`), what was verified and how, and what was NOT verified.
 - An APPROVE counts only for the SHA it names. A new push needs a new review of the delta.
 - The coordinator checks before merging that the required reviews exist, at the merge SHA, from agents other than the implementer.
+  - **Before every merge,** run `php scripts/review-record-check.php <repo> <pr>` from the umbrella. Merge only on PASS, with the `gh pr merge … --match-head-commit <sha>` command it prints. Exit 1 or 2 means don't merge.
+  - **Only reviews posted on the PR count.** A review passed between sessions, in chat or in a handoff note counts once it is posted on the PR as a new comment whose **first line** is the header above. A preface line or a blockquote doesn't count.
+  - **Posting a review:**
+    - **Post it as a PR comment** (`gh pr comment`), from the shared account. Comments by accounts without write access are ignored.
+      - A header posted as a GitHub PR review (`gh pr review`) fails the check whatever its verdict.
+      - To fix that, post the review as a comment, then prefix the PR review's body with `Superseded:` (`gh api -X PUT repos/<owner>/<repo>/pulls/<n>/reviews/<id> -f body=…`). A submitted PR review can't be deleted.
+    - Each reviewing session uses its own name in the header (e.g. `Claude subagent reviewer-2 (Anthropic)`); two reviews under one name count as one reviewer.
+    - **Never edit a posted review, not even to fix a typo.** Post a new one instead.
+      - An edited review fails the check, whatever it says, until its first line is prefixed with `Superseded:` (or it is deleted).
+      - So does a review edited into something that is no longer a header (strikethrough, a quote, a prefix word). `Superseded:` is the only way to withdraw one.
+      - Don't put task-list checkboxes in a review comment: ticking one is an edit.
+      - Hiding a review on GitHub (Hide → Outdated) also counts as superseding it.
+      - Only the review's author, or the coordinator on the author's word, supersedes or hides it. The check lists every superseded or hidden header it skipped.
+    - **A first line that looks like a review header but doesn't match the format fails the check.** Looks like means:
+      - `Review: <kind>`, `Review (<kind>)` or `<kind> review`;
+      - in bold (even `**Review**:`), italic, HTML bold, plain or as a heading, optionally after an emoji;
+      - followed by a separator (`·`, `|` or a dash), an upper-case verdict or `@ <sha>`.
+
+      A correct review posted later under the same name and kind supersedes the bad one. One whose last `@ <sha>` is an older head is stale. Otherwise mark it `Superseded:`.
+
+      Prose such as `Review: independent reviewer asked …` or `**Review response:**` is not a header. Don't start other comments with a header shape (e.g. `Review: independent · waiting …`): they block like a malformed review.
+  - **bcc-frontend** needs two `independent` approvals from differently named reviewers. Other kinds (security, architecture, QA) are extra.
+  - **The check reads the implementer from the Handoff section's `**Implementer:**` list item.** It must appear once, and not as the template placeholder.
+  - **It can't tell whether a change is high-risk.** The owner's approval for those is still checked by hand ("Approval gates").
 
 ## Handing off (either direction)
 

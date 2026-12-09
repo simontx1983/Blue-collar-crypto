@@ -52,7 +52,9 @@ cache-isolation leak, since the `.htaccess` bypass (§1.3) is a *LiteSpeed-at-or
 rule. **The CDN was disabled 2026-08-19**; `cms.` now resolves to the same origin
 IP as the apex and staging and returns `Server: LiteSpeed`. Risk closed by
 removal rather than mitigation. Re-check with `curl -sI` after any hPanel change
-that could re-enable it.
+that could re-enable it. **That happened on 2026-12-09:** attaching the domains on
+the new hosting plan switched the CDN on for `cms.` and the apex. It was disabled
+again and opted out the same day ([hosting.md](hosting.md), "The server account").
 
 ### The headless split — read this before touching `rest_url()`
 

@@ -21,6 +21,7 @@
 
 # Allow only these top-level paths
 !/.gitignore
+!/.gitattributes
 !/CLAUDE.md
 !/AGENTS.md
 # README.md was tracked without ever being negated (force-added, like the

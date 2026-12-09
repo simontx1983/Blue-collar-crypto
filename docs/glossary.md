@@ -274,7 +274,7 @@ Prop-1017 migration to the Cosmos Hub; its CW-721 collections now live on the
 
 ## 11. Verification
 
-Three identity-proof signals, all under `UserViewService::getProfile`.
+Three identity-proof signals: `UserViewService::getSummary` builds them for the member card, and `MemberProfileComposer` for the full profile.
 
 | Term | What it is in code | Backing code |
 |---|---|---|

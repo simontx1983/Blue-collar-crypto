@@ -26,6 +26,10 @@ These docs are canonical on GitHub at <https://github.com/simontx1983/Blue-colla
 2. [`docs/ai/HANDOFF.md`](docs/ai/HANDOFF.md): roles, approval gates, and how to start, hand off and pick up work.
 3. [`docs/ai/CONVENTIONS.md`](docs/ai/CONVENTIONS.md): coding rules, git/PR rules, tests, traps.
 4. [`docs/ai/CURRENT_STATE.md`](docs/ai/CURRENT_STATE.md): what's in flight. Don't collide with it.
+5. [`.claude/skills/ast-grep/SKILL.md`](.claude/skills/ast-grep/SKILL.md): structural code search (hooks, REST routes, `$wpdb` and `fetch` call shapes) with `ast-grep`, for any agent. It also says when to use the LSP (Claude Code only) or plain `rg` instead.
+6. When you hit a failing test, red CI or unexpected behaviour: [`.claude/skills/systematic-debugging/SKILL.md`](.claude/skills/systematic-debugging/SKILL.md), root cause before fix.
+7. When review findings land on your PR: [`.claude/skills/receiving-code-review/SKILL.md`](.claude/skills/receiving-code-review/SKILL.md), check each one against the code before changing anything.
+8. Before changing a REST route, a frontend API client function or a hook: [`scripts/impact/README.md`](scripts/impact/README.md). `php scripts/impact/bcc-impact.php route|client|hook …` shows what else it touches (callers in `src/lib/api`, contract heading, registration, cross-plugin listeners) and what it can't resolve. `… tests --diff <repo>:<file>` (or `<repo:path | symbol | route | hook>`) lists candidate tests across all repos in tiers, with reasons and commands. Run the `run-now` command locally first. When the change alters behaviour other code relies on (not a pure refactor), also run the `run-now + worth-running` command. Read the Unresolved list: `target-not-found`, `php-caller-not-followed`, `ts-hop-cap` and `suite-bootstrap` mark where the map stopped. It suggests; CI still runs every suite.
 
 ## Non-negotiable rules
 
@@ -35,7 +39,7 @@ These docs are canonical on GitHub at <https://github.com/simontx1983/Blue-colla
    - Never commit to `main`.
    - Never switch branches in the shared checkouts: the plugin directories, `bcc-frontend/` and the umbrella root.
 3. **Review and approval** ([HANDOFF.md](docs/ai/HANDOFF.md)).
-   - Every PR gets an independent review from an agent that didn't write it (two for bcc-frontend), recorded as a PR comment in the standard format. The coordinator merges.
+   - Every PR gets an independent review from an agent that didn't write it (two for bcc-frontend), recorded as a PR comment in the standard format. A review passed between sessions doesn't count until it is posted on the PR. The coordinator merges only after `php scripts/review-record-check.php <repo> <pr>` passes.
    - **The project owner's explicit approval for that specific action is required for:**
      - plugin production deploys;
      - high-risk frontend merges (auth, permissions, wallets, financial, sensitive member data, security);
@@ -55,7 +59,7 @@ These docs are canonical on GitHub at <https://github.com/simontx1983/Blue-colla
 7. **Contract changes.**
    - A REST response change updates the PHP builder, the contract (as `v1.NEXT`) and `bcc-frontend/src/lib/api/types.ts` together.
    - A PR that adds a route merges immediately before its contract PR.
-8. **Git.** Never force-push a pushed branch; never skip hooks; no closing keywords in commit messages (write "Relates to #N"); never delete `*/dev-*` branches; quote SHAs only from printed output.
+8. **Git.** Never force-push a pushed branch; never skip hooks; never `gh pr merge --admin` or change branch protection; no closing keywords in commit messages (write "Relates to #N"); never delete `*/dev-*` branches; quote SHAs only from printed output. Claude Code enforces the bypass rules with a hook; Codex follows them by convention.
 9. **Product principles.** Never about price. No streak or nudge copy. No public verification, claim or join dates. Never show wallet addresses to other users. See [PROJECT.md](docs/ai/PROJECT.md) and [DECISIONS.md](docs/ai/DECISIONS.md), and don't reverse a decision without the owner.
 
 ## Checks to run before pushing
@@ -67,8 +71,10 @@ The development PC is shared, so run only the checks that touch your change, **o
 | Any PHP plugin | `php -l <changed files>`; `composer test -- --filter <TouchingTest>` |
 | bcc-trust | `bash scripts/phpstan-local.sh <changed path>`. Not `composer phpstan`: that is whole-tree, and it dirties the tracked `vendor/`. Also `bash scripts/arch-guardrails.sh bcc-trust` (check it prints "Scanning bcc-trust") |
 | bcc-frontend | `npm run typecheck`; `npm run lint` (this is `next lint`, not `npx eslint`); `npm test -- <touching test files>` |
-| Operator-facing copy (frontend or PHP strings) | `bash scripts/cadence-pressure-guard.sh` from the umbrella root, before merging |
+| Operator-facing copy (frontend or PHP strings) | `bash scripts/cadence-pressure-guard.sh` from the umbrella root, before merging. From a branch worktree it reads nothing unless you point it at the checkout: `BCC_FRONTEND_DIR=/path/to/worktree bash scripts/cadence-pressure-guard.sh`. It prints a per-path file count and refuses when a path resolves to none |
 | Umbrella docs or contract | `php scripts/contract-parity-guard.php`, `php scripts/schema-drift-guard.php`, `php scripts/subsystem-count-guard.php`. They need the plugin trees under `app/public/wp-content/plugins/`, and exit 2 without them |
+
+**Keep the whole test output and the real exit code.** Run tests, lint and type checks through the umbrella's `scripts/run-logged.sh`: `bash <umbrella>/scripts/run-logged.sh <label> -- <command>`. It saves the complete output to `~/.agent-logs/<repo>/` (outside every repo), prints the last lines and a `run-logged: exit=<code> … log=<path>` verdict line, and exits with the command's own status. Read or grep the log for failures. Never pipe test output into `tail` or `head`: the pipeline reports tail's exit status, not the test's.
 
 The plugins commit `vendor/` built without dev tools, so a local `composer install` for tests dirties tracked `vendor/composer/*` files. Restore them before committing with `git checkout -- vendor && git clean -fd vendor`, and never run `composer dump-autoload` ([CONVENTIONS.md §7](docs/ai/CONVENTIONS.md#7-testing)).
 
@@ -78,7 +84,7 @@ Codex gets no automatic hooks, so also check that you have not edited `vendor/`,
 
 Before you stop:
 1. Push every branch.
-2. Fill in the **Handoff** section of each PR ([template](docs/ai/HANDOFF.md#handing-off-the-handoff-section)).
+2. Fill in the **Handoff** section of each PR ([template](docs/ai/HANDOFF.md#the-handoff-section-every-pr-update-it-every-time-you-stop)).
 3. Update `docs/ai/CURRENT_STATE.md` if a workstream changed.
 4. Leave a clean worktree.
 

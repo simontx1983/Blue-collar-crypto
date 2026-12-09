@@ -39,7 +39,7 @@ turns them into SQL. The pieces:
 `PeepSoBlockRepository::getBlockedIds/getBlockerIds`,
 `HiddenActivityRepository::getAllHiddenIds`,
 `ReputationRepository::getCautionAndRiskyUserIds`,
-`PeepSoGroupRepository::getNonOpenGroupIds/getUserMemberGroupIds`.
+`PeepSoGroupRepository::getNonOpenGroupIdsStrict/getUserMemberGroupIds`.
 
 **NOT reusable:** the *combining logic* (which lists apply to which surface) lives
 inside `FeedRankingService`'s method bodies, and the per-post `public_all` gate is
@@ -340,12 +340,16 @@ viewer-**dependent** gate: author **blocks** (both directions).
      (`peepso_group_privacy = 0`)** *and* `_bcc_post_visibility = 'public_all'`.
    - Non-group posts appear as before (subject to blocks/status/hidden).
    - So the content vertical DOES need the non-open group set —
-     `PeepSoGroupRepository::getNonOpenGroupIds()` (generation-cached) — and drops
+     `PeepSoGroupRepository::getNonOpenGroupIdsStrict()` (generation-cached) — and drops
      any candidate whose post's `peepso_group_id` is in that set. This is the one
      visibility input the *global* feed path does not use (per Note B consequence
      1); Policy B reintroduces it **for search only**. It stays viewer-independent
      (group privacy is not per-viewer), so it does not change the cache-scope
      reasoning in Decision 4 (blocks remain the only per-viewer variance).
+   - ⚠ That reader is the **strict** variant: it answers `null` when it cannot
+     read the set, and a caller must then **fail closed** rather than treat the
+     unknown as "no non-open groups" — an empty set would admit every group
+     post.
 
    **~~Content-search visibility matrix under Policy B (STRICTER)~~ [SUPERSEDED
    2026-07-22]** — under the "public_all wins" decision, content search **mirrors

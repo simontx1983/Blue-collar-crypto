@@ -1,0 +1,22 @@
+# ast-grep rule pack for the BCC repos: REPORTING MODE.
+#
+# Every rule here is severity `hint`, `info` or `warning`. None blocks a merge.
+# A rule is promoted to enforcement only after its precision has been
+# measured on the real code and found reliable (see scripts/ast-grep/README.md).
+#
+# Run the pack:   bash scripts/ast-grep-report.sh            (counts per rule)
+# Rule tests:     ast-grep test -c scripts/ast-grep/sgconfig.yml --skip-snapshot-tests
+#
+# These rules do NOT repeat checks that already exist:
+#   - raw $wpdb outside repositories, SELECT *, unbounded queries:
+#     bcc-trust scripts/arch-guardrails.sh
+#   - credential values reaching an output: bcc-trust scripts/endpoint-exposure-guard.php
+#   - REST routes vs the contract: scripts/contract-parity-guard.php
+
+ruleDirs:
+  - rules
+testConfigs:
+  - testDir: rule-tests
+languageGlobs:
+  # Parse .ts with the TSX grammar so one rule covers .ts and .tsx.
+  tsx: ["*.ts", "*.tsx"]
