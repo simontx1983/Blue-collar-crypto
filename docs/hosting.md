@@ -30,7 +30,7 @@ Since bcc-trust #761, every signed-out non-BCC `/wp-json/` request answers
 Production (`cms.`) and staging (`stage.`) moved to a new Hostinger hosting
 plan on 2026-12-09. The layout did not change: both sites live in one
 account, production in `domains/<site>/public_html` and staging in
-`public_html/stage`. Plugin deploys reach them only through each plugin
+`domains/<site>/public_html/stage`. Plugin deploys reach them only through each plugin
 repo's `Deploy` workflow ([deploy-runbook.md](deploy-runbook.md)). The
 server address, account user and SSH port are private and are kept out of
 every repo.
