@@ -3604,23 +3604,23 @@ reimplement these as a per-Hall lookup — that is an N+1 across the default 20-
 Join a Hall. The join/leave verb is `/membership` — same path, two methods.
 
 - **Auth:** Bearer
-- **Body:** `{ "set_as_primary": false }` (optional, default false)
-- **Response 201:**
+- **Body:** none. *(Corrected in v1.NEXT, F-659: this listed a `set_as_primary` flag, which the route has never read. To make a Hall primary, use `POST /me/halls/:id/primary`.)*
+- **Response 200** *(corrected in v1.NEXT, F-659: this showed a 201 with `joined`, `hall` and `celebration`, which the route has never sent)*:
   ```json
   {
-    "joined": true,
-    "hall": { "...": "Hall view-model" },
-    "celebration": {
-      "kind": "mid",
-      "label": "Joined Cosmos Hall.",
-      "icon": "hall-badge",
-      "rarity_tint": null
+    "ok": true,
+    "group_id": 4231,
+    "viewer_membership": {
+      "is_member": true,
+      "is_primary": false,
+      "joined_at": "2026-12-09T13:00:00Z"
     }
   }
   ```
+  `joined_at` is PeepSo's join time (ISO 8601, UTC), or `null` when it can't be read. A new join is never primary. Joining a Hall you are already in is idempotent: the same 200 shape, nothing written, `joined_at` the original join time, and `is_primary` `true` when this Hall is already your primary.
 - **Errors:** `bcc_unauthorized`, `bcc_forbidden` (403 — account suspended "Your account is suspended.", the Hall does not accept open membership, or **(v1.129)** the caller is banned from the Hall: "A moderator removed you from this Hall, so you cannot rejoin it."), `bcc_conflict` (already a member), `bcc_rate_limited`
-- **Rate limit:** 10/hour/user
-- **Mapping:** PeepSo group join (`peepso_group_members` insert). Emits `bcc_hall_joined` (§A3 async).
+- **Rate limit:** 10 joins per 60 seconds per member, the same as the holder, delegator and plain group joins. Over it → `429 bcc_rate_limited`. *(Corrected in v1.NEXT, F-659: this said 10/hour/user.)*
+- **Mapping:** `PeepSoGroupWriter::join` (PeepSo's group join, `peepso_group_members`), after the Hall, open-membership and ban checks. *(Corrected in v1.NEXT, F-659: this said the route emits `bcc_hall_joined`; no code emits it. PeepSo's own join action fires.)*
 
 #### `DELETE /bcc/v1/me/halls/:id/membership`
 
@@ -10523,6 +10523,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — documentation correction — `POST /me/halls/:id/membership` describes what the route sends (F-659)
+
+No behaviour change. The Hall join section described a response, a body flag, a rate limit and an event that the route has never had. It now describes the implementation, which is the intended behaviour.
+
+- **Success:** `200` with `{ ok, group_id, viewer_membership: { is_member, is_primary, joined_at } }`, not `201` with `joined`, `hall` and `celebration`. A repeat join returns the same shape.
+- **Body:** none. The documented `set_as_primary` flag was never read; `POST /me/halls/:id/primary` sets a primary Hall.
+- **Rate limit:** 10 joins per 60 seconds per member, as on the holder, delegator and plain group joins. It said 10/hour/user.
+- **Mapping:** no `bcc_hall_joined` event exists; the join goes through `PeepSoGroupWriter::join`.
+- **Clients:** none. The frontend's `JoinHallResponse` already has this shape, and no caller reads a field of the response: each refreshes its reads on success.
 
 ### v1.271 — 2026-12-09 — behavior clarification — weekly digest unsubscribe
 
