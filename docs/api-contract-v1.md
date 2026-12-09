@@ -4000,7 +4000,7 @@ For non-gated, non-Hall PeepSo groups (the residual case: user/system groups cre
   - `bcc_permission_denied` (403):
     - `closed` group: "This community requires admin approval. Visit the group page to request access." *(v1.132: ask with `POST /me/groups/:id/request-join`)*
     - `secret` group, caller already a member: "This community is invite-only." *(v1.99: a non-member gets the 404 above instead; v1.132: an invitee accepts with `POST /me/groups/:id/invite/accept`)*
-  - `bcc_permission_denied` (403) — **(v1.129)** the caller is banned from the group: "A moderator removed you from this community, so you cannot rejoin it." Checked before the write.
+  - `bcc_permission_denied` (403) — **(v1.129)** the caller is banned from the group: "A moderator removed you from this community, so you cannot rejoin it." Checked before the write. **(v1.NEXT, F-662)** It carries `error.data.reason_code: "opt_out_active"`, the code the delegator join sends for the same refusal, so a client tells it from the route's other 403s by the code, never by the message. None of those carries `error.data`.
   - `bcc_unavailable` (503) — the membership write failed (PeepSo unavailable), **or (v1.214) the community's trust minimum could not be read** (a stored minimum that is not a number counts as unreadable), **or (v1.227, F-469) the viewer's own reputation score could not be read**. Fail-closed; nothing was joined; retryable. Same surface as the Halls join. (Before v1.129 a ban also landed here.)
 - **Mapping:** Resolves `GroupContext`; if `type` is `nft` or `hall` rejects (use the dedicated endpoint); for `open` groups calls `PeepSoGroupWriter::join` and honors its verdict — a `false` return is surfaced as `bcc_unavailable`, never as `joined: true`. Closed/secret are not joined here — PeepSo's request-flow / invitation machinery is not replicated by this endpoint.
 
@@ -10556,6 +10556,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — additive — the plain group join's ban refusal carries `reason_code: "opt_out_active"` (F-662)
+
+`POST /me/groups/:id/join` (§4.7.3): the 403 `bcc_permission_denied` for a caller a moderator removed from the group, "A moderator removed you from this community, so you cannot rejoin it.", now sends `error.data.reason_code: "opt_out_active"`. That is the code the delegator join (§4.7.8) already sends for the same refusal.
+- The code, message and status are unchanged.
+- The route's other 403s still carry no `error.data`.
+- **Clients:** branch on `reason_code`, not the message. `opt_out_active` is final: don't offer Join again.
 
 ### v1.273 — documentation correction — the Hall leave, primary and detail routes describe what they send (F-664)
 
