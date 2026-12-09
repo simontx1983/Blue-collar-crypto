@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.270 · 2026-12-09 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.271 · 2026-12-09 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -10523,6 +10523,11 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.271 — 2026-12-09 — behavior clarification — weekly digest unsubscribe
+
+- **`/bcc/v1/digest/unsubscribe` (internal HTML route):** signed-out GET and POST keep the existing signed `uid`, `exp`, and `sig` parameters. An invalid token returns `400`. A saved opt-out, including a repeated request for an already-saved opt-out, returns `200`. If WordPress cannot confirm the preference was saved, the endpoint returns a retryable `503`. Each HTML response uses `Cache-Control: no-store`.
+- **Delivery:** the weekly sender checks the current digest opt-in again before handing a message to the mail transport. This preference affects the weekly digest. Account verification, password resets, and security messages use separate senders.
 
 ### v1.270 — 2026-12-09 — behaviour change (privacy) — the author's per-source figures read "<5" below 5 (F-324)
 
