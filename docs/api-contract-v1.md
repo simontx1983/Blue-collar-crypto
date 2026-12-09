@@ -10577,6 +10577,7 @@ Ships with bcc-trust #974. A client may not render `error.message`, so when two 
 - **`POST /pages/:id/claim`:** a SECRET page the caller may not see answers `404 bcc_not_found`, exactly as a missing page does and as the read routes do. The check runs before the binding and the claim reads, so the route reveals nothing about a page the caller may not see.
 - **Stoke and helpful routes (documentation only):** their error lists now include the `bcc_forbidden` 403 they already sent: a suspended account (the write gate's `account_suspended`), and on `/feed/:id/stoke` and `/feed/:id/helpful` also a post that takes no reactions (`reactions_not_applicable`, an announcement).
 - **Clients:** branch on `error.data.reason_code`, never on the message. `opt_out_active` means "don't offer Join". `hall_not_open` and `not_eligible` are final for now. `account_suspended` shows the suspension notice. No `types.ts` change: no client union covers these error codes.
+
 ### v1.273 — documentation correction — the Hall leave, primary and detail routes describe what they send (F-664)
 
 No behaviour change. The §4.7 sections for leaving a Hall, setting and clearing the primary Hall, and the Hall detail described responses, errors and events that the routes have never had. They now describe the implementation, which is the intended behaviour.
