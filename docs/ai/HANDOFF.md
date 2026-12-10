@@ -119,6 +119,30 @@ The umbrella repo `simontx1983/Blue-collar-crypto` is canonical for cross-projec
 - **Contract:** if you change a REST response, update the contract (`v1.NEXT`) and `bcc-frontend/src/lib/api/types.ts` in the same change set.
 - **Docs:** if your change makes something in `docs/ai/` wrong, fix it in the same PR. If the owner made a decision, add it to [DECISIONS.md](DECISIONS.md).
 
+### Context budget (the 300K rule)
+
+Every call re-sends the whole context, so a long-lived window costs more per
+step the longer it runs; measured over 2026-12-01 to 12-09, the calls made at
+300K tokens or more were under half of all calls and carried most of the
+cache-read volume.
+
+- **At about 300K context, stop and rotate.** Check with `/context`. Write the
+  Handoff section and your ledger line, then continue in a fresh session (or
+  `/clear` after `/rename`). State lives in GitHub and `docs/ai/`, not in the
+  window, so nothing is lost.
+- **Long-lived windows (coordinator, reviewers, ops) set the threshold once per
+  session:** `/autocompact 300k`. A launcher can set it instead with
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000` in that session's environment (the
+  value is a token count, at least 100000). Applying it to a window is the
+  owner's call, through the coordinator.
+- A compaction summary must keep the Handoff fields: PR numbers with printed
+  head SHAs, the exact next action, decisions by whom and when, open questions,
+  worktrees and branches, test results as printed. The read-only
+  `session-state` hook (`.claude/hooks/session-state.mjs`) says so to the
+  compactor and hands the fresh session its ledger line, the coordinator and
+  prod lines and the HOLD marker, so they are not re-read by hand; wiring it
+  is a settings change and needs the owner's approval.
+
 ## The Handoff section (every PR; update it every time you stop)
 
 Use **printed** SHAs (`git rev-parse --short HEAD`), never ones from memory.
