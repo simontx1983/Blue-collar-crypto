@@ -120,6 +120,7 @@ export async function getSearchSuggestions(): Promise<string[]> { return []; }
 export const SearchBox = () => null;
 type SearchResult = { id: string };
 TS);
+    fixture_write($dirs['bcc-frontend'] . '/tailwind.config.ts', 'export default {};');
     $baselines = [];
     foreach ($dirs as $repo => $dir) {
         fixture_git($dir, ['init', '-q']);
@@ -190,6 +191,9 @@ TS);
         && $data['matches'][0]['target'] === 'bcc-trust:includes/database/schema.php');
     [$rc, $data] = run_finder(['file', 'schema', '--repo', 'bcc-trust']);
     expect_case('file search discovers includes path without reading code', $rc === 0 && $data['total_matches'] === 1);
+    [$rc, $data] = run_finder(['file', 'tailwind.config.ts', '--repo', 'bcc-frontend']);
+    expect_case('root source filenames can contain several dots', $rc === 0
+        && $data['matches'][0]['target'] === 'bcc-frontend:tailwind.config.ts');
     [$rc, $data] = run_finder(['symbol', 'ClaimService; echo never-executed', '--repo', 'bcc-trust']);
     expect_case('shell metacharacters remain a literal query', $rc === 1 && $data['matches'] === []);
 

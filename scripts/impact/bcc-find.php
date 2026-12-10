@@ -190,7 +190,7 @@ function find_allowed(string $repo, string $path, bool $symbols = false): bool
         return false;
     }
     $roots = $repo === 'umbrella' ? '~^(scripts/|docs/|bcc-global-library/|AGENTS\.md$|CLAUDE\.md$|README\.md$)~'
-        : '~^(src/|app/|includes/|migrations/|assets/|docs/|scripts/|[A-Za-z0-9_-]+\.(php|ts|md)$)~';
+        : '~^(src/|app/|includes/|migrations/|assets/|docs/|scripts/|[A-Za-z0-9_][A-Za-z0-9_.-]*\.(php|ts|md)$)~';
     return preg_match($roots, $path) === 1
         && preg_match($symbols ? '/\.(php|ts|tsx)$/i' : '/\.(php|ts|tsx|js|mjs|css|md|sh)$/i', $path) === 1;
 }
