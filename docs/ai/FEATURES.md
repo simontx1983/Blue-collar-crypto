@@ -306,7 +306,7 @@ Re-joining:
 **Holder groups.**
 - Config is stored in post meta.
 - Admins approve the creation of closed holder groups.
-- **[PLANNED] Admin intake:** enter the chain and collection contract at the top of `bcc-trust:app/Domain/Onchain/Admin/NftDiscoveryPage.php`, review its collection details, then confirm community creation in that flow ([DECISIONS.md](DECISIONS.md), W10). It reuses the existing validation and approved provisioning services.
+- **[VERIFIED] Admin intake:** enter the chain and collection contract at the top of `bcc-trust:app/Domain/Onchain/Admin/NftDiscoveryPage.php`, review its collection details and safe image link, then confirm community creation in that flow ([DECISIONS.md](DECISIONS.md), W10; trust#986). It reuses the existing validation and approved provisioning services.
 - The opt-out rules are as for groups above.
 
 **Market touchpoint.** The only one is a "Research on marketplace" link: exact canonical URL, domain allowlist, no BCC account data in the URL.
