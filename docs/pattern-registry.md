@@ -798,10 +798,11 @@ The two-counter-class split is intentional and not a §V.17–§V.21 violation �
 
 ## WordPress admin presentation
 
-[PLANNED] Shared administration refresh in core#209 and trust#987, at the
-owner's 2026-12-10 request ([DECISIONS.md P21](ai/DECISIONS.md)). Merge the
-code companions before the documentation companion. The existing wp-admin
-and Next.js admin split remains the boundary ([ARCHITECTURE.md](ai/ARCHITECTURE.md#39-admin-two-surfaces-locked-2026-05-27)).
+[VERIFIED] Shared administration refresh implemented on main in core#209
+and trust#987, at the owner's 2026-12-10 request
+([DECISIONS.md P21](ai/DECISIONS.md)). The refresh reuses the existing Paper
+brand and retains the wp-admin / Next.js admin split
+([ARCHITECTURE.md](ai/ARCHITECTURE.md#39-admin-two-surfaces-locked-2026-05-27)).
 
 - **One owner for the shell and workspace**: `BCC\Core\Admin\AdminTheme`
   (`bcc-core:src/Admin/AdminTheme.php`) scopes shared styling, renders the

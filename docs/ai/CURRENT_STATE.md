@@ -9,9 +9,9 @@ Source revisions checked before this documentation update merges; these are sour
 | Repo | main tip | Notes |
 |---|---|---|
 | umbrella | `c8fe4016` | contract v1.276 recorded (umbrella#506); admin workflow and feature-finder guidance merged (umbrella#526, #525, #522, #524) |
-| bcc-core | `767e9089` | inbound `X-Request-Id` now wins over the legacy alias (core#207); admin actions retain their intended return page (core#208) |
+| bcc-core | `b030bdda` | shared Paper admin presentation, registered-tool navigation and Dashboard launchpad merged (core#209); inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
 | bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
-| bcc-trust | `17a7ea69` | chain-options output and test gaps merged (trust#982, trust#975); contract lookup and community confirmation share the NFT admin screen (trust#986) |
+| bcc-trust | `2d6036f2` | existing admin workflows use the shared Paper components (trust#987); chain-options output and test gaps merged (trust#982, trust#975); contract lookup and community confirmation share the NFT admin screen (trust#986) |
 | bcc-frontend | `71f0d01e` | the validator page's public verification badge merged (FE#424) |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
@@ -28,7 +28,7 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| Existing WordPress admin UI/UX | core#209, trust#987, umbrella#527 | [PLANNED] Owner reopened presentation scope on 2026-12-10 (P21). Codex review_admin_changes (OpenAI) coordinates core's shared Paper shell, native-screen styling and workspace navigation; Codex root (OpenAI) coordinates Trust's existing workflow refinements and this documentation. Implementation, browser QA and independent reviews are in progress. Merge core, then Trust, then the documentation companion; production actions retain their separate owner-approval gates |
+| Existing WordPress admin UI/UX | umbrella#527; core#209 and trust#987 merged | [VERIFIED] Owner reopened presentation scope on 2026-12-10 (P21). The existing Paper brand now covers the WordPress shell, safe native screens and BCC workflows on main. Codex review_admin_changes (OpenAI) coordinated core; Codex root (OpenAI) coordinated Trust and coordinates this documentation. Source checks, synthetic browser QA and independent reviews are recorded on the code PRs. Documentation review and merge remain; production actions retain their separate owner-approval gates |
 
 **bcc-trust (with their contract PRs)**
 
