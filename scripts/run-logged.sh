@@ -5,6 +5,7 @@
 #
 # Usage:
 #   bash scripts/run-logged.sh <label> -- <command> [args...]
+#   bash scripts/run-logged.sh --mask <in> <out>      (mask a file the same way; see below)
 #
 #   bash scripts/run-logged.sh phpunit-rank -- vendor/bin/phpunit tests/Unit/RankTest.php
 #   bash scripts/run-logged.sh vitest-seo -- npx vitest run src/lib/seo
@@ -41,6 +42,33 @@
 # If the log folder is not writable, the command is NOT run (exit 2).
 
 set -uo pipefail
+
+# Mask common credential shapes from $1 into $2. Best effort, not a guarantee.
+# Key and token patterns need a non-word character (or line start) on their
+# left, so ordinary words like "task-queue-..." or "laughs_..." are untouched.
+mask() {
+  sed -E \
+    -e 's/([Aa]uthorization:[[:space:]]*[Bb]earer[[:space:]]+)[A-Za-z0-9._~+\/=-]+/\1[REDACTED]/g' \
+    -e 's/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/[REDACTED_JWT]/g' \
+    -e 's/(^|[^A-Za-z0-9_])(gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}/\1[REDACTED_GITHUB_TOKEN]/g' \
+    -e 's/(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}/\1[REDACTED_API_KEY]/g' \
+    -e 's/(^|[^A-Za-z0-9_])[sr]k_(live|test)_[A-Za-z0-9]{10,}/\1[REDACTED_API_KEY]/g' \
+    -e 's/(^|[^A-Za-z0-9])AKIA[0-9A-Z]{16}/\1[REDACTED_AWS_KEY_ID]/g' \
+    -e 's/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^:\/@[:space:]]+:)[^@\/[:space:]]+@/\1[REDACTED]@/g' \
+    -e 's/([?&]([Aa][Pp][Ii][-_]?[Kk][Ee][Yy]|access_token|token|secret)=)[^&[:space:]"]+/\1[REDACTED]/g' \
+    -e 's/-----BEGIN [A-Z ]*PRIVATE KEY-----.*-----END [A-Z ]*PRIVATE KEY-----/[REDACTED_PRIVATE_KEY]/g' \
+    -e '/-----BEGIN [A-Z ]*PRIVATE KEY-----/,/-----END [A-Z ]*PRIVATE KEY-----/c\[REDACTED_PRIVATE_KEY]' \
+    "$1" > "$2"
+}
+
+# `bash scripts/run-logged.sh --mask <in> <out>`: apply the same masking to a
+# file written by something else (the Bash output hook uses it), so there is
+# one list of credential shapes in the repo. Exit 0 on success, 2 on usage.
+if [[ "${1:-}" == "--mask" ]]; then
+  [[ $# -eq 3 && -r "$2" ]] || { echo "usage: bash scripts/run-logged.sh --mask <in> <out>" >&2; exit 2; }
+  mask "$2" "$3"
+  exit $?
+fi
 
 usage() {
   echo "usage: bash scripts/run-logged.sh <label> -- <command> [args...]" >&2
@@ -81,24 +109,6 @@ if [[ "$days" =~ ^[0-9]+$ ]]; then
   find "$dir" -maxdepth 1 -type f -name '[0-9]*T[0-9]*Z-*.log' -mtime "+$days" -delete 2>/dev/null || true
 fi
 find "$dir" -maxdepth 1 -type f -name '[0-9]*T[0-9]*Z-*.log.partial' -mtime +0 ! -path "$raw" -delete 2>/dev/null || true
-
-# Mask common credential shapes from $1 into $2. Best effort, not a guarantee.
-# Key and token patterns need a non-word character (or line start) on their
-# left, so ordinary words like "task-queue-..." or "laughs_..." are untouched.
-mask() {
-  sed -E \
-    -e 's/([Aa]uthorization:[[:space:]]*[Bb]earer[[:space:]]+)[A-Za-z0-9._~+\/=-]+/\1[REDACTED]/g' \
-    -e 's/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/[REDACTED_JWT]/g' \
-    -e 's/(^|[^A-Za-z0-9_])(gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}/\1[REDACTED_GITHUB_TOKEN]/g' \
-    -e 's/(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}/\1[REDACTED_API_KEY]/g' \
-    -e 's/(^|[^A-Za-z0-9_])[sr]k_(live|test)_[A-Za-z0-9]{10,}/\1[REDACTED_API_KEY]/g' \
-    -e 's/(^|[^A-Za-z0-9])AKIA[0-9A-Z]{16}/\1[REDACTED_AWS_KEY_ID]/g' \
-    -e 's/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^:\/@[:space:]]+:)[^@\/[:space:]]+@/\1[REDACTED]@/g' \
-    -e 's/([?&]([Aa][Pp][Ii][-_]?[Kk][Ee][Yy]|access_token|token|secret)=)[^&[:space:]"]+/\1[REDACTED]/g' \
-    -e 's/-----BEGIN [A-Z ]*PRIVATE KEY-----.*-----END [A-Z ]*PRIVATE KEY-----/[REDACTED_PRIVATE_KEY]/g' \
-    -e '/-----BEGIN [A-Z ]*PRIVATE KEY-----/,/-----END [A-Z ]*PRIVATE KEY-----/c\[REDACTED_PRIVATE_KEY]' \
-    "$1" > "$2"
-}
 
 # Publish $raw as the masked $log. Never leave unmasked output under the final name.
 finalize() {
