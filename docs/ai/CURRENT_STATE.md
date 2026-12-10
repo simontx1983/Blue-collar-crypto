@@ -8,10 +8,10 @@ Source revisions checked before this documentation update merges; these are sour
 
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `77f30ff0` | admin workflow and feature-finder guidance merged (umbrella#526, #525, #522, #524); this update records contract v1.276 (umbrella#506) |
-| bcc-core | `767e9089` | inbound `X-Request-Id` now wins over the legacy alias (core#207); admin actions retain their intended return page (core#208) |
+| umbrella | `c8fe4016` | contract v1.276 recorded (umbrella#506); admin workflow and feature-finder guidance merged (umbrella#526, #525, #522, #524) |
+| bcc-core | `b030bdda` | shared Paper admin presentation, registered-tool navigation and Dashboard launchpad merged (core#209); inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
 | bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
-| bcc-trust | `17a7ea69` | chain-options output and test gaps merged (trust#982, trust#975); contract lookup and community confirmation share the NFT admin screen (trust#986) |
+| bcc-trust | `2d6036f2` | existing admin workflows use the shared Paper components (trust#987); chain-options output and test gaps merged (trust#982, trust#975); contract lookup and community confirmation share the NFT admin screen (trust#986) |
 | bcc-frontend | `71f0d01e` | the validator page's public verification badge merged (FE#424) |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
@@ -24,12 +24,17 @@ Source revisions checked before this documentation update merges; these are sour
 
 Open PRs at the snapshot, grouped by the repo that holds the code. A companion contract or frontend PR is named on the same line. Check `gh pr list -R simontx1983/<repo>` for the live list. These rows are an inventory; current-head approvals and merge checks are recorded on each PR.
 
+**Cross-plugin WordPress admin presentation**
+
+| Workstream | Source PRs | State |
+|---|---|---|
+| Existing WordPress admin UI/UX | core#209, trust#987, umbrella#527 | [VERIFIED] Owner reopened presentation scope on 2026-12-10 (P21). The existing Paper brand now covers the WordPress shell, safe native screens and BCC workflows on main. Codex review_admin_changes (OpenAI) coordinated core; Codex root (OpenAI) coordinated Trust and this documentation. Source implementation, independent reviews and documentation are complete. Source checks and synthetic browser QA are recorded on the code PRs; production actions retain their separate owner-approval gates |
+
 **bcc-trust (with their contract PRs)**
 
 | Workstream | Open PRs | State |
 |---|---|---|
 | wp-admin navigation and NFT community intake | umbrella#526; core#208 and trust#986 merged | [VERIFIED] Codex coordinate_admin_work (OpenAI) coordinated the plugin changes; Codex root implemented same-page admin returns and Codex trace_nft_setup implemented contract lookup and community confirmation at the top of the NFT page. Source checks and independent/security reviews passed. Owner request recorded in W10; any production release needs separate owner approval |
-| Gate-read error contract companion for merged trust#976 | umbrella#506 | Codex root (OpenAI) coordinates after the owner's explicit 2026-12-10 role transfer; Codex coordinate_admin_work (OpenAI) implements. Contract v1.276 records the existing login and comment-setting 503 refusals and their ordering; source code is unchanged |
 | Staff bell, and the member's reason, when the re-check ends a validator owner claim | trust#985, umbrella#516 | in review; the contract merges right after the code |
 | The holder join refusal sends its requirement as data | trust#984, umbrella#515 | in review; the contract merges right after the code |
 | The plain group join's ban refusal carries `reason_code: opt_out_active` | trust#979, umbrella#510 | in review |
