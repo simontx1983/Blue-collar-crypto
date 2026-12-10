@@ -12,8 +12,14 @@
  *   gh run list --commit <head> --json    the PR's CI run; gh run view --log for "HEAD is now at ... Merge <head> into <base>"
  *   php scripts/review-record-check.php   reviews at head, PASS/FAIL, Implementer (reused, not reimplemented)
  *
- * Fail closed: any gh failure exits 2 (nothing is guessed); a PR with no
- * checks, an unknown CI base or a HOLD file is never ready=1.
+ * Fail closed. A failure of `gh pr view` or of the main-ref lookup exits 2
+ * (nothing can be said about the PR). A failure of a secondary call
+ * (compare, checks, run list, run view) prints `unknown` for that fact and
+ * forces ready=no; `gh pr checks` reporting "no checks" is a real state
+ * (checks_total=0, ready=no). A PR with no checks, an unchecked or stale CI
+ * base, a base branch other than main, or any HOLD file present (even an
+ * empty one) is never ready=yes. Frontend rules (Vercel check, no
+ * Co-Authored-By trailer) are decided from the resolved owner/repo name.
  *
  * Test overrides: BCC_GH_CMD (a fake gh), BCC_RRC_CMD (a fake record check).
  */
@@ -67,7 +73,7 @@ function gh(array $args): string
     return $out;
 }
 
-/** gh that may fail: returns [rc, stdout]. */
+/** gh that may fail: returns [rc, stdout, stderr]. */
 function gh_try(array $args): array
 {
     $cmd = gh_cmd();
@@ -78,7 +84,7 @@ function gh_try(array $args): array
     if ($err !== '') {
         fwrite(STDERR, $err);
     }
-    return [$rc, $out];
+    return [$rc, $out, $err];
 }
 
 function json(string $raw, string $what): mixed
@@ -141,7 +147,20 @@ function main(array $argv): int
         }
     }
     $hold ??= $umbrella . '/.claude/state/HOLD';
-    $holdText = is_file($hold) ? trim((string) (fgets(fopen($hold, 'r')) ?: '')) : '';
+    $holdPresent = is_file($hold);
+    $holdText = '';
+    if ($holdPresent) {
+        foreach (preg_split('/\R/', (string) file_get_contents($hold)) ?: [] as $line) {
+            if (trim($line) !== '') {
+                $holdText = trim($line);
+                break;
+            }
+        }
+        if ($holdText === '') {
+            $holdText = 'present';
+        }
+    }
+    $isFrontend = str_ends_with(strtolower($full), '/bcc-frontend');
     $rrc = getenv('BCC_RRC_CMD');
     $rrc = $rrc !== false && $rrc !== '' ? $rrc : sprintf(RRC_DEFAULT, escapeshellarg($umbrella . '/scripts/review-record-check.php'));
 
@@ -168,15 +187,22 @@ function main(array $argv): int
         kv('mergeable', (string) ($view['mergeable'] ?? 'UNKNOWN'));
         kv('merge_state', (string) ($view['mergeStateStatus'] ?? 'UNKNOWN'));
         kv('base_branch', $base);
+        $unknown = []; // facts a secondary gh call could not supply; any of them keeps ready=no
 
         // behind main
         [$rc, $cmp] = gh_try(['api', "repos/{$full}/compare/{$base}...{$head}"]);
         $behind = $rc === 0 ? (int) ((json_decode($cmp, true) ?? [])['behind_by'] ?? -1) : -1;
+        if ($behind < 0) {
+            $unknown[] = 'behind';
+        }
         kv('behind', $behind >= 0 ? $behind : 'unknown');
 
-        // checks
-        [$rc, $raw] = gh_try(['pr', 'checks', (string) $n, '-R', $full, '--json', 'name,state,bucket']);
+        // checks ("no checks reported" is a real state, not a failure)
+        [$rc, $raw, $err] = gh_try(['pr', 'checks', (string) $n, '-R', $full, '--json', 'name,state,bucket']);
         $checks = $rc === 0 ? (json_decode($raw, true) ?? []) : [];
+        if ($rc !== 0 && !preg_match('/no checks reported/i', $err)) {
+            $unknown[] = 'checks';
+        }
         $counts = ['pass' => 0, 'fail' => 0, 'pending' => 0, 'skipping' => 0, 'cancel' => 0];
         $failed = [];
         $vercel = 'n/a';
@@ -204,6 +230,9 @@ function main(array $argv): int
             $baseIsMain = 'unknown';
             [$rc, $runsRaw] = gh_try(['run', 'list', '-R', $full, '--commit', $head, '--json', 'databaseId,name,event,status,conclusion', '--limit', '20']);
             $runs = $rc === 0 ? (json_decode($runsRaw, true) ?? []) : [];
+            if ($rc !== 0) {
+                $unknown[] = 'base_ci_run';
+            }
             $run = null;
             foreach ($runs as $r) {
                 if (($r['event'] ?? '') === 'pull_request' && preg_match('/\bCI\b/i', (string) ($r['name'] ?? ''))) {
@@ -226,6 +255,9 @@ function main(array $argv): int
             } else {
                 kv('base_ci_run', (string) ($run['databaseId'] ?? '?'));
                 [$rc, $log] = gh_try(['run', 'view', (string) ($run['databaseId'] ?? ''), '-R', $full, '--log']);
+                if ($rc !== 0) {
+                    $unknown[] = 'base_ci_head';
+                }
                 if ($rc === 0 && preg_match('/HEAD is now at [0-9a-f]+ Merge [0-9a-f]+ into ([0-9a-f]{7,40})/i', $log, $m)) {
                     $baseCiHead = strtolower($m[1]);
                     $baseIsMain = $mainSha !== '' && str_starts_with($mainSha, $baseCiHead) ? 'yes' : 'no';
@@ -265,7 +297,7 @@ function main(array $argv): int
         $scan = (bool) preg_match('/CROSS-CODEBASE SCAN REPORT/', $body);
         $closing = count($view['closingIssuesReferences'] ?? []);
         $trailer = 'n/a';
-        if ($repo === 'bcc-frontend') {
+        if ($isFrontend) {
             $trailer = 'clean';
             foreach ($view['commits'] ?? [] as $c) {
                 if (preg_match('/co-authored-by/i', (string) ($c['messageBody'] ?? '') . "\n" . (string) ($c['messageHeadline'] ?? ''))) {
@@ -285,7 +317,8 @@ function main(array $argv): int
         kv('handoff_section', $section !== '');
         kv('handoff_sha', $handoffSha !== '' ? $handoffSha : 'missing');
         kv('handoff_stale', $handoffSha === '' ? 'unknown' : (str_starts_with($head, $handoffSha) ? 'no' : 'yes'));
-        kv('hold', $holdText !== '' ? $holdText : 'none');
+        kv('hold', $holdPresent ? $holdText : 'none');
+        kv('unknown', $unknown === [] ? 'none' : implode(',', $unknown));
 
         $isReady = ($view['state'] ?? '') === 'OPEN'
             && !($view['isDraft'] ?? true)
@@ -296,9 +329,11 @@ function main(array $argv): int
             && $trailer !== 'found'
             && $total > 0
             && $counts['fail'] === 0 && $counts['cancel'] === 0 && $counts['pending'] === 0
-            && ($repo !== 'bcc-frontend' || $vercel === 'pass')
-            && ($baseIsMain === 'yes' || $baseIsMain === 'skipped')
-            && $holdText === '';
+            && (!$isFrontend || $vercel === 'pass')
+            && $base === 'main'
+            && $baseIsMain === 'yes'
+            && $unknown === []
+            && !$holdPresent;
         kv('ready', $isReady);
         if ($isReady) {
             $ready++;

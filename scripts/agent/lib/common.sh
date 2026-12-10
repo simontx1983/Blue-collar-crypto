@@ -109,11 +109,16 @@ bcc_lock() {
     BCC_LOCK_DIR="$dir"
     return 0
   fi
-  local pid started
-  read -r pid started < "$dir/owner" 2>/dev/null || { pid=""; started=0; }
+  local pid started alive=0
+  if read -r pid started < "$dir/owner" 2>/dev/null && [[ "$started" =~ ^[0-9]+$ ]]; then
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then alive=1; fi
+  else
+    # No owner file yet: another taker is between its mkdir and its write.
+    # Count it as alive and age the lock by the directory itself, so a
+    # half-written lock is never taken over while it is fresh.
+    pid=""; started="$(stat -c %Y "$dir" 2>/dev/null || echo "$now")"; alive=1
+  fi
   local age=$(( now - ${started:-0} ))
-  local alive=0
-  if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then alive=1; fi
   if (( alive == 1 )) && (( age < max_age )); then
     echo "common.sh: lock '$name' held by pid $pid for ${age}s" >&2
     return 1

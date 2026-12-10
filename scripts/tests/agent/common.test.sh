@@ -45,6 +45,12 @@ bcc_unlock
 mkdir -p "$tmp/logs/locks/demo.lock"; printf '%s %s\n' "$$" "$(date +%s)" > "$tmp/logs/locks/demo.lock/owner"  # live pid, fresh
 ( . scripts/agent/lib/common.sh; bcc_lock demo 60 2>/dev/null ); [[ $? -eq 1 ]] && ok || bad "fresh lock of a live pid must be refused"
 rm -rf "$tmp/logs/locks/demo.lock"
+mkdir -p "$tmp/logs/locks/demo.lock"                                   # a taker between mkdir and its owner write
+( . scripts/agent/lib/common.sh; bcc_lock demo 60 2>/dev/null ); [[ $? -eq 1 ]] && ok || bad "a fresh lock dir without an owner file must be refused (race window)"
+touch -d '-2 hours' "$tmp/logs/locks/demo.lock"
+bcc_lock demo 60 2>/dev/null && ok || bad "an old lock dir without an owner file must be taken over"
+bcc_unlock
+rm -rf "$tmp/logs/locks/demo.lock"
 
 # Git Bash requirement: simulate Windows without Msys -> exit 2 with the hint
 out="$( OS=Windows_NT PATH="$tmp/bin:$PATH" bash -c 'mkdir -p "'"$tmp"'/bin"; printf "#!/bin/sh\necho GNU/Linux\n" > "'"$tmp"'/bin/uname"; chmod +x "'"$tmp"'/bin/uname"; . scripts/agent/lib/common.sh; bcc_require_bash' 2>&1 )"; rc=$?

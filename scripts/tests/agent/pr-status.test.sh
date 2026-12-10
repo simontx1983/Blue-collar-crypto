@@ -71,6 +71,7 @@ has "$out" "fe_trailer=clean" "ready: trailer"
 has "$out" "handoff_sha=abc1234" "ready: handoff sha"
 has "$out" "handoff_stale=no" "ready: handoff stale"
 has "$out" "hold=none" "ready: hold"
+has "$out" "unknown=none" "ready: unknown"
 has "$out" "ready=yes" "ready: ready"
 has "$out" "pr-status: exit=0 prs=1 ready=1" "ready: verdict"
 grep -q "fake gh notice" "$tmp/err" && ok || bad "stderr of gh must reach our stderr, not stdout"
@@ -109,10 +110,51 @@ out="$(FAKE_RRC_MODE=error run)"; has "$out" "record_check=ERROR: review-record-
 has "$out" "implementer=some implementer (Codex)" "implementer read from the Handoff line when the record check gives none"
 echo "FREEZE: release in flight (owner, 12-09)" > "$tmp/HOLD"
 flip "hold file" "hold=FREEZE: release in flight (owner, 12-09)"
+: > "$tmp/HOLD";                                             flip "empty hold file (review finding 2)" "hold=present"
+printf '
+
+   
+reason on line 4
+' > "$tmp/HOLD";          flip "hold file with blank first lines" "hold=reason on line 4"
 rm "$tmp/HOLD"
 
-# --- --no-base-check skips the log lookup but can still be ready
-out="$(run --no-base-check)"; has "$out" "base_is_main=skipped" "no-base-check"; has "$out" "ready=yes" "no-base-check ready"
+# --- the owner/repo form must apply the frontend rules too (review finding 1)
+run_full() { bash scripts/agent/pr-status.sh --repo simontx1983/bcc-frontend --pr 7 --hold-file "$tmp/HOLD" "$@" 2>"$tmp/err"; }
+echo '[{"name":"CI / guards","state":"SUCCESS","bucket":"pass"}]' > "$fx/checks-7.json"
+out="$(run_full)"; has "$out" "vercel=n/a" "owner/repo form: Vercel still required"; has "$out" "ready=no" "owner/repo form without Vercel must not be ready"
+cp "$tmp/checks.bak" "$fx/checks-7.json"
+write_view 0 "$tmp/body.md" '[]' 'Co-Authored-By: Someone'
+out="$(run_full)"; has "$out" "fe_trailer=found" "owner/repo form: trailer still checked"; has "$out" "ready=no" "owner/repo form with a trailer must not be ready"
+write_view 0 "$tmp/body.md" '[]' 'x'
+out="$(run_full)"; has "$out" "ready=yes" "owner/repo form of a ready PR is ready"
+
+# --- a secondary gh failure prints unknown and keeps ready=no (review finding 4)
+mv "$fx/compare-abc1234.json" "$tmp/compare.bak";             flip "compare failure" "behind=unknown"
+has "$out" "unknown=behind" "compare failure listed under unknown"
+mv "$tmp/compare.bak" "$fx/compare-abc1234.json"
+mv "$fx/run-log-555.txt" "$tmp/runlog.bak";                   flip "run log failure" "unknown=base_ci_head"
+mv "$tmp/runlog.bak" "$fx/run-log-555.txt"
+
+# --- a base branch other than main is never ready (review finding 5)
+sed -i 's/"baseRefName":"main"/"baseRefName":"develop"/' "$fx/view-7.json"
+flip "stacked PR" "base_branch=develop"
+write_view 0 "$tmp/body.md" '[]' 'x'
+
+# --- --no-base-check skips the log lookup; an unchecked base is never ready (review finding 5)
+out="$(run --no-base-check)"; has "$out" "base_is_main=skipped" "no-base-check"; has "$out" "ready=no" "no-base-check must not be ready"
+grep -q 'run view' "$tmp/err" && bad "no-base-check must not fetch the run log" || ok
+
+# --- the default record-check command works from a checkout path with a space (review finding 3)
+mkdir -p "$tmp/with space/scripts"
+printf '%s
+' '<?php' 'echo "review-record-check: stub
+";' 'echo "  implementer (Handoff): stub implementer
+";' 'echo "  at head: APPROVE           independent   stub reviewer
+";' 'echo "  PASS: stub
+";' > "$tmp/with space/scripts/review-record-check.php"
+out="$(env -u BCC_RRC_CMD php scripts/agent/pr-status.php --repo bcc-frontend --repo-full simontx1983/bcc-frontend --umbrella "$(np "$tmp/with space")" --pr 7 --hold-file "$tmp/HOLD" 2>"$tmp/err")"
+has "$out" "record_check=PASS" "default record-check path with a space must run"
+has "$out" "implementer=stub implementer" "default record-check output must be parsed"
 
 # --- Handoff SHA that names an older head
 sed 's/abc1234/9999999/' "$tmp/body.md" > "$tmp/stale.md"
