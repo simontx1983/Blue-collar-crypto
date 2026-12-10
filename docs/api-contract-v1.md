@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.273 · 2026-12-09 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.274 · 2026-12-09 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -3455,7 +3455,7 @@ Claims a validator or collection page with a wallet the member has **already lin
     - `holder_not_owner` *(new in v1.137)* — the wallet only **holds** the collection (`Holding an NFT doesn't make you this collection's creator.`). Only an **operator** or **creator** can claim a page; a holder result records nothing.
     - `creator_unverifiable` *(v1.173, F-339)* — a **Solana** collection whose creator the chain cannot prove (`We can't confirm this collection's creator on-chain.`): its update authority is renounced (none listed, or handed to the System Program or the incinerator), only a delegated (non-`full`) scope is listed, or the collection mint is not found. **Final**: retrying or another wallet won't help. Records nothing.
     ⚠ **This replaces `bcc_permission_denied`, which this route has never emitted.** Measured against the implementation: the endpoint produces zero `bcc_permission_denied`, and its 403 is `bcc_forbidden`. Same defect class as the `/members` `bcc_validation` line corrected in v1.80 — a documented code no producer emits is a code a client would wait forever to see.
-  - `bcc_not_found` **404** — the page does not exist or is not a `peepso-page`; **or (new in v1.86) the claimed entity itself could not be found.**
+  - `bcc_not_found` **404** — the page does not exist or is not a `peepso-page`; **or (new in v1.86) the claimed entity itself could not be found**; **or (v1.274, F-549) the page is SECRET and the caller may not see it** (not its author, an admin, a member or an invitee). That last case gets exactly the missing-page answer, as on the read routes. It is checked before the binding and the claim, so nothing about the page is revealed.
   - `bcc_conflict` **409** — the entity is already claimed by another user.
   - `bcc_precondition_failed` **412** — no wallet connected yet (`Connect a wallet first to claim this.`).
   - `bcc_rate_limited` **429**. *(v1.267, S2)* Also from a **Solana validator's owner-key read**, which has limits of its own on top of this route's: **5 per member and 20 per validator, per 10 minutes**. They apply only when the member has a wallet to check, and they refuse before any read. Same message as the route's own limit (`Too many claim attempts. Please wait.`). Nothing is read or written. *(v1.NEXT)* The member's limit counts every such attempt. The validator's limit counts **chain reads**: a settled owner-key answer is reused for up to a minute, and an attempt answered from it makes no read and is not counted against the validator.
@@ -3618,7 +3618,17 @@ Join a Hall. The join/leave verb is `/membership` — same path, two methods.
   }
   ```
   `joined_at` is PeepSo's join time (ISO 8601, UTC), or `null` when it can't be read. A new join is never primary. Joining a Hall you are already in is idempotent: the same 200 shape, nothing written, `joined_at` the original join time, and `is_primary` `true` when this Hall is already your primary.
-- **Errors:** `bcc_unauthorized`, `bcc_forbidden` (403 — account suspended "Your account is suspended.", the Hall does not accept open membership, or **(v1.129)** the caller is banned from the Hall: "A moderator removed you from this Hall, so you cannot rejoin it."), `bcc_conflict` (already a member), `bcc_rate_limited`
+- **Errors:**
+  - `bcc_unauthorized` (401).
+  - `bcc_invalid_request` (400): the id is not a positive integer.
+  - `bcc_not_found` (404): no such group, or the group is not a Hall (a holder, delegator or plain group joins through its own route).
+  - `bcc_forbidden` (403), three causes. **(v1.274, F-505)** each carries `error.data.reason_code`, which a client branches on instead of the message:
+    - `hall_not_open`: the Hall does not accept open membership (it is closed or secret). "This Hall does not accept open membership."
+    - `opt_out_active`: **(v1.129)** the caller is banned from the Hall. "A moderator removed you from this Hall, so you cannot rejoin it." This is the code the holder and delegator joins send for a moderator removal. The client does not offer Join again.
+    - `account_suspended`: "Your account is suspended." The same refusal the one write gate gives every write by a suspended member (see `GET /auth/session`). The route checks again in case the gate could not read the state.
+  - `bcc_rate_limited` (429).
+  - `bcc_unavailable` (503): the membership write failed (PeepSo unavailable). Retryable.
+  - Already a member is **not** an error: the join succeeds and changes nothing. *(v1.274: an earlier line listed `bcc_conflict` here, which this route has never sent.)*
 - **Rate limit:** 10 joins per 60 seconds per member, the same as the holder, delegator and plain group joins. Over it → `429 bcc_rate_limited`. *(Corrected in v1.272, F-659: this said 10/hour/user.)*
 - **Mapping:** `PeepSoGroupWriter::join` (PeepSo's group join, `peepso_group_members`), after the Hall, open-membership and ban checks. *(Corrected in v1.272, F-659: this said the route emits `bcc_hall_joined`; no code emits it. PeepSo's own join action fires.)*
 
@@ -3854,9 +3864,9 @@ Explicit user-initiated join. Verifies eligibility server-side, clears any activ
 - **Errors:**
   - `bcc_forbidden` (403) — account suspended ("Your account is suspended."). Holding the NFT is the eligibility gate, not an override of moderation; admin bypass off.
   - `bcc_invalid_request` (400) — group is not a holder group
-  - `bcc_permission_denied` (403) with `unlock_hint`:
-    - moderator eviction: "A moderator removed you from this community, so you cannot rejoin it." (v1.95; previously an opt-out-cooldown sentence that a voluntary leave also triggered — a voluntary leave no longer refuses an explicit join). **Since v1.129 a ban (a PeepSo `banned` membership row) gets this same refusal**, checked before any provider call; it used to reach the writer and come back as the 503 below.
-    - holder check failed: "Hold a `<CollectionName>` NFT to join this community." (or "Hold at least N NFTs from this collection..." for `min_balance > 1`)
+  - `bcc_permission_denied` (403). **(v1.274, F-506)** each cause carries `error.data.reason_code`, as the delegator join's do (§4.7.8):
+    - `opt_out_active`, moderator eviction: "A moderator removed you from this community, so you cannot rejoin it." (v1.95; previously an opt-out-cooldown sentence that a voluntary leave also triggered — a voluntary leave no longer refuses an explicit join). **Since v1.129 a ban (a PeepSo `banned` membership row) gets this same refusal**, checked before any provider call; it used to reach the writer and come back as the 503 below.
+    - `not_eligible`, holder check failed: "Hold a `<CollectionName>` NFT to join this community." (or "Hold at least N NFTs from this collection..." for `min_balance > 1`)
   - `bcc_internal_error` (503) — chain unsupported (transient infra issue)
   - `bcc_upstream_unavailable` (503) — the chain provider could not verify NFT
     ownership (timeout / 429 / circuit-breaker open / malformed response), OR
@@ -7591,7 +7601,7 @@ Stoke — the forge-fire engagement toggle (v1.33 backfill). X-"like" model: one
   - `heat_stage` (int, ≥ 1) — the post's aggregate stoke heat tier
   - `viewer_has_stoked` (bool)
   - `stoke_count` (int) — public total
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`, same posture as `/reactions`) · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`, same posture as `/reactions`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** none (toggles the stoke row only).
 - **Cache:** `no-store`.
 - **Mapping:** `StokeEndpoint::addStoke` / `removeStoke` → `StokeRepository`. FE `stoke-endpoints.ts`.
@@ -7657,7 +7667,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 - **Path:** `id` (int — the comment's raw act_id; the FE strips its `comment_` prefix client-side).
 - **Rate limit:** 60/min/user (key `comment_stoke`, shared across add/remove, separate bucket from post `stoke`).
 - **Response 200 (both verbs):** the comment's stoke pair only — `{ stoke_count, viewer_has_stoked }`. No reaction envelope, no `heat_stage`.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a published comment row — top-level post act_ids 404 here by design) · `bcc_permission_denied` 403 (parent post is group-scoped, viewer not a member — `GroupInteractionGate::checkPost`) · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a published comment row — top-level post act_ids 404 here by design) · `bcc_permission_denied` 403 (parent post is group-scoped, viewer not a member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** none (toggles the comment stoke row only).
 - **Cache:** `no-store`.
 - **Mapping:** `CommentStokeEndpoint::addStoke` / `removeStoke` → `CommentRepository::getCommentMeta` (parent resolve) + `StokeRepository`. FE `comment-endpoints.ts:setCommentStoke/removeCommentStoke` via `useCommentStoke`.
@@ -7670,7 +7680,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 - **Path:** `id` (int — raw activity id, same as `GET /feed/:id`).
 - **Rate limit:** 60/min/user (key `helpful_mark`, shared across add/remove and the comment variant).
 - **Response 200 (both verbs):** the mark pair only — `{ helpful_count (int, public total), viewer_has_marked (bool) }`. No reaction envelope.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`) · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** `bcc_helpful_mark_added` (`userId, actId, markId`) / `bcc_helpful_mark_removed` on the §A3 bus. The ADD event drives Rank helping evidence; DELETE reverses it (`reverse('helpful_mark', markId)`).
 - **Cache:** `no-store`.
 - **Mapping:** `HelpfulMarkEndpoint::addPostMark` / `removePostMark` → `HelpfulMarkRepository`.
@@ -7683,7 +7693,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 - **Path:** `id` (int — the comment's raw act_id).
 - **Rate limit:** 60/min/user (key `helpful_mark`).
 - **Response 200 (both verbs):** `{ helpful_count, viewer_has_marked }`.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a comment row) · `bcc_permission_denied` 403 (parent post group-scoped, non-member — `GroupInteractionGate::checkPost`) · `bcc_internal_error` 500
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a comment row) · `bcc_permission_denied` 403 (parent post group-scoped, non-member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500
 - **Side effects:** `bcc_helpful_mark_added` / `bcc_helpful_mark_removed` on the §A3 bus (same events as post marks).
 - **Cache:** `no-store`.
 - **Mapping:** `HelpfulMarkEndpoint::addCommentMark` / `removeCommentMark` → `CommentRepository::getCommentMeta` (parent resolve) + `HelpfulMarkRepository`.
@@ -10556,6 +10566,17 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.274 — 2026-12-09 — behaviour change — join refusals name their cause; a hidden secret page claims as missing (F-505, F-506, F-549; bcc-trust #974)
+
+Ships with bcc-trust #974. A client may not render `error.message`, so when two refusals share an error code, `error.data.reason_code` is the only way to tell them apart.
+
+- **`POST /me/halls/:id/membership`:** each `bcc_forbidden` 403 now carries `error.data.reason_code`: `hall_not_open` (new: a closed or secret Hall), `opt_out_active` (the caller is banned, the code the holder and delegator joins already send for a moderator removal), or `account_suspended`. Messages are unchanged.
+- **Same route, corrected errors list:** it never sent `bcc_conflict`, because joining a Hall you are already in succeeds and changes nothing. The list now names what the route sends: `bcc_invalid_request` 400, `bcc_not_found` 404 (not a Hall) and `bcc_unavailable` 503 (the membership write failed).
+- **`POST /me/holder-groups/:id/join`:** its two `bcc_permission_denied` 403s now carry `opt_out_active` (moderator eviction or ban) and `not_eligible` (not holding enough), as the delegator join's do. §4.7.1 and the v1.129 entry already promised `opt_out_active` here; the route now sends it. Messages are unchanged.
+- **`POST /pages/:id/claim`:** a SECRET page the caller may not see answers `404 bcc_not_found`, exactly as a missing page does and as the read routes do. The check runs before the binding and the claim reads, so the route reveals nothing about a page the caller may not see.
+- **Stoke and helpful routes (documentation only):** their error lists now include the `bcc_forbidden` 403 they already sent: a suspended account (the write gate's `account_suspended`), and on `/feed/:id/stoke` and `/feed/:id/helpful` also a post that takes no reactions (`reactions_not_applicable`, an announcement).
+- **Clients:** branch on `error.data.reason_code`, never on the message. `opt_out_active` means "don't offer Join". `hall_not_open` and `not_eligible` are final for now. `account_suspended` shows the suspension notice. No `types.ts` change: no client union covers these error codes.
 
 ### v1.273 — documentation correction — the Hall leave, primary and detail routes describe what they send (F-664)
 
