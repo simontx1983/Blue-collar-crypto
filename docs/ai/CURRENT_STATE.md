@@ -4,9 +4,11 @@
 
 ## Where `main` is
 
+Source revisions checked before this documentation update merges; these are source tips, not deployment records.
+
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `7f59c4b9` | feature-to-code finder merged (umbrella#525); contract at v1.275 |
+| umbrella | `3346dbf4` | feature finder and reviewed safety/lessons guidance merged (umbrella#525, #522, #524); contract at v1.275 |
 | bcc-core | `9a0cfe61` | inbound `X-Request-Id` now wins over the legacy alias (core#207) |
 | bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
 | bcc-trust | `c502bad8` | the chain-options output test and three test gaps merged (trust#982, trust#975) |
@@ -16,7 +18,7 @@
 
 **Staging frontend:** the frontend's staging target is the existing Vercel custom environment `staging`. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
 
-**Coordination:** each PR's Handoff names its coordinator and implementer. Codex root (OpenAI) coordinates this documentation refresh and lessons promotion. Contract numbering remains with the assigned contract coordinator; this snapshot does not transfer other workstreams.
+**Coordination:** each PR's Handoff names its coordinator and implementer. This snapshot is prepared by Codex root (OpenAI); its PR records the independent review and merge coordination. Contract numbering remains with the assigned contract coordinator; this snapshot does not transfer other workstreams.
 
 ## Active workstreams
 
@@ -52,7 +54,6 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 | Workstream | Open PRs | State |
 |---|---|---|
 | Agent token-saving tools: the `show-at-main.sh` and `wait-ci.sh` scripts, and the session-state and shell-output hooks | umbrella#518, umbrella#519, umbrella#520, umbrella#521 | in review |
-| Agent documentation: worktree safety, current snapshot and lessons promotion | umbrella#522, umbrella#523, umbrella#524 | Codex root coordinates; independent review and current-base checks are in progress |
 | Directory navigation staging trial record | umbrella#491 (draft) | draft |
 
 bcc-core and bcc-search have no open PRs.
@@ -64,6 +65,7 @@ Feature work only; hardening work and plugin deployment records are tracked priv
 | Area | Highlights |
 |---|---|
 | Code discovery | A [feature-to-code finder](CODE_MAP.md) covers 25 areas across all five repos, with feature/URL aliases, source-file and symbol lookup, explicit Git revisions and missing-target checks (umbrella#525) |
+| Agent working rules | Whole-worktree reparse checks and safe Windows cleanup guidance (umbrella#522); verified command, search, test-discovery and compiled-CSS lessons, explicit role-transfer rules and the approved monitoring calibration window (umbrella#524) |
 | Topic Halls | **Topic Halls 3b**: admins archive and bring back a Hall (trust#934, umbrella#464); site admins list, add and edit Halls (FE#469, trust#967) |
 | Validators | Claim a Solana validator by its owner key (trust#962, trust#971, core#206, umbrella#492, umbrella#495); the member is told when a system or member end removes their ownership (trust#970); a row the status projection hides shows no rank or stake (trust#968, umbrella#513); validator admin navigation and confirmation (FE#437); the signed-out validator page (FE#554); the validator page's public verification badge (FE#424); cards show the chain, not a machine-made handle (FE#550) |
 | Communities and joining | Communities ranks by activity, not verified first (trust#969, umbrella#500, FE#560); one directory filter structure (FE#549, FE#558); join refusals name their cause (trust#974, umbrella#503, umbrella#504, umbrella#507) |
