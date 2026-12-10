@@ -16,7 +16,7 @@ case "${FAKE_RRC_MODE:-pass}" in
   fail)
     echo "review-record-check: simontx1983/$1#$2 head abc1234abc1234abc1234abc1234abc1234abc12"
     echo "  implementer (Handoff): some implementer (Codex)"
-    echo "  FAIL: $1 needs 1 independent approving reviewer(s) at the current head; found 0"
+    echo "  FAIL: $(printf "%s" "${1##*/}" | tr "[:upper:]" "[:lower:]") needs 1 independent approving reviewer(s) at the current head; found 0"
     echo "  Do not merge."
     exit 1 ;;
   *)

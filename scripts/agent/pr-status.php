@@ -20,7 +20,7 @@
 
 declare(strict_types=1);
 
-const RRC_DEFAULT = 'php %s/scripts/review-record-check.php';
+const RRC_DEFAULT = 'php %s'; // %s = the quoted path of review-record-check.php
 
 function usage(string $msg): never
 {
@@ -143,7 +143,7 @@ function main(array $argv): int
     $hold ??= $umbrella . '/.claude/state/HOLD';
     $holdText = is_file($hold) ? trim((string) (fgets(fopen($hold, 'r')) ?: '')) : '';
     $rrc = getenv('BCC_RRC_CMD');
-    $rrc = $rrc !== false && $rrc !== '' ? $rrc : sprintf(RRC_DEFAULT, $umbrella);
+    $rrc = $rrc !== false && $rrc !== '' ? $rrc : sprintf(RRC_DEFAULT, escapeshellarg($umbrella . '/scripts/review-record-check.php'));
 
     $mainSha = '';
     if ($baseCheck) {
