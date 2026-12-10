@@ -6,7 +6,7 @@
 
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `47b8c097` | contract at v1.275; the documentation reconciliation entry is still a v1.NEXT draft |
+| umbrella | `7f59c4b9` | feature-to-code finder merged (umbrella#525); contract at v1.275 |
 | bcc-core | `9a0cfe61` | inbound `X-Request-Id` now wins over the legacy alias (core#207) |
 | bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
 | bcc-trust | `c502bad8` | the chain-options output test and three test gaps merged (trust#982, trust#975) |
@@ -16,11 +16,11 @@
 
 **Staging frontend:** the frontend's staging target is the existing Vercel custom environment `staging`. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
 
-**Coordinator (all workstreams below):** the Claude Code "main agent 2" session, which also merges contract PRs. Codex (OpenAI) is a peer reached through the local agent mailbox.
+**Coordination:** each PR's Handoff names its coordinator and implementer. Codex root (OpenAI) coordinates this documentation refresh and lessons promotion. Contract numbering remains with the assigned contract coordinator; this snapshot does not transfer other workstreams.
 
 ## Active workstreams
 
-Open PRs at the snapshot, grouped by the repo that holds the code. A companion contract or frontend PR is named on the same line. Check `gh pr list -R simontx1983/<repo>` for the live list.
+Open PRs at the snapshot, grouped by the repo that holds the code. A companion contract or frontend PR is named on the same line. Check `gh pr list -R simontx1983/<repo>` for the live list. These rows are an inventory; current-head approvals and merge checks are recorded on each PR.
 
 **bcc-trust (with their contract PRs)**
 
@@ -42,9 +42,9 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 | open; waits for the owner's launch OK |
 | Validator admin: team, permissions and invites screens | FE#395 | open |
 | Codex drafts: copyright and image-rights links, analytics and privacy disclosures, runtime dependencies | FE#438, FE#439, FE#441, umbrella#433, umbrella#436 | drafts |
-| Wallet sign-up keeps a typed email | FE#354 (draft) | PR title hold is stale |
-| My Groups home tab | FE#330 (draft) | PR title hold is stale |
-| Reposts frontend | FE#326 (draft) | waits for the backend |
+| Wallet sign-up keeps a typed email | FE#354 (draft) | draft; recheck the recorded backend dependency before advancing |
+| My Groups home tab | FE#330 (draft) | draft; recheck the recorded backend dependency before advancing |
+| Reposts frontend | FE#326 (draft) | draft; recheck the recorded backend dependency before advancing |
 | Dependency update (Dependabot) | FE#304 | open |
 
 **Umbrella only**
@@ -52,6 +52,7 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 | Workstream | Open PRs | State |
 |---|---|---|
 | Agent token-saving tools: the `show-at-main.sh` and `wait-ci.sh` scripts, and the session-state and shell-output hooks | umbrella#518, umbrella#519, umbrella#520, umbrella#521 | in review |
+| Agent documentation: worktree safety, current snapshot and lessons promotion | umbrella#522, umbrella#523, umbrella#524 | Codex root coordinates; independent review and current-base checks are in progress |
 | Directory navigation staging trial record | umbrella#491 (draft) | draft |
 
 bcc-core and bcc-search have no open PRs.
@@ -62,6 +63,7 @@ Feature work only; hardening work and plugin deployment records are tracked priv
 
 | Area | Highlights |
 |---|---|
+| Code discovery | A [feature-to-code finder](CODE_MAP.md) covers 25 areas across all five repos, with feature/URL aliases, source-file and symbol lookup, explicit Git revisions and missing-target checks (umbrella#525) |
 | Topic Halls | **Topic Halls 3b**: admins archive and bring back a Hall (trust#934, umbrella#464); site admins list, add and edit Halls (FE#469, trust#967) |
 | Validators | Claim a Solana validator by its owner key (trust#962, trust#971, core#206, umbrella#492, umbrella#495); the member is told when a system or member end removes their ownership (trust#970); a row the status projection hides shows no rank or stake (trust#968, umbrella#513); validator admin navigation and confirmation (FE#437); the signed-out validator page (FE#554); the validator page's public verification badge (FE#424); cards show the chain, not a machine-made handle (FE#550) |
 | Communities and joining | Communities ranks by activity, not verified first (trust#969, umbrella#500, FE#560); one directory filter structure (FE#549, FE#558); join refusals name their cause (trust#974, umbrella#503, umbrella#504, umbrella#507) |
