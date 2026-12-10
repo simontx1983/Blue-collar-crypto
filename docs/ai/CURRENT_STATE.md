@@ -1,6 +1,6 @@
 # Current state
 
-**Snapshot: 2026-12-04.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-10 (admin workflow row only; broader refresh in umbrella#523).** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 ## Where `main` is
 
@@ -26,6 +26,7 @@ Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live 
 
 | Workstream | Open PRs | State |
 |---|---|---|
+| wp-admin navigation and NFT community intake | core#208 (draft), trust#986 (draft) | [PLANNED] Codex coordinate_admin_work (OpenAI) coordinates; Codex root implements the shared admin return fix; Codex trace_nft_setup implements contract lookup and confirmation at the top of the NFT page. Independent review and CI pending; owner request recorded in W10 |
 | Feature-to-code finder across the five repos | umbrella#525 (draft) | Updated 2026-12-10: Codex root coordinates; Codex build_feature_map implements; independent review pending. Broader snapshot refresh is in umbrella#523 |
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 (draft) | the public view count merged (trust#957, umbrella#484, FE#534) and stays absent until this frontend records views; waits for the owner's launch OK |
 | A member's GIF post counts as their own writing (landing peek, view counts) | trust#959, umbrella#486 | in review; the contract merges right after the code |
