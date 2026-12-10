@@ -415,10 +415,10 @@ These are known pitfalls that cost real time. Each one is followed by its fix. T
 *Git, shell and Windows*
 
 74. On Windows, Python's `subprocess` given a bare `bash` can resolve to WSL's bash, which refuses CRLF working-tree scripts and dies before any assertion runs. Pin Git Bash's full path, and count a run whose anchors matched nothing as a failure, never a pass (trap 12).
-75. A command substitution resets `$?`. In `echo "… $(cmd) … $?"`, the printed status belongs to the substitution, not to the command you meant. Save `$?` in a variable straight after the command. For `git merge-tree`, inspect the merged tree for `<<<<<<<` markers instead.
+75. Save a command's real exit status immediately, before another command replaces it. For the two-commit `git merge-tree --write-tree` mode (without `--stdin`), 0 means clean, 1 means conflicts, and any other status means the merge could not complete. Never infer a clean merge from absent text markers: several conflict types have none. See [Git's exit-status and conflict guidance](https://git-scm.com/docs/git-merge-tree#_mistakes_to_avoid).
 76. Git Bash path-converts a bare `"/"` argument fragment, so `--jq '.status+"/"+.conclusion'` concatenates a Windows path and fails, and a polling loop then reads an empty value forever without an error. Use jq string interpolation (`--jq '"\(.status)|\(.conclusion // "-")"'`), or set `MSYS_NO_PATHCONV=1` for that one command (trap 5).
-77. In Windows PowerShell 5.1, `$ErrorActionPreference = 'Stop'` turns a native program's stderr lines (git writes progress there) into terminating errors. In scripts, leave it at `'Continue'` and check `$LASTEXITCODE`.
-78. Git for Windows ships GNU grep 3.0, where `-i` combined with `-F` (`grep -iF`, `grep -i -F`) matches nothing, with no error. Drop `-F` and escape the pattern, or use the Grep tool, and check every zero with a positive control (trap 63).
+77. Native stderr handling in Windows PowerShell 5.1 depends on the host and redirection. Keep terminating-error handling for filesystem cmdlets; check `$LASTEXITCODE` immediately after a native program and handle its stderr explicitly. Do not globally switch `$ErrorActionPreference` to `'Continue'` to hide a failure.
+78. When an empty `rg` or `grep` search drives a decision, check a known positive control with the same flags and distinguish no matches from a tool error. A suspected tool bug needs a reproducible command with known input and expected output (trap 63).
 
 *CI and GitHub*
 
@@ -435,13 +435,13 @@ These are known pitfalls that cost real time. Each one is followed by its fix. T
 83. The local database clock can differ from UTC, so a test that compares times can fail locally and pass in CI. Seed times from `SiteClock::now()` (`bcc-trust:app/Domain/Core/Support/SiteClock.php`), never from the database's `NOW()`.
 84. bcc-trust's integration harness creates a minimal `posts` table, without `post_author`, `post_content`, `post_excerpt` or `post_date_gmt`, so a real-row `get_post()` errors and returns null. Add the columns a suite needs when they are missing (see `ensurePostColumns()` in `HallArchiveRepositoryIntegrationTest`). Never drop the table or delete all its rows: the next suite shares the database.
 85. Never edit a test file by replacing the span from one method to the next. The file may not be ordered the way you assume, and the deleted tests simply stop running while the suite stays green. Edit one method at a time, then compare test names before and after (`git show HEAD:<file> | grep -oE "public function test[A-Za-z0-9_]*" | sort` against the same for the working tree, with `comm -3`). A count alone hides a rename.
-86. PHPUnit's default dot output prints no test names, so grepping a CI log for a new test proves nothing. Compare the test and assertion counts between runs instead.
+86. PHPUnit's default dot output does not identify individual tests. Verify a new test through named discovery (`--list-tests`), named execution output or a targeted filter that actually runs it. Test and assertion totals are corroborating evidence; they do not prove which test ran.
 
 *Frontend and vitest*
 
 87. A page rendered without the root layout (`global-error.tsx`, or any other standalone `<html>`) has no `--font-*` variables, because they come from the next/font classes the layout puts on `<html>`. An undefined variable makes the whole `font-family` declaration invalid, so even its fallbacks don't apply. Define the variables on that `<html>`, as `global-error.tsx` does.
 88. The guided tour opens panels from code (`bcc-frontend:src/lib/tour/registry.ts` calls `setOffcanvasOpen`) while its own modal card holds focus. Before giving any panel dialog behaviour (a focus grab, a Tab trap, closing on an outside click), `git grep` every place that opens it, not just its button: two focus traps on one key fight each other.
-89. bcc-frontend uses Tailwind 3.4, where `@layer` is a Tailwind directive, not a browser cascade layer, and the compiled CSS contains no `@layer`. The real order is base, components, utilities, unlayered custom CSS, then variant utilities (`hover:`, `focus-visible:` and so on) last. Specificity decides first; order only breaks ties. Check cascade claims against the compiled CSS (`npx tailwindcss -i src/app/globals.css -o <file>`).
+89. bcc-frontend pins Tailwind 3.4, but that version and the input's `@layer` directives do not establish the complete output cascade. Inspect the stylesheet compiled from the selected source revision, then check the relevant selectors, specificity and order. Use the installed compiler (`npx --no-install tailwindcss -i src/app/globals.css -o <file>`); do not teach a universal layer/variant order from an unverified assumption.
 
 *Review method*
 
