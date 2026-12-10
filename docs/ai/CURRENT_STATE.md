@@ -8,7 +8,7 @@ Source revisions checked before this documentation update merges; these are sour
 
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `3346dbf4` | feature finder and reviewed safety/lessons guidance merged (umbrella#525, #522, #524); contract at v1.275 |
+| umbrella | `77f30ff0` | admin workflow and feature-finder guidance merged (umbrella#526, #525, #522, #524); this update records contract v1.276 (umbrella#506) |
 | bcc-core | `767e9089` | inbound `X-Request-Id` now wins over the legacy alias (core#207); admin actions retain their intended return page (core#208) |
 | bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
 | bcc-trust | `17a7ea69` | chain-options output and test gaps merged (trust#982, trust#975); contract lookup and community confirmation share the NFT admin screen (trust#986) |
@@ -29,6 +29,7 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 | Workstream | Open PRs | State |
 |---|---|---|
 | wp-admin navigation and NFT community intake | umbrella#526; core#208 and trust#986 merged | [VERIFIED] Codex coordinate_admin_work (OpenAI) coordinated the plugin changes; Codex root implemented same-page admin returns and Codex trace_nft_setup implemented contract lookup and community confirmation at the top of the NFT page. Source checks and independent/security reviews passed. Owner request recorded in W10; any production release needs separate owner approval |
+| Gate-read error contract companion for merged trust#976 | umbrella#506 | Codex root (OpenAI) coordinates after the owner's explicit 2026-12-10 role transfer; Codex coordinate_admin_work (OpenAI) implements. Contract v1.276 records the existing login and comment-setting 503 refusals and their ordering; source code is unchanged |
 | Staff bell, and the member's reason, when the re-check ends a validator owner claim | trust#985, umbrella#516 | in review; the contract merges right after the code |
 | The holder join refusal sends its requirement as data | trust#984, umbrella#515 | in review; the contract merges right after the code |
 | The plain group join's ban refusal carries `reason_code: opt_out_active` | trust#979, umbrella#510 | in review |
