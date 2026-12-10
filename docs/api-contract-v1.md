@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.271 · 2026-12-09 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.275 · 2026-12-10 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1272,7 +1272,7 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
 - `is_claim_verified` (verified-wins slice, 2026-06-30) — `true` when the page has a **verified on-chain operator/creator claim** (`onchain_claims.status='verified' AND claim_role IN ('operator','creator')`), i.e. the real entity proved key control. Distinct from `is_claimed` (ANY claim exists) and from `is_verified`/the member email flag. Drives the "✓ Verified Operator" badge + the dominant search-ranking bonus + same-name look-alike demotion. `false` on `member`/`community` cards (not on-chain-claimed). Projected from the read model (`has_verified_claim`), refreshed whenever a claim verify/revoke re-syncs the page.
 - `claim_target` (per §N8) — non-null only when the page is unclaimed AND a claim target resolves. Drives the four-step claim modal.
   - **v1.221 (F-515), additive:** `claim_target` is `{ entity_type, entity_id, chain_slug, claimable, unclaimable_reason_code, unclaimable_hint }`. `claimable` (bool) says whether BCC can prove an operator on this validator's chain from the data it stores. When it is `false`, the block is still present (so the card can say why), `unclaimable_reason_code` is one of `operator_address_missing` (the validator has no operator address on record), `vote_account_missing` *(v1.267, S2; it replaces `solana_unsupported`, which no server sends any more)* (a Solana validator whose vote account is not on record: its owner key is read from that vote account, so it cannot be checked yet; the hint says to check back after the next chain refresh), `evm_no_validator_pages` (an EVM chain) and `operator_unprovable` (any other chain, or one whose stored operator address no wallet can match, such as THORChain's node address), and `unclaimable_hint` is server copy naming the chain by its display name, never its slug. Both are `null` when `claimable` is `true`. `POST /pages/:id/claim` refuses an unclaimable validator with the same code and hint, so the card and the write agree. Clients decide claimability from these fields, never from a chain allowlist of their own.
-- `onchain_signals.status` (validator cards; `onchain_signals` is `null` for other kinds) ∈ {`active`, `jailed`, `inactive`, `unknown`}: the status the validator's chain last reported. **v1.233 (F-584):** it reads `unknown` when BCC has had no successful call to the validator's chain in 72 hours (whatever the chain last reported; it shows again once the chain answers). **v1.NEXT:** it also reads `unknown` for a validator stored as `active` that the last two clean index runs of its chain did not return (one that left the set, or a row the chain's current endpoint no longer lists), once the chain has two recorded clean runs; it shows again once a clean run returns it. This rule never applies to a stored `jailed` or `inactive` (on chains whose index lists only the active set, those rows are kept current one by one): they show as stored unless the chain's data is stale (v1.233 above). `last_fetched_at` is unchanged.
+- `onchain_signals.status` (validator cards; `onchain_signals` is `null` for other kinds) ∈ {`active`, `jailed`, `inactive`, `unknown`}: the status the validator's chain last reported. **v1.233 (F-584):** it reads `unknown` when BCC has had no successful call to the validator's chain in 72 hours (whatever the chain last reported; it shows again once the chain answers). **v1.NEXT:** it also reads `unknown` for a validator stored as `active` that the last two clean index runs of its chain did not return (one that left the set, or a row the chain's current endpoint no longer lists), once the chain has two recorded clean runs; it shows again once a clean run returns it. This rule never applies to a stored `jailed` or `inactive` (on chains whose index lists only the active set, those rows are kept current one by one): they show as stored unless the chain's data is stale (v1.233 above). `last_fetched_at` is unchanged. **v1.275 (F-635):** whenever either rule above makes the status read `unknown` (the chain is stale, or an `active` row the last two clean runs did not return), `voting_power_rank`, `total_stake`, `self_stake` and `delegator_count` are `null` too: the index writes those figures only on the rows a run returns, so they are as old as that status, and a validator that left the set could otherwise keep a rank another validator now holds. `uptime_30d`, `commission_rate`, `jailed_count` and `last_fetched_at` are unchanged, and so is every figure on a row the rules do not touch, a stored `unknown` on a current chain included (it is what the last fetch saw). All four fields were already nullable: no shape change.
 - `messaging` (v1.53) — **server-owned destination state** for entity-addressed messages. Always present. Shape: `{ destination: "queue" | "operator" | "unavailable" | "none", operator: { handle, name } | null }`.
   - `operator` — exactly one verified operator; `POST /me/conversations {page_id}` opens an ordinary DM with them. `operator` is non-null ONLY in this state.
   - `queue` — validator has **never** been claimed; a message is durably queued for its first verified operator (see §4.19 First-claim backlog release).
@@ -2432,7 +2432,7 @@ First factor of the password login. Validates credentials, then **always** initi
   { "status": "2fa_required", "method": "email", "challenge_token": "<64-hex>" }
   ```
   No JWT here. The client routes to the 2FA code screen and completes `/auth/2fa/verify` with the `challenge_token` (10-min TTL) + the 6-digit code emailed to the account (5-min TTL).
-- **Errors:** `bcc_invalid_request` 422 (missing identifier or empty password) · `bcc_invalid_credentials` 401 (user-not-found OR wrong password — generic, anti-enumeration; identical for email- and handle-shaped identifiers) · `bcc_email_not_verified` 403 · `bcc_invalid_state` 409 (account has no handle) · `bcc_rate_limited` 429 · `bcc_captcha_required` 429 *(since v1.161; see **Captcha step-up**)* · `bcc_unavailable` 503 *(v1.NEXT, F-477: the account's verification state could not be read; nothing is issued, retry — the attempt still counts against the login limits)*
+- **Errors:** `bcc_invalid_request` 422 (missing identifier or empty password) · `bcc_invalid_credentials` 401 (user-not-found OR wrong password — generic, anti-enumeration; identical for email- and handle-shaped identifiers) · `bcc_email_not_verified` 403 · `bcc_invalid_state` 409 (account has no handle) · `bcc_rate_limited` 429 · `bcc_captcha_required` 429 *(since v1.161; see **Captcha step-up**)* · `bcc_unavailable` 503 *(v1.NEXT, F-481: the account's verification state could not be read; nothing is issued, retry — the attempt still counts against the login limits)*
 - **Captcha step-up (since v1.161):** off until the server is configured with Cloudflare Turnstile keys; normal sign-ins never see it. It turns on:
   - for one typed identifier, after **more than 10 wrong passwords in 15 min** from networks the account has not recently signed in from;
   - for everyone, after **more than 50 failed sign-ins site-wide in 5 min**.
@@ -3455,7 +3455,7 @@ Claims a validator or collection page with a wallet the member has **already lin
     - `holder_not_owner` *(new in v1.137)* — the wallet only **holds** the collection (`Holding an NFT doesn't make you this collection's creator.`). Only an **operator** or **creator** can claim a page; a holder result records nothing.
     - `creator_unverifiable` *(v1.173, F-339)* — a **Solana** collection whose creator the chain cannot prove (`We can't confirm this collection's creator on-chain.`): its update authority is renounced (none listed, or handed to the System Program or the incinerator), only a delegated (non-`full`) scope is listed, or the collection mint is not found. **Final**: retrying or another wallet won't help. Records nothing.
     ⚠ **This replaces `bcc_permission_denied`, which this route has never emitted.** Measured against the implementation: the endpoint produces zero `bcc_permission_denied`, and its 403 is `bcc_forbidden`. Same defect class as the `/members` `bcc_validation` line corrected in v1.80 — a documented code no producer emits is a code a client would wait forever to see.
-  - `bcc_not_found` **404** — the page does not exist or is not a `peepso-page`; **or (new in v1.86) the claimed entity itself could not be found.**
+  - `bcc_not_found` **404** — the page does not exist or is not a `peepso-page`; **or (new in v1.86) the claimed entity itself could not be found**; **or (v1.274, F-549) the page is SECRET and the caller may not see it** (not its author, an admin, a member or an invitee). That last case gets exactly the missing-page answer, as on the read routes. It is checked before the binding and the claim, so nothing about the page is revealed.
   - `bcc_conflict` **409** — the entity is already claimed by another user.
   - `bcc_precondition_failed` **412** — no wallet connected yet (`Connect a wallet first to claim this.`).
   - `bcc_rate_limited` **429**. *(v1.267, S2)* Also from a **Solana validator's owner-key read**, which has limits of its own on top of this route's: **5 per member and 20 per validator, per 10 minutes**. They apply only when the member has a wallet to check, and they refuse before any read. Same message as the route's own limit (`Too many claim attempts. Please wait.`). Nothing is read or written. *(v1.NEXT)* The member's limit counts every such attempt. The validator's limit counts **chain reads**: a settled owner-key answer is reused for up to a minute, and an attempt answered from it makes no read and is not counted against the validator.
@@ -3604,47 +3604,87 @@ reimplement these as a per-Hall lookup — that is an N+1 across the default 20-
 Join a Hall. The join/leave verb is `/membership` — same path, two methods.
 
 - **Auth:** Bearer
-- **Body:** `{ "set_as_primary": false }` (optional, default false)
-- **Response 201:**
+- **Body:** none. *(Corrected in v1.272, F-659: this listed a `set_as_primary` flag, which the route has never read. To make a Hall primary, use `POST /me/halls/:id/primary`.)*
+- **Response 200** *(corrected in v1.272, F-659: this showed a 201 with `joined`, `hall` and `celebration`, which the route has never sent)*:
   ```json
   {
-    "joined": true,
-    "hall": { "...": "Hall view-model" },
-    "celebration": {
-      "kind": "mid",
-      "label": "Joined Cosmos Hall.",
-      "icon": "hall-badge",
-      "rarity_tint": null
+    "ok": true,
+    "group_id": 4231,
+    "viewer_membership": {
+      "is_member": true,
+      "is_primary": false,
+      "joined_at": "2026-12-09T13:00:00Z"
     }
   }
   ```
-- **Errors:** `bcc_unauthorized`, `bcc_forbidden` (403 — account suspended "Your account is suspended.", the Hall does not accept open membership, or **(v1.129)** the caller is banned from the Hall: "A moderator removed you from this Hall, so you cannot rejoin it."), `bcc_conflict` (already a member), `bcc_rate_limited`
-- **Rate limit:** 10/hour/user
-- **Mapping:** PeepSo group join (`peepso_group_members` insert). Emits `bcc_hall_joined` (§A3 async).
+  `joined_at` is PeepSo's join time (ISO 8601, UTC), or `null` when it can't be read. A new join is never primary. Joining a Hall you are already in is idempotent: the same 200 shape, nothing written, `joined_at` the original join time, and `is_primary` `true` when this Hall is already your primary.
+- **Errors:**
+  - `bcc_unauthorized` (401).
+  - `bcc_invalid_request` (400): the id is not a positive integer.
+  - `bcc_not_found` (404): no such group, or the group is not a Hall (a holder, delegator or plain group joins through its own route).
+  - `bcc_forbidden` (403), three causes. **(v1.274, F-505)** each carries `error.data.reason_code`, which a client branches on instead of the message:
+    - `hall_not_open`: the Hall does not accept open membership (it is closed or secret). "This Hall does not accept open membership."
+    - `opt_out_active`: **(v1.129)** the caller is banned from the Hall. "A moderator removed you from this Hall, so you cannot rejoin it." This is the code the holder and delegator joins send for a moderator removal. The client does not offer Join again.
+    - `account_suspended`: "Your account is suspended." The same refusal the one write gate gives every write by a suspended member (see `GET /auth/session`). The route checks again in case the gate could not read the state.
+  - `bcc_rate_limited` (429).
+  - `bcc_unavailable` (503): the membership write failed (PeepSo unavailable). Retryable.
+  - Already a member is **not** an error: the join succeeds and changes nothing. *(v1.274: an earlier line listed `bcc_conflict` here, which this route has never sent.)*
+- **Rate limit:** 10 joins per 60 seconds per member, the same as the holder, delegator and plain group joins. Over it → `429 bcc_rate_limited`. *(Corrected in v1.272, F-659: this said 10/hour/user.)*
+- **Mapping:** `PeepSoGroupWriter::join` (PeepSo's group join, `peepso_group_members`), after the Hall, open-membership and ban checks. *(Corrected in v1.272, F-659: this said the route emits `bcc_hall_joined`; no code emits it. PeepSo's own join action fires.)*
 
 #### `DELETE /bcc/v1/me/halls/:id/membership`
 
 Leave a Hall. Sibling of the join above.
 
 - **Auth:** Bearer
-- **Response 200:** `{ "left": true }`
-- **Errors:** `bcc_unauthorized`, `bcc_not_found`
-- **Mapping:** PeepSo group leave (`peepso_group_members` delete). If the user was using this Hall as primary, `primary_hall` becomes `null` until they pick another (or until they explicitly clear via `DELETE /me/halls/primary`). Emits `bcc_hall_left`.
+- **Response 200** *(corrected in v1.273, F-664: this showed `{ "left": true }`, which the route has never sent)*:
+  ```json
+  {
+    "ok": true,
+    "group_id": 4231,
+    "primary_cleared": false,
+    "viewer_membership": {
+      "is_member": false,
+      "is_primary": false,
+      "joined_at": null
+    }
+  }
+  ```
+  `primary_cleared` is `true` when this Hall was the caller's primary. The pointer is cleared once PeepSo has accepted the leave, and `primary_hall` stays `null` until they pick another. Leaving is idempotent: a caller who is not a member gets the same 200 and nothing changes. A caller a moderator removed from the Hall also gets the 200, and the ban stays in place.
+- **Errors** *(completed in v1.273, F-664)*:
+  - `bcc_unauthorized` (401).
+  - `bcc_invalid_request` (400): the id is not a positive integer.
+  - `bcc_not_found` (404): no such group, the group is not a Hall, or the Hall is archived (v1.268).
+  - `bcc_forbidden` (403) "Your account is suspended.", with `error.data.reason_code: "account_suspended"`, from the one write gate (see `GET /auth/session`).
+  - `bcc_unavailable` (503): the membership could not be read or the leave could not be written. Retryable. A Hall's owner cannot leave it, and today that is answered with this 503 too (F-667, private tracker).
+- **Mapping:** `PeepSoGroupWriter::leave` (PeepSo's group leave, `peepso_group_members`), which fires PeepSo's own `peepso_action_group_user_delete`. *(Corrected in v1.273, F-664: this said the route emits `bcc_hall_left`; no code emits it.)*
 
 #### `POST /bcc/v1/me/halls/:id/primary`
 
 Mark a Hall as the user's primary.
 
 - **Auth:** Bearer
-- **Response 200:**
+- **Response 200** *(corrected in v1.273, F-664: this showed `{ "primary_hall": … }` with a Hall view-model, which the route has never sent)*:
   ```json
   {
-    "primary_hall": { "...": "Hall view-model" }
+    "ok": true,
+    "group_id": 4231,
+    "viewer_membership": {
+      "is_member": true,
+      "is_primary": true,
+      "joined_at": "2026-01-12T00:00:00Z"
+    }
   }
   ```
-- **Errors:** `bcc_unauthorized`, `bcc_forbidden` (not a member of this Hall; *v1.252:* also any group that is not a published, non-secret Hall, with the same message), `bcc_unavailable` 503 *(v1.252)* (the check could not be read; nothing was written; retry)
+  `joined_at` is PeepSo's join time, as on the join, or `null` when it can't be read. Setting the Hall that is already your primary answers the same 200.
+- **Errors:**
+  - `bcc_unauthorized` (401).
+  - `bcc_invalid_request` (400): the id is not a positive integer. *(v1.273, F-664)*
+  - `bcc_forbidden` (403): not a member of this Hall; *v1.252:* also any group that is not a published, non-secret Hall, with the same message ("Join the Hall before setting it as your home Hall."). The one write gate's `account_suspended` refusal (see `GET /auth/session`) also applies. *(v1.273, F-664)*
+  - `bcc_rate_limited` (429): the per-account bucket for self-scoped writes (§1.4.4). *(v1.273, F-664)*
+  - `bcc_unavailable` (503) *(v1.252)*: the check could not be read; nothing was written; retry.
 - **A home Hall accepts only published, non-secret Halls** *(v1.252)*. A member's `primary_hall` (and a member card's home Hall) shows only while the pointer still names a published, non-secret Hall. If that check cannot be read, no home Hall is shown.
-- **Mapping:** Writes the `bcc_primary_hall_group_id` usermeta pointer (singleton — one Hall per user). Emits `bcc_hall_primary_changed`.
+- **Mapping:** Writes the `bcc_primary_hall_group_id` usermeta pointer (singleton — one Hall per user). *(Corrected in v1.273, F-664: this said the route emits `bcc_hall_primary_changed`; no code emits it.)*
 
 #### `DELETE /bcc/v1/me/halls/primary`
 
@@ -3653,11 +3693,12 @@ Clear the user's primary-Hall pointer. Note the path is bare `/primary`
 `bcc_primary_hall_group_id` usermeta value.
 
 - **Auth:** Bearer
-- **Response 200:** `{ "cleared": true }`
-- **Errors:** `bcc_unauthorized`
+- **Response 200:** `{ "ok": true, "group_id": null }` *(corrected in v1.273, F-664: this showed `{ "cleared": true }`, which the route has never sent)*
+- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429, the per-account bucket for self-scoped writes, §1.4.4) · `bcc_forbidden` (403, `account_suspended`, from the one write gate; see `GET /auth/session`). *(The last two added in v1.273, F-664.)*
 - **Mapping:** Deletes the `bcc_primary_hall_group_id` usermeta pointer (if any).
-  Idempotent — calling when no primary is set still returns 200 with
-  `cleared: true`. Emits `bcc_hall_primary_changed`.
+  Idempotent — calling when no primary is set still returns the same 200.
+  *(Corrected in v1.273, F-664: this said the route emits
+  `bcc_hall_primary_changed`; no code emits it.)*
 
 #### Hall detail page — composition note (no new REST surface)
 
@@ -3671,8 +3712,10 @@ A Hall is a semantic wrapper around a PeepSo group; the slug is identical on bot
 
 No `/bcc/v1/halls/:slug/feed` endpoint exists or is planned. The two read calls are independent: a failed `/groups/:slug` read does not 500 the page — the header still renders and the feed slot shows a non-blocking notice. A 404 from `/halls/:slug` is still authoritative for page existence (Next `notFound()`).
 
-**`GET /bcc/v1/halls/:slug` chain-content preview.** The detail response is a
-**superset** of a `GET /halls` item — same keys, plus two preview lists:
+**`GET /bcc/v1/halls/:slug` chain-content preview.** The detail response carries
+every key of a `GET /halls` item **except `card`**, plus two preview lists
+*(corrected in v1.273, F-664: this said "same keys"; the detail has never
+carried `card`)*:
 
 ```json
 {
@@ -3694,6 +3737,15 @@ Both are capped at **6** and ordered by stake (validators) / holder count
 `/validators?chain=` and `/cards` remain the full lists and the client links to them
 rather than paginating here. A Hall with no chain, or a chain with nothing indexed,
 returns `[]` for both (never `null`).
+
+*(v1.275, F-635)* **`validators` lists only validators the chain still lists**, by the
+same rules as the card's `onchain_signals.status` (§3.2, F-584): a chain BCC has had no
+successful call to in 72 hours previews no validators (its `collections` still preview);
+once a chain has two recorded clean index runs, only a validator one of those runs
+returned takes a slot (a validator that left the set keeps its last rank and stake in
+storage, so without this it could hold a "who secures this chain" place it no longer
+has); a chain with fewer than two clean runs previews as before. Still one bounded read
+of 6 (`ValidatorRepository::getActiveForChain()`, with an optional listed-since bound).
 
 **Chain identity — `chain_profile` (v1.73).** The detail response also carries a
 `chain_profile` block — the "meet this chain" identity assembled from the chain registry
@@ -3821,9 +3873,9 @@ Explicit user-initiated join. Verifies eligibility server-side, clears any activ
 - **Errors:**
   - `bcc_forbidden` (403) — account suspended ("Your account is suspended."). Holding the NFT is the eligibility gate, not an override of moderation; admin bypass off.
   - `bcc_invalid_request` (400) — group is not a holder group
-  - `bcc_permission_denied` (403) with `unlock_hint`:
-    - moderator eviction: "A moderator removed you from this community, so you cannot rejoin it." (v1.95; previously an opt-out-cooldown sentence that a voluntary leave also triggered — a voluntary leave no longer refuses an explicit join). **Since v1.129 a ban (a PeepSo `banned` membership row) gets this same refusal**, checked before any provider call; it used to reach the writer and come back as the 503 below.
-    - holder check failed: "Hold a `<CollectionName>` NFT to join this community." (or "Hold at least N NFTs from this collection..." for `min_balance > 1`)
+  - `bcc_permission_denied` (403). **(v1.274, F-506)** each cause carries `error.data.reason_code`, as the delegator join's do (§4.7.8):
+    - `opt_out_active`, moderator eviction: "A moderator removed you from this community, so you cannot rejoin it." (v1.95; previously an opt-out-cooldown sentence that a voluntary leave also triggered — a voluntary leave no longer refuses an explicit join). **Since v1.129 a ban (a PeepSo `banned` membership row) gets this same refusal**, checked before any provider call; it used to reach the writer and come back as the 503 below.
+    - `not_eligible`, holder check failed: "Hold a `<CollectionName>` NFT to join this community." (or "Hold at least N NFTs from this collection..." for `min_balance > 1`)
   - `bcc_internal_error` (503) — chain unsupported (transient infra issue)
   - `bcc_upstream_unavailable` (503) — the chain provider could not verify NFT
     ownership (timeout / 429 / circuit-breaker open / malformed response), OR
@@ -4140,7 +4192,7 @@ Cross-kind discovery list, ordered by activity *(v1.269, F-631; bcc-trust #969)*
 - **Cache:** anon → `Cache-Control: public, max-age=60` (60s window keeps newly-warming groups discoverable quickly); authed → `private, no-store` (v1.27 — each item's `card.community_dossier.viewer_is_member` is viewer-scoped, so authed responses must never sit in a shared cache; this matches the §4.7.5 detail posture).
 - **Privacy:** `secret` groups never appear here regardless of viewer. `closed` groups appear with name + member_count visible; content stays private at PeepSo's layer.
 - **Filter `verified=1`:** restricts to groups with `_bcc_group_kind IN ('holders','delegators')`. Use this to render an "On-Chain Verified only" filter chip on the discovery page. **Widened in v1.52** — it previously meant `'holders'` alone. Both kinds emit `verification.kind = "on_chain"`, so an existing chip keeps working and simply returns delegator communities too; the same widening applies to the `verified` component of the sort key.
-- **`validator_stats` (v1.52):** stats block for `validator`-type cards only — `{ moniker, chain_name, status, commission, total_stake, delegator_count, min_stake_display, validator_page }` (`chain_name` new in v1.84). `null` for every other kind, and `null` when the underlying validator is not yet indexed. Each inner field is independently nullable (enrichment can leave any column unpopulated). `commission` and `total_stake` are numbers; `delegator_count` an integer; `min_stake_display` a server-pre-formatted string (`"1 ATOM"`, or a bare amount when the chain's native token is unknown) rendered verbatim per §A2/§S; `validator_page` is the frontend path to the backing validator page (`/v/{slug}`, composed server-side via the locked `CardUrlMap`) or `null` when no page backs the validator. This is the delegator-community analogue of `collection_stats` — the two are mutually exclusive by kind and never both non-null. **v1.233 (F-584):** `status` reads `unknown` when BCC has had no successful call to the validator's chain in 72 hours (whatever the chain last reported; it shows again once the chain answers). **v1.NEXT:** `status` also reads `unknown` for a validator stored as `active` that the last two clean index runs of its chain did not return (one that left the set, or a row the chain's current endpoint no longer lists), once the chain has two recorded clean runs; it shows again once a clean run returns it. This rule never applies to a stored `jailed` or `inactive` (on chains whose index lists only the active set, those rows are kept current one by one): they show as stored unless the chain's data is stale (v1.233 above).
+- **`validator_stats` (v1.52):** stats block for `validator`-type cards only — `{ moniker, chain_name, status, commission, total_stake, delegator_count, min_stake_display, validator_page }` (`chain_name` new in v1.84). `null` for every other kind, and `null` when the underlying validator is not yet indexed. Each inner field is independently nullable (enrichment can leave any column unpopulated). *(v1.275, F-635)* `total_stake` and `delegator_count` are also `null` on a row whose `status` reads `unknown` by the F-584 projection (a stale chain per v1.233, or an `active` row the chain's last two clean index runs did not return): those figures are as old as that status. `commission` and the other fields are unchanged; the block carries no rank or self-stake. `commission` and `total_stake` are numbers; `delegator_count` an integer; `min_stake_display` a server-pre-formatted string (`"1 ATOM"`, or a bare amount when the chain's native token is unknown) rendered verbatim per §A2/§S; `validator_page` is the frontend path to the backing validator page (`/v/{slug}`, composed server-side via the locked `CardUrlMap`) or `null` when no page backs the validator. This is the delegator-community analogue of `collection_stats` — the two are mutually exclusive by kind and never both non-null. **v1.233 (F-584):** `status` reads `unknown` when BCC has had no successful call to the validator's chain in 72 hours (whatever the chain last reported; it shows again once the chain answers). **v1.NEXT:** `status` also reads `unknown` for a validator stored as `active` that the last two clean index runs of its chain did not return (one that left the set, or a row the chain's current endpoint no longer lists), once the chain has two recorded clean runs; it shows again once a clean run returns it. This rule never applies to a stored `jailed` or `inactive` (on chains whose index lists only the active set, those rows are kept current one by one): they show as stored unless the chain's data is stale (v1.233 above).
 - **`image_url`:** cover-art URL. NFT-type cards return the underlying collection's `image_url` (joined through `wp_bcc_onchain_collections`). Non-NFT cards (`hall`/`system`/`user`) return `null` in V1 — the frontend falls back to a generated initials block. PeepSo group avatars for non-NFT kinds is V1.5.
 - **`description`:** group post body, plain-text + tag-stripped + truncated to ~200 chars (em-dash ellipsis when truncated). `null` when the group has no description on file. Applies to all kinds — `hall`/`system`/`user` cards can use the same field on a future detail surface.
 - **`collection_stats`:** market-data block for NFT-type cards only — drives the discovery card's flip-to-back UX (floor price, holder distribution, lifetime volume, listed %, royalty %). Each inner field is independently nullable since the upstream fetch can leave any column unpopulated. Currency-bearing fields (`floor_price`, `total_volume`) are returned as raw strings (full decimal precision) PLUS server-pre-formatted `*_display` strings (`floor_display`, `volume_display`, `holders_display`, `supply_display`, `listed_display`, `royalty_display`, `min_balance_display`). Frontend renders `*_display` verbatim per §A2 / §S — no client-side number-formatting decisions. `distribution_pct` is the server-computed `holders / supply * 100` (rounded), exposed as a number alongside `holders_display` for charting use. `min_balance` mirrors the gate threshold (`_bcc_gate_min_balance` post-meta). Em-dash (`"—"`) appears in `*_display` when the underlying value is missing/zero so the wire never surfaces "0.00 STARS" as a fake-low signal. Non-NFT cards return `null` for the entire block — there is no equivalent for `hall`/`system`/`user` kinds.
@@ -4568,12 +4620,12 @@ Paginated list of Cards filtered + sorted server-side. Backs `/directory`.
 - **Query:**
   - `kind` ∈ {`validator`, `project`, `creator`} — optional; omitted = all kinds (member excluded — members aren't browsed here)
   - `tier` ∈ {`elite`, `trusted`, `neutral`, `caution`, `risky`} — optional; reputation-tier slugs accepted verbatim (v1.57 retired the rarity vocabulary and its translation; doc corrected v1.70 — `risky` is selectable).
-  - `sort` ∈ {`trust`, `newest`, `endorsements`, `followers`, `self_stake`} — optional; default `trust`. `self_stake` (bonded self-stake, DESC) is **validator-only** — see the validator-axis note below.
+  - `sort` ∈ {`trust`, `newest`, `endorsements`, `followers`, `self_stake`} — optional; default `trust`. `self_stake` (bonded self-stake, DESC) is **validator-only** — see the validator-axis note below. *(v1.275, F-635)* A validator whose row the status projection hides (a stale chain, or an `active` row the chain's last two clean index runs did not return) sorts as having no stake reading, with the others that have none.
   - `q` (search string) — optional; passed verbatim to the underlying `PageDiscoveryService`. **At most 100 characters** *(since v1.167)*: longer is a `400` before the handler runs (`rest_invalid_param`, from WordPress's validator), and the handler re-checks (`bcc_invalid_request`). **A request carrying `q` is rate limited** *(since v1.167)*: 10 per 5 s per account, or per /24 subnet (IPv6 /48) when anonymous, the same numbers as `GET /search`. Over the limit → `429 bcc_rate_limited`. Requests without `q` are not limited.
   - `good_standing_only` (`1`|`true`|`on`|`yes` → true; anything else → false) — optional; default false. When true, restricts results to operators in good standing per §E1 (`reputation_tier ∈ {neutral, trusted, elite}`). Composes with `tier` via AND server-side, so `tier=common&good_standing_only=1` is a vacuously empty intersection rather than an error.
   - `chain` (chain slug, e.g. `cosmos`) — optional; **validator-only**. Unknown slugs → `bcc_invalid_request` 400 (rejected at the boundary so a typo never silently returns empty).
   - `status` ∈ {`active`, `jailed`, `inactive`} — optional; **validator-only** on-chain status. `unknown` is intentionally not selectable. **v1.233 (F-584):** matches only validators on an active chain BCC has had a successful call to in the last 72 hours; on any other chain the stored status is not current, so no `status` value matches. **v1.NEXT:** for `status=active` only, on such a chain it also matches only validators that one of the chain's last two clean index runs returned (once the chain has two recorded clean runs; until then, as before). `jailed` and `inactive` keep only the v1.233 rule.
-  - `min_self_stake` (number ≥ 0) — optional; **validator-only**. Lower bound on bonded self-stake; validators below the floor (and those with no stake reading) are excluded. Negative → `bcc_invalid_request` 400.
+  - `min_self_stake` (number ≥ 0) — optional; **validator-only**. Lower bound on bonded self-stake; validators below the floor (and those with no stake reading) are excluded. *(v1.275, F-635)* A validator whose row the status projection hides counts as having no stake reading, so the floor excludes it. A chain is current here when it is active and BCC has had a successful call to it in the last 72 hours (v1.233). Negative → `bcc_invalid_request` 400.
   - `page` (1..20) — optional; default 1. The hard ceiling protects against unbounded `OFFSET` filesort
   - `per_page` (1..50) — optional; default 24
   - **Validator-axis note:** `chain`, `status`, `min_self_stake`, and `sort=self_stake` are served by the read-model query path's validator JOIN (through the `_bcc_onchain_validator_id` post-meta → `bcc_onchain_validators`). They are no-ops/empty on non-validator kinds and are **not** implemented by the legacy posts-table fallback (active only before the read model is populated).
@@ -4603,7 +4655,7 @@ Paginated list of Cards filtered + sorted server-side. Backs `/directory`.
   - `tier` filter accepts reputation-tier slugs verbatim (v1.57 — no rarity translation; doc corrected v1.70)
   - The `good_standing_only` `IN`-clause sources its tier list from `UserViewService::GOOD_STANDING_TIERS` — the same constant `isInGoodStanding()` (and therefore the per-row `is_in_good_standing` stamp + the `/auth/*` response `in_good_standing` flag) reads from. The filter chip and the per-row stamp can never disagree.
   - Each row hydrated through `CardViewService::getCard()` so the per-item shape is identical to `GET /cards/:type/:id`
-  - `status` / `min_self_stake` / `sort=self_stake` read `bcc_onchain_validators.{status,self_stake}` via the validator JOIN. `sort=self_stake` orders DESC; MySQL sorts NULL last, so validators with no stake reading fall to the bottom.
+  - `status` / `min_self_stake` / `sort=self_stake` read `bcc_onchain_validators.{status,self_stake}` via the validator JOIN. `sort=self_stake` orders DESC; MySQL sorts NULL last, so validators with no stake reading fall to the bottom. *(v1.275, F-635)* Both axes read the stored `self_stake` only where the F-584 projection would show the row (`PageDiscoveryRepository::shownSelfStakeSql()`, one expression shared by the floor and the sort); a hidden row reads as `NULL`.
 
 #### `GET /bcc/v1/cards/search`
 
@@ -5250,7 +5302,7 @@ Create a comment on the parent post.
   - `bcc_too_many_mentions 400` — body contains more than `max` mention tokens. Error payload echoes `{max: 10}`.
   - `bcc_rate_limited 429` — burst seatbelt fired.
   - `bcc_not_found 404` — feed_id resolves to no activity, **or (v1.99) the caller fails the gate on a post they cannot see at all**. Same body ("Post not found.") either way.
-  - `bcc_unavailable 503` — PeepSo `add_comment` returned a falsey result for any other reason; *(v1.NEXT, F-477)* or the post's comment setting could not be read. The setting is read before the throttle and the permission check, so a refused attempt is not counted. Retry.
+  - `bcc_unavailable 503` — PeepSo `add_comment` returned a falsey result for any other reason; *(v1.NEXT, F-482)* or the post's comment setting could not be read. The setting is read after BCC's parent access gate and before both PeepSo's owner-level check and the write throttle, so this refusal spends no throttle slot. Retry.
 - **Side effects:**
   - PeepSo notifications fire to the parent post author + post followers. Mentions are notified by BCC's dispatcher (§4.10), not PeepSo's `Tags::after_save_comment` *(since v1.196, F-423)*.
   - `bcc_comment_created` event emitted on the §A3 bus (subscribers: NotificationDispatcher, future analytics).
@@ -7558,7 +7610,7 @@ Stoke — the forge-fire engagement toggle (v1.33 backfill). X-"like" model: one
   - `heat_stage` (int, ≥ 1) — the post's aggregate stoke heat tier
   - `viewer_has_stoked` (bool)
   - `stoke_count` (int) — public total
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`, same posture as `/reactions`) · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`, same posture as `/reactions`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** none (toggles the stoke row only).
 - **Cache:** `no-store`.
 - **Mapping:** `StokeEndpoint::addStoke` / `removeStoke` → `StokeRepository`. FE `stoke-endpoints.ts`.
@@ -7624,7 +7676,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 - **Path:** `id` (int — the comment's raw act_id; the FE strips its `comment_` prefix client-side).
 - **Rate limit:** 60/min/user (key `comment_stoke`, shared across add/remove, separate bucket from post `stoke`).
 - **Response 200 (both verbs):** the comment's stoke pair only — `{ stoke_count, viewer_has_stoked }`. No reaction envelope, no `heat_stage`.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a published comment row — top-level post act_ids 404 here by design) · `bcc_permission_denied` 403 (parent post is group-scoped, viewer not a member — `GroupInteractionGate::checkPost`) · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a published comment row — top-level post act_ids 404 here by design) · `bcc_permission_denied` 403 (parent post is group-scoped, viewer not a member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** none (toggles the comment stoke row only).
 - **Cache:** `no-store`.
 - **Mapping:** `CommentStokeEndpoint::addStoke` / `removeStoke` → `CommentRepository::getCommentMeta` (parent resolve) + `StokeRepository`. FE `comment-endpoints.ts:setCommentStoke/removeCommentStoke` via `useCommentStoke`.
@@ -7637,7 +7689,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 - **Path:** `id` (int — raw activity id, same as `GET /feed/:id`).
 - **Rate limit:** 60/min/user (key `helpful_mark`, shared across add/remove and the comment variant).
 - **Response 200 (both verbs):** the mark pair only — `{ helpful_count (int, public total), viewer_has_marked (bool) }`. No reaction envelope.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`) · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** `bcc_helpful_mark_added` (`userId, actId, markId`) / `bcc_helpful_mark_removed` on the §A3 bus. The ADD event drives Rank helping evidence; DELETE reverses it (`reverse('helpful_mark', markId)`).
 - **Cache:** `no-store`.
 - **Mapping:** `HelpfulMarkEndpoint::addPostMark` / `removePostMark` → `HelpfulMarkRepository`.
@@ -7650,7 +7702,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 - **Path:** `id` (int — the comment's raw act_id).
 - **Rate limit:** 60/min/user (key `helpful_mark`).
 - **Response 200 (both verbs):** `{ helpful_count, viewer_has_marked }`.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a comment row) · `bcc_permission_denied` 403 (parent post group-scoped, non-member — `GroupInteractionGate::checkPost`) · `bcc_internal_error` 500
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a comment row) · `bcc_permission_denied` 403 (parent post group-scoped, non-member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500
 - **Side effects:** `bcc_helpful_mark_added` / `bcc_helpful_mark_removed` on the §A3 bus (same events as post marks).
 - **Cache:** `no-store`.
 - **Mapping:** `HelpfulMarkEndpoint::addCommentMark` / `removeCommentMark` → `CommentRepository::getCommentMeta` (parent resolve) + `HelpfulMarkRepository`.
@@ -7781,7 +7833,7 @@ Create a plain (non-gated, non-Hall) PeepSo group owned by the viewer. (Join/lea
 
 #### `GET /bcc/v1/halls/:slug`
 
-Single Hall detail (auth-optional). Same item shape as the `/halls` directory rows. The Hall's page (`/communities/[slug]`) also composes `GET /groups/:slug` + `GET /groups/:id/feed` (§4.7 composition note).
+Single Hall detail (auth-optional). Every key of a `/halls` directory row except `card`, plus `validators`, `collections` and `chain_profile` (§4.7 composition note). *(Corrected in v1.273, F-664: this said "same item shape as the `/halls` directory rows".)* The Hall's page (`/communities/[slug]`) also composes `GET /groups/:slug` + `GET /groups/:id/feed` (§4.7 composition note).
 
 - **Auth:** Anonymous OR Bearer.
 - **Path:** `slug` — `[a-z0-9][a-z0-9-]{0,99}`, required.
@@ -7789,10 +7841,10 @@ Single Hall detail (auth-optional). Same item shape as the `/halls` directory ro
   ```json
   { "id": 342, "slug": "cosmos-hall", "name": "Cosmos Hall", "chain": "cosmos", "hall_kind": "chain", "topic": null, "member_count": 412, "viewer_membership": { "is_member": true, "is_primary": true, "joined_at": "2026-01-12T00:00:00Z" }, "links": { "self": "/communities/cosmos-hall" } }
   ```
-  `chain` comes from the `_bcc_chain_tag` meta FK (`null` when absent). `viewer_membership` carries `is_primary` (Halls own the primary pointer; unlike §4.7.5). `hall_kind` and `topic` *(v1.260)* follow the `GET /halls` rule; a topic Hall has `chain: null`, `chain_profile: null` and empty `validators` / `collections`.
+  The example is abbreviated: `validator_count`, `collection_count`, `validators`, `collections` and `chain_profile` are always present too (§4.7). `chain` comes from the `_bcc_chain_tag` meta FK (`null` when absent). `viewer_membership` carries `is_primary` (Halls own the primary pointer; unlike §4.7.5). `hall_kind` and `topic` *(v1.260)* follow the `GET /halls` rule; a topic Hall has `chain: null`, `chain_profile: null` and empty `validators` / `collections`.
 - **Errors:** `bcc_invalid_request` 400 (empty slug) · `bcc_not_found` 404
 - **Cache:** anon → `public, max-age=300`; authed → `private, no-store`.
-- **Mapping:** `HallsEndpoint::showBySlug` (route `HallsEndpoint.php:82`) → `HallsService::getHall` (`PeepSoGroupRepository::findOneBySlug` + `findUserMemberships` + `bcc_primary_hall_group_id`).
+- **Mapping:** `HallsEndpoint::showBySlug` → `HallsService::getHall` (`PeepSoGroupRepository::findHallBySlug` + `findUserMemberships` + `bcc_primary_hall_group_id`). *(Corrected in v1.273, F-664: this named `findOneBySlug`.)*
 
 #### `GET /bcc/v1/entities/:target_kind/:target_id/reviews`
 
@@ -10524,13 +10576,66 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-09 — additive (errors) — login and comment writes answer 503 when a gate read is unavailable (F-477)
+### v1.NEXT — 2026-12-09 — additive (errors) — login and comment writes answer 503 when a gate read is unavailable (F-481, F-482)
 
 Pairs with bcc-trust #976 (F-477, F-481, F-482, F-487). The gates in that batch read their deciding post/user meta through bcc-core's guarded tri-state readers; a read that could not be trusted takes the closed answer, and where that answer refuses a write it is the existing retryable code. No new error code, no shape change.
 
 - **`POST /auth/login`:** gains `bcc_unavailable` 503 — the account's verification state could not be read; nothing is issued, retry. The attempt still counts against the login limits. The existing answers are unchanged: a legacy account with no flag signs in, `'0'` stays `bcc_email_not_verified` 403.
-- **`POST /posts/:feed_id/comments`:** the existing `bcc_unavailable` 503 also covers "the post's comment setting could not be read". It is answered before the write throttle and the permission check, so a refused attempt is not counted.
+- **`POST /posts/:feed_id/comments`:** the existing `bcc_unavailable` 503 also covers "the post's comment setting could not be read". It is answered after BCC's parent access gate and before both PeepSo's owner-level check and the write throttle, so this refusal spends no throttle slot.
 - **Unchanged shapes:** `GET /groups` (discovery), the profile Groups tab and `GET /groups/:id` keep `trust_min: int|null`, and answer `can_join.reason_code: unavailable` (already in the vocabulary, F-244/F-469) when the group's trust minimum could not be read; `trust_min` is `null` in that case, never a guessed minimum. `GET /me/notification-prefs` is unchanged (an unreadable preference reads `false`).
+
+### v1.275 — 2026-12-09 — behaviour change — a validator row the status projection hides shows no rank or stake (F-635)
+
+Ships with simontx1983/bcc-trust#968. No shape change: every field named here was already nullable.
+
+- **The rule:** a stored validator row is *hidden* when the F-584 projection replaces its status with `unknown`, that is on a chain BCC has had no successful call to in 72 hours (v1.233), or for an `active` row that the last two clean index runs of its chain did not return (the 2026-11-25 F-584 entry). The index writes rank, stake and delegator figures only on the rows a run returns, so on a hidden row they are as old as the status, and a validator that left the set could keep a rank another validator now holds. A stored `unknown` on a current chain is **not** hidden: it is what the last fetch saw, and its figures are as current as its status.
+- **Card `onchain_signals` (§3.2):** on a hidden row `voting_power_rank`, `total_stake`, `self_stake` and `delegator_count` are `null`, from the same decision as the status. `uptime_30d`, `commission_rate`, `jailed_count` and `last_fetched_at` are unchanged.
+- **`validator_stats` (§4.7.4 discovery items, §4.7.5 detail, §4.7.8 items):** on a hidden row `total_stake` and `delegator_count` are `null`. `commission` and the other fields are unchanged.
+- **`GET /bcc/v1/cards` `min_self_stake` and `sort=self_stake` (§4.7.4):** a hidden row counts as having no stake reading, so the floor excludes it and the sort places it with the others that have none. A chain is current here when it is active with a success in the last 72 hours. One shared SQL expression serves both axes.
+- **`GET /bcc/v1/halls/:slug` `validators` preview:** a stale chain previews no validators (its `collections` still preview); once a chain has two recorded clean runs, only a validator one of them returned takes one of the 6 slots; a chain with fewer than two clean runs previews as before.
+- **Unchanged:** stored data (nothing is written), the value sets, the operator dashboard's raw figures, and every figure on a row that is not hidden.
+- **Clients:** no change required. `OnchainSignals` in bcc-frontend `types.ts` already types each of the four figures as nullable and the card readers skip a `null` figure; the frontend's `GroupValidatorStats` type reads none of the `validator_stats` figures; the Hall preview only receives fewer rows.
+
+### v1.274 — 2026-12-09 — behaviour change — join refusals name their cause; a hidden secret page claims as missing (F-505, F-506, F-549; bcc-trust #974)
+
+Ships with bcc-trust #974. A client may not render `error.message`, so when two refusals share an error code, `error.data.reason_code` is the only way to tell them apart.
+
+- **`POST /me/halls/:id/membership`:** each `bcc_forbidden` 403 now carries `error.data.reason_code`: `hall_not_open` (new: a closed or secret Hall), `opt_out_active` (the caller is banned, the code the holder and delegator joins already send for a moderator removal), or `account_suspended`. Messages are unchanged.
+- **Same route, corrected errors list:** it never sent `bcc_conflict`, because joining a Hall you are already in succeeds and changes nothing. The list now names what the route sends: `bcc_invalid_request` 400, `bcc_not_found` 404 (not a Hall) and `bcc_unavailable` 503 (the membership write failed).
+- **`POST /me/holder-groups/:id/join`:** its two `bcc_permission_denied` 403s now carry `opt_out_active` (moderator eviction or ban) and `not_eligible` (not holding enough), as the delegator join's do. §4.7.1 and the v1.129 entry already promised `opt_out_active` here; the route now sends it. Messages are unchanged.
+- **`POST /pages/:id/claim`:** a SECRET page the caller may not see answers `404 bcc_not_found`, exactly as a missing page does and as the read routes do. The check runs before the binding and the claim reads, so the route reveals nothing about a page the caller may not see.
+- **Stoke and helpful routes (documentation only):** their error lists now include the `bcc_forbidden` 403 they already sent: a suspended account (the write gate's `account_suspended`), and on `/feed/:id/stoke` and `/feed/:id/helpful` also a post that takes no reactions (`reactions_not_applicable`, an announcement).
+- **Clients:** branch on `error.data.reason_code`, never on the message. `opt_out_active` means "don't offer Join". `hall_not_open` and `not_eligible` are final for now. `account_suspended` shows the suspension notice. No `types.ts` change: no client union covers these error codes.
+
+### v1.273 — documentation correction — the Hall leave, primary and detail routes describe what they send (F-664)
+
+No behaviour change. The §4.7 sections for leaving a Hall, setting and clearing the primary Hall, and the Hall detail described responses, errors and events that the routes have never had. They now describe the implementation, which is the intended behaviour.
+
+- **`DELETE /me/halls/:id/membership`:**
+  - Success is `200` with `{ ok, group_id, primary_cleared, viewer_membership }`, not `{ "left": true }`.
+  - The errors add `400`, `403` `account_suspended` (the one write gate) and `503`.
+  - Leaving is idempotent, including for a caller a moderator removed, whose ban stays.
+- **`POST /me/halls/:id/primary`:**
+  - Success is `200` with `{ ok, group_id, viewer_membership }`, not `{ primary_hall }`.
+  - The errors add `400`, `429` (the §1.4.4 bucket for self-scoped writes) and the write gate's `account_suspended`.
+- **`DELETE /me/halls/primary`:**
+  - Success is `200` with `{ ok: true, group_id: null }`, not `{ "cleared": true }`.
+  - The errors add `429` and `account_suspended`.
+- **Events:** no `bcc_hall_left` or `bcc_hall_primary_changed` exists. A leave fires PeepSo's own `peepso_action_group_user_delete`.
+- **`GET /halls/:slug`:**
+  - The detail has every directory key except `card`, plus `validators`, `collections` and `chain_profile`.
+  - Its mapping names `findHallBySlug`.
+- **Clients:** the frontend's response types already have these shapes. bcc-frontend #564 types `JoinHallResponse.viewer_membership.is_primary` as `boolean`, since a repeat join reports the current state (v1.272), and moves test fixtures off the old shapes.
+
+### v1.272 — documentation correction — `POST /me/halls/:id/membership` describes what the route sends (F-659)
+
+No behaviour change. The Hall join section described a response, a body flag, a rate limit and an event that the route has never had. It now describes the implementation, which is the intended behaviour.
+
+- **Success:** `200` with `{ ok, group_id, viewer_membership: { is_member, is_primary, joined_at } }`, not `201` with `joined`, `hall` and `celebration`. A repeat join returns the same shape.
+- **Body:** none. The documented `set_as_primary` flag was never read; `POST /me/halls/:id/primary` sets a primary Hall.
+- **Rate limit:** 10 joins per 60 seconds per member, as on the holder, delegator and plain group joins. It said 10/hour/user.
+- **Mapping:** no `bcc_hall_joined` event exists; the join goes through `PeepSoGroupWriter::join`.
+- **Clients:** none. The frontend's `JoinHallResponse` already has this shape, and no caller reads a field of the response: each refreshes its reads on success.
 
 ### v1.271 — 2026-12-09 — behavior clarification — weekly digest unsubscribe
 

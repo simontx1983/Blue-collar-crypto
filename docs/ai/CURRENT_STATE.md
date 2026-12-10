@@ -1,49 +1,82 @@
 # Current state
 
-**Snapshot: 2026-12-04.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-10.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 ## Where `main` is
 
+Source revisions checked before this documentation update merges; these are source tips, not deployment records.
+
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `922a002d` | Watching v1.265 and search v1.266 contracts merged |
-| bcc-core | `2009550f` | |
-| bcc-search | `a9c563cc` | public search handles merged; source and staging checks passed |
-| bcc-trust | `aac6cf22` | Watching summary and member-search follow-up merged; source and staging checks passed |
-| bcc-frontend | `a25482d3` | quality PRs #540–#546 merged; final reviewed source and staging trees match |
+| umbrella | `3346dbf4` | feature finder and reviewed safety/lessons guidance merged (umbrella#525, #522, #524); contract at v1.275 |
+| bcc-core | `767e9089` | inbound `X-Request-Id` now wins over the legacy alias (core#207); admin actions retain their intended return page (core#208) |
+| bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
+| bcc-trust | `17a7ea69` | chain-options output and test gaps merged (trust#982, trust#975); contract lookup and community confirmation share the NFT admin screen (trust#986) |
+| bcc-frontend | `71f0d01e` | the validator page's public verification badge merged (FE#424) |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
-**Staging frontend:** the existing Vercel custom environment `staging` was verified for this release. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
+**Staging frontend:** the frontend's staging target is the existing Vercel custom environment `staging`. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
 
-**Coordinator (all workstreams below):** the Claude Code "main agent" session, which also merges contract PRs. Codex (OpenAI) is a peer reached through the local agent mailbox.
-
-**Frontend quality audit complete:** Codex root (OpenAI) coordinated FE#540–#546, search#58, trust#960–#961 and umbrella#487–#488. Source reviews, touching checks, CI and signed-in staging/live verification passed; the final frontend source tree matches the reviewed staging build. The owner's 2026-12-04 release-only contract-numbering assignment is complete: Watching `v1.265` and search `v1.266` are merged, numbering has returned to the Claude main coordinator, and the temporary Search/Trust source hold is lifted. Operations are recorded privately.
+**Coordination:** each PR's Handoff names its coordinator and implementer. This snapshot is prepared by Codex root (OpenAI); its PR records the independent review and merge coordination. Contract numbering remains with the assigned contract coordinator; this snapshot does not transfer other workstreams.
 
 ## Active workstreams
 
-Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live list.
+Open PRs at the snapshot, grouped by the repo that holds the code. A companion contract or frontend PR is named on the same line. Check `gh pr list -R simontx1983/<repo>` for the live list. These rows are an inventory; current-head approvals and merge checks are recorded on each PR.
+
+**bcc-trust (with their contract PRs)**
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| Post analytics for authors (view counts, the owner-only stats panel) | FE#486 (draft) | the public view count merged (trust#957, umbrella#484, FE#534) and stays absent until this frontend records views; waits for the owner's launch OK |
-| A member's GIF post counts as their own writing (landing peek, view counts) | trust#959, umbrella#486 | in review; the contract merges right after the code |
-| Validator page minter: a restored code comment | trust#958 | approved |
-| Communities: tabs for "Gated NFTs" (holder groups) and "Delegators" (validator delegation groups) | FE#537 | in review (frontend only; uses `GET /groups` `kind`) |
-| Screen-reader descriptions on rank and trust chips (follow-up) | FE#538 | in review |
-| Topic Halls 3b: archive and bring back a Hall | trust#934 (draft), umbrella#464 | waiting on its core dependency |
-| Admin Halls screens | FE#469 | open |
-| Standing file explains a reach-limiting tier | FE#442 (draft) | open |
-| Validator admin: public verification badge | FE#424 | open |
-| Validator admin: team, permissions and invites screens | FE#395 | open; the team service and owner controls merged (trust#940, #948, #950) |
-| Codex drafts: signup age eligibility, weekly digest opt-outs, privacy and copyright, validator-admin navigation, runtime dependencies | trust#912–#914, FE#437–#441, umbrella#433–#437 (all drafts) | drafts |
-| "Show on profile" switches and Edit About (profile redesign PR4) | FE#295 | open |
-| Reposts frontend | FE#326 (draft) | in progress |
-| My Groups home tab | FE#330 (draft) | backend has shipped; PR title hold is stale |
-| Mobile "open in wallet app", stage 0 | FE#401 | open |
-| Wallet sign-up keeps a typed email | FE#354 (draft) | PR title hold is stale |
-| Symbol-citation guard annotation | umbrella#463 | open |
-| Dependency updates (Dependabot) | FE#303–#306, FE#445–#448, FE#453–#460, FE#462–#466, FE#518 (a Next.js major) | being worked through in the agreed order |
+| wp-admin navigation and NFT community intake | umbrella#526; core#208 and trust#986 merged | [VERIFIED] Codex coordinate_admin_work (OpenAI) coordinated the plugin changes; Codex root implemented same-page admin returns and Codex trace_nft_setup implemented contract lookup and community confirmation at the top of the NFT page. Source checks and independent/security reviews passed. Owner request recorded in W10; any production release needs separate owner approval |
+| Staff bell, and the member's reason, when the re-check ends a validator owner claim | trust#985, umbrella#516 | in review; the contract merges right after the code |
+| The holder join refusal sends its requirement as data | trust#984, umbrella#515 | in review; the contract merges right after the code |
+| The plain group join's ban refusal carries `reason_code: opt_out_active` | trust#979, umbrella#510 | in review |
+| The plain group join documents its reputation-minimum 403 and its rate limit | umbrella#511 | in review (contract correction only) |
+| Hall leave: the owner gets a 403 with a reason, and leave has its own throttle | trust#977, umbrella#509 | in review |
+| Sitemap: an announcements section and `updated_at` on the public index | trust#981, umbrella#512, FE#569 | in review; contract, then frontend |
+| Codex drafts: signup age eligibility | trust#913, trust#914, umbrella#435, umbrella#437, FE#440 | drafts |
+
+**bcc-frontend**
+
+| Workstream | Open PRs | State |
+|---|---|---|
+| A Hall join's 403 refusals told apart by `reason_code` | FE#565 | in review |
+| Post analytics for authors (view counts, the owner-only stats panel) | FE#486 | open; waits for the owner's launch OK |
+| Validator admin: team, permissions and invites screens | FE#395 | open |
+| Codex drafts: copyright and image-rights links, analytics and privacy disclosures, runtime dependencies | FE#438, FE#439, FE#441, umbrella#433, umbrella#436 | drafts |
+| Wallet sign-up keeps a typed email | FE#354 (draft) | draft; recheck the recorded backend dependency before advancing |
+| My Groups home tab | FE#330 (draft) | draft; recheck the recorded backend dependency before advancing |
+| Reposts frontend | FE#326 (draft) | draft; recheck the recorded backend dependency before advancing |
+| Dependency update (Dependabot) | FE#304 | open |
+
+**Umbrella only**
+
+| Workstream | Open PRs | State |
+|---|---|---|
+| Agent token-saving tools: the `show-at-main.sh` and `wait-ci.sh` scripts, and the session-state and shell-output hooks | umbrella#518, umbrella#519, umbrella#520, umbrella#521 | in review |
+| Directory navigation staging trial record | umbrella#491 (draft) | draft |
+
+bcc-core and bcc-search have no open PRs.
+
+## Recently shipped (2026-12-04 → 12-10, merged to `main`)
+
+Feature work only; hardening work and plugin deployment records are tracked privately.
+
+| Area | Highlights |
+|---|---|
+| Code discovery | A [feature-to-code finder](CODE_MAP.md) covers 25 areas across all five repos, with feature/URL aliases, source-file and symbol lookup, explicit Git revisions and missing-target checks (umbrella#525) |
+| Agent working rules | Whole-worktree reparse checks and safe Windows cleanup guidance (umbrella#522); verified command, search, test-discovery and compiled-CSS lessons, explicit role-transfer rules and the approved monitoring calibration window (umbrella#524) |
+| Topic Halls | **Topic Halls 3b**: admins archive and bring back a Hall (trust#934, umbrella#464); site admins list, add and edit Halls (FE#469, trust#967) |
+| Validators | Claim a Solana validator by its owner key (trust#962, trust#971, core#206, umbrella#492, umbrella#495); the member is told when a system or member end removes their ownership (trust#970); a row the status projection hides shows no rank or stake (trust#968, umbrella#513); validator admin navigation and confirmation (FE#437); the signed-out validator page (FE#554); the validator page's public verification badge (FE#424); cards show the chain, not a machine-made handle (FE#550) |
+| Communities and joining | Communities ranks by activity, not verified first (trust#969, umbrella#500, FE#560); one directory filter structure (FE#549, FE#558); join refusals name their cause (trust#974, umbrella#503, umbrella#504, umbrella#507) |
+| Profile and Standing | Edit About and the "Show on profile" switches (FE#295); your own Standing file says when a tier limits your reach (FE#442); signed out, one sign-in link replaces the locked action row (FE#552) |
+| Posts and analytics | Author stats show "<5" for each small per-source figure (trust#972, umbrella#498); the landing peek asks for authored posts only (FE#551) |
+| Notifications | Current weekly digest opt-outs are honoured at delivery (trust#912, umbrella#434) |
+| Wallets and chains | "Open in wallet app" on phones with no wallet installed (FE#401); a chain icon picked from the Media Library (trust#966) |
+| SEO | A static sitemap section, landing crawl paths and the post share image (FE#566); a title template, noindex on non-content pages, canonicals and description length (FE#567); structured data for the home page, detail trails and blog posts (FE#571) |
+| Admin | Page history loads alongside the page (FE#562); All chains reads the server's `total_counts` (FE#563) |
+| Tooling | `pr-review` and `merge-gate` skills (umbrella#502); the cadence guard can scan another checkout and says what it read (umbrella#497); an exception annotation for symbol citations (umbrella#463); a non-blocking PHPCS report of WordPress security sniffs (umbrella#457); the read-only subagents' model setting (umbrella#514); `pr-status.sh` reports a PR's merge-gate facts in one call (umbrella#517); inbound request-id precedence (core#207); Dependabot updates (FE#303, #305, #446–#448, #455, #460, #464, #548, #559) |
 
 ## Recently shipped (2026-12-04, merged to `main`)
 
@@ -108,7 +141,7 @@ Fix these opportunistically in small, separate PRs. The PR that added this page 
 
 **API contract** (`docs/api-contract-v1.md`):
 - The safety-net `_meta` contents still differ; see [ARCHITECTURE.md](ARCHITECTURE.md) §5.
-- §1.3 names `X-Request-Id` as canonical and `X-BCC-Request-Id` as an inbound compatibility alias. The current implementation still reads the alias; implementation precedence, including requests carrying both headers, is pending the follow-up implementation PR.
+- §1.3 names `X-Request-Id` as canonical and `X-BCC-Request-Id` as an inbound compatibility alias. bcc-core now prefers `X-Request-Id` when a request carries both (core#207), but §1.3 does not yet say what happens when both headers arrive.
 - §4.20 (attestations) and §4.32 (announcements) still carry "planned / not shipped" banners, but the code exists.
 
 **Glossary** (`docs/glossary.md`):
@@ -135,6 +168,8 @@ Fix these opportunistically in small, separate PRs. The PR that added this page 
 - Release order: no public doc stated core → search → trust as a rule before [DEPLOYMENT.md](DEPLOYMENT.md), and `environment.md` gives a different *activation* order.
 - `validator-baseline-recovery.md` exists twice: a short version in the umbrella, and a long one in bcc-trust's `docs/` that the code cites. Neither links the other.
 - `.claude/AGENTS.md`: its worked examples use paths that don't exist.
+- `AGENTS.md` ("Checks to run before pushing") still says never run `composer dump-autoload`, without the two exceptions [CONVENTIONS.md](CONVENTIONS.md) §7 names.
+- [CONVENTIONS.md](CONVENTIONS.md) §7 says the umbrella guards exit 2 when the plugin trees are missing; `scripts/dead-file-scan.php` exits 1 on its setup checks.
 
 **Code comments:**
 - `bcc-core:src/DB/DB.php`: the docblock still mentions the removed table-name filter.

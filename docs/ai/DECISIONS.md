@@ -32,6 +32,7 @@ This page is a decision log assembled on 2026-11-25. It draws on:
 | A16 | Hosting: shared hosting first. The first scaling step is a persistent object cache (configuration, not code) | 2026-06-18 | Upgrade on a concrete load trigger | owner ruling; [`capacity-model.md`](../capacity-model.md) |
 | A17 | Never sweep option prefixes; name exact keys | 2026-11-11 | A sweep's "orphaned prefix" premise was false after the plugin merge | `bcc-core:bcc-core.php` comment |
 | A18 | Edge, schema and cron guards register at boot, not inside REST route registration | 2026 | Hooks added during REST registration never fire under cron or non-REST requests | `bcc-trust:bcc-trust.php` comments |
+| A19 | After a monitoring surface ships, calibrate its existing signals before adding new ones; the calibration window has no fixed length | 2026-12-10 | Establish how existing signals behave before expanding monitoring | owner ruling |
 
 ## Product
 
@@ -102,6 +103,7 @@ This page is a decision log assembled on 2026-11-25. It draws on:
 | W7 | Automatic NFT discovery is stopped; collections are curated. Stargaze and Kujira are retired, Polkadot NFTs deferred | 2026-07 → 11 | Dead chains; no usable indexer; avoid unreviewed public content | [`cosmwasm-discovery.md`](../cosmwasm-discovery.md) |
 | W8 | The V1 (wallet ownership) and V2 (confirmation-gated indexer) NFT paths stay separate | 2026-05-13 | Different trust requirements | pattern-registry |
 | W9 | Cosmos NFT data is read at request time with a cache, not continuously indexed | 2026 | There is no public event stream; "don't force symmetry" | glossary §7 |
+| W10 | The wp-admin NFT community setup starts with chain and contract address at the top of the page. An admin can check the collection name and image, then confirm creation of its holder community in the same flow | 2026-12-10 | The owner requested fewer steps for adding a curated community; admin confirmation still approves creation | owner ruling; trust#986; [FEATURES.md](FEATURES.md#nft-discovery-and-holder-groups). [VERIFIED] Implemented on main |
 
 ## Process
 
