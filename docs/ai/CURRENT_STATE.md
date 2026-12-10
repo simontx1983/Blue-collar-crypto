@@ -9,9 +9,9 @@ Source revisions checked before this documentation update merges; these are sour
 | Repo | main tip | Notes |
 |---|---|---|
 | umbrella | `3346dbf4` | feature finder and reviewed safety/lessons guidance merged (umbrella#525, #522, #524); contract at v1.275 |
-| bcc-core | `9a0cfe61` | inbound `X-Request-Id` now wins over the legacy alias (core#207) |
+| bcc-core | `767e9089` | inbound `X-Request-Id` now wins over the legacy alias (core#207); admin actions retain their intended return page (core#208) |
 | bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
-| bcc-trust | `c502bad8` | the chain-options output test and three test gaps merged (trust#982, trust#975) |
+| bcc-trust | `17a7ea69` | chain-options output and test gaps merged (trust#982, trust#975); contract lookup and community confirmation share the NFT admin screen (trust#986) |
 | bcc-frontend | `71f0d01e` | the validator page's public verification badge merged (FE#424) |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
@@ -28,6 +28,7 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 
 | Workstream | Open PRs | State |
 |---|---|---|
+| wp-admin navigation and NFT community intake | umbrella#526; core#208 and trust#986 merged | [VERIFIED] Codex coordinate_admin_work (OpenAI) coordinated the plugin changes; Codex root implemented same-page admin returns and Codex trace_nft_setup implemented contract lookup and community confirmation at the top of the NFT page. Source checks and independent/security reviews passed. Owner request recorded in W10; any production release needs separate owner approval |
 | Staff bell, and the member's reason, when the re-check ends a validator owner claim | trust#985, umbrella#516 | in review; the contract merges right after the code |
 | The holder join refusal sends its requirement as data | trust#984, umbrella#515 | in review; the contract merges right after the code |
 | The plain group join's ban refusal carries `reason_code: opt_out_active` | trust#979, umbrella#510 | in review |
