@@ -237,7 +237,9 @@ function main(array $argv): int
         kv('base_is_main', $baseIsMain);
 
         // review record (reused script)
-        [$rrcRc, $rrcOut] = run($rrc . ' ' . escapeshellarg($repo) . ' ' . $n);
+        // the record check takes <repo | owner/repo>; the umbrella's short name
+        // is not its GitHub name, so always hand it the full one
+        [$rrcRc, $rrcOut] = run($rrc . ' ' . escapeshellarg($full) . ' ' . $n);
         $reviews = [];
         $implementer = 'missing';
         $firstFail = '';
@@ -250,6 +252,9 @@ function main(array $argv): int
             } elseif ($firstFail === '' && preg_match('/^FAIL:\s*(.+)$/', $line, $m)) {
                 $firstFail = $m[1];
             }
+        }
+        if ($implementer === 'missing' && preg_match('/^\s*-\s*\*\*Implementer:\*\*\s*(.+?)\s*$/mi', $body, $m)) {
+            $implementer = $m[1]; // the record check did not get that far; read the Handoff line ourselves
         }
         $record = $rrcRc === 0 ? 'PASS' : ($rrcRc === 1 ? 'FAIL: ' . ($firstFail !== '' ? $firstFail : 'see review-record-check') : 'ERROR: review-record-check exit ' . $rrcRc);
         kv('reviews_at_head', implode(',', $reviews));

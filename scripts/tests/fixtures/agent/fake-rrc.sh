@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Fake scripts/review-record-check.php for scripts/tests/agent/*.test.sh.
 # Prints the real script's output shape; FAKE_RRC_MODE selects pass | fail | error.
-# Args: <repo> <pr> (ignored beyond the echo).
+# Args: <repo> <pr>; recorded in $FAKE_RRC_ARGS_FILE when set, so a test can
+# check what the caller handed over.
+[[ -n "${FAKE_RRC_ARGS_FILE:-}" ]] && printf '%s %s\n' "$1" "$2" > "$FAKE_RRC_ARGS_FILE"
 case "${FAKE_RRC_MODE:-pass}" in
   pass)
     echo "review-record-check: simontx1983/$1#$2 head abc1234abc1234abc1234abc1234abc1234abc12"
