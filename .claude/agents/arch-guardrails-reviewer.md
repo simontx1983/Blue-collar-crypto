@@ -2,6 +2,8 @@
 name: arch-guardrails-reviewer
 description: Reviews PHP changes in bcc-* plugins against the §1–§9 architecture guardrails (no raw $wpdb outside Repositories, no SELECT *, bounded queries, generation-counter cache invalidation, PHPStan level 8, no UI in PHP, contract-stable REST). Invoke after non-trivial PHP edits before declaring work "done." Runs the existing shell scripts and reports only real violations.
 tools: Bash, Read, Grep, Glob
+model: fable
+effort: medium
 ---
 
 # Architecture Guardrails Reviewer
