@@ -176,6 +176,22 @@ jobs:
       - name: review-record check regressions
         run: bash scripts/tests/review-record-check.test.sh
 
+      # scripts/agent/ is the deterministic agent library: scripts that do the
+      # mechanical steps agents otherwise type by hand, each printing key=value
+      # facts and one verdict line, failing closed. lib/common.sh holds the
+      # shared conventions (repo map, lock, verdict line, Git Bash check);
+      # pr-status.sh gathers one PR's merge-gate facts in one call. Tests run
+      # against a fake gh and a fake review-record-check (fixtures/agent):
+      # no network, no token. One step for the folder: a new script adds its
+      # scripts/tests/agent/<name>.test.sh and is picked up here.
+      - name: agent library regressions
+        run: |
+          set -e
+          for t in scripts/tests/agent/*.test.sh; do
+            echo "== $t"
+            bash "$t"
+          done
+
       # Regression cases for the on-request impact map
       # (scripts/impact/bcc-impact.php): route matching (registration order,
       # module-constant paths, method mismatch, ambiguity), the contract
