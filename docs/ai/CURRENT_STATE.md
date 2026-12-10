@@ -26,9 +26,9 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 
 **Cross-plugin WordPress admin presentation**
 
-| Workstream | Open PRs | State |
+| Workstream | Source PRs | State |
 |---|---|---|
-| Existing WordPress admin UI/UX | umbrella#527; core#209 and trust#987 merged | [VERIFIED] Owner reopened presentation scope on 2026-12-10 (P21). The existing Paper brand now covers the WordPress shell, safe native screens and BCC workflows on main. Codex review_admin_changes (OpenAI) coordinated core; Codex root (OpenAI) coordinated Trust and coordinates this documentation. Source checks, synthetic browser QA and independent reviews are recorded on the code PRs. Documentation review and merge remain; production actions retain their separate owner-approval gates |
+| Existing WordPress admin UI/UX | core#209, trust#987, umbrella#527 | [VERIFIED] Owner reopened presentation scope on 2026-12-10 (P21). The existing Paper brand now covers the WordPress shell, safe native screens and BCC workflows on main. Codex review_admin_changes (OpenAI) coordinated core; Codex root (OpenAI) coordinated Trust and this documentation. Source implementation, independent reviews and documentation are complete. Source checks and synthetic browser QA are recorded on the code PRs; production actions retain their separate owner-approval gates |
 
 **bcc-trust (with their contract PRs)**
 
