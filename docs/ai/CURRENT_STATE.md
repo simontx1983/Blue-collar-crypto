@@ -28,7 +28,7 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| Existing WordPress admin UI/UX | core#209, trust#987; this documentation companion | [PLANNED] Owner reopened presentation scope on 2026-12-10 (P21). Codex review_admin_changes (OpenAI) coordinates core's shared Paper shell, native-screen styling and workspace navigation; Codex root (OpenAI) coordinates Trust's existing workflow refinements and this documentation. Implementation, browser QA and independent reviews are in progress. Merge core, then Trust, then the documentation companion; production actions retain their separate owner-approval gates |
+| Existing WordPress admin UI/UX | core#209, trust#987, umbrella#527 | [PLANNED] Owner reopened presentation scope on 2026-12-10 (P21). Codex review_admin_changes (OpenAI) coordinates core's shared Paper shell, native-screen styling and workspace navigation; Codex root (OpenAI) coordinates Trust's existing workflow refinements and this documentation. Implementation, browser QA and independent reviews are in progress. Merge core, then Trust, then the documentation companion; production actions retain their separate owner-approval gates |
 
 **bcc-trust (with their contract PRs)**
 
