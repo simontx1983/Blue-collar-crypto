@@ -32,6 +32,7 @@ This page is a decision log assembled on 2026-11-25. It draws on:
 | A16 | Hosting: shared hosting first. The first scaling step is a persistent object cache (configuration, not code) | 2026-06-18 | Upgrade on a concrete load trigger | owner ruling; [`capacity-model.md`](../capacity-model.md) |
 | A17 | Never sweep option prefixes; name exact keys | 2026-11-11 | A sweep's "orphaned prefix" premise was false after the plugin merge | `bcc-core:bcc-core.php` comment |
 | A18 | Edge, schema and cron guards register at boot, not inside REST route registration | 2026 | Hooks added during REST registration never fire under cron or non-REST requests | `bcc-trust:bcc-trust.php` comments |
+| A19 | After a monitoring surface ships, calibrate its existing signals before adding new ones; the calibration window has no fixed length | 2026-12-10 | Establish how existing signals behave before expanding monitoring | owner ruling |
 
 ## Product
 
