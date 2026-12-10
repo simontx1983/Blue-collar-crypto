@@ -134,6 +134,7 @@ function it_php_index(array $repos): array
  * Namespace, imports, classes (with method line ranges), functions, and
  * references: `use` imports, static access (`X::m()`, `X::class`), `new X`,
  * instance calls `->m()` and function calls, each with its line.
+ * An optional source string lets Git-object readers reuse this parser without a disk snapshot.
  *
  * @return array<string, mixed>
  */

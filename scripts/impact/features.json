@@ -65,12 +65,28 @@
       "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Disputes/Controllers/DisputeController.php"]
     },
     {
-      "id": "feed", "title": "Feed, posts, comments, reposts, reviews and blogs",
-      "aliases": ["feed", "post", "comment", "repost", "review", "blog", "hashtag", "stoke"],
+      "id": "feed", "title": "Feed, posts, comments and reposts",
+      "aliases": ["feed", "post", "comment", "repost", "hashtag", "stoke"],
       "ui": ["/", "/post/[id]", "/u/[handle]/post/[shortcode]", "/t/[tag]"],
       "docs": ["umbrella:docs/ai/FEATURES.md#social-feed-posts-reviews-dms-notifications-verified", "umbrella:docs/pattern-registry.md#feed", "umbrella:docs/api-contract-v1.md"],
       "entrypoints": ["bcc-frontend:src/hooks/useFeed.ts", "bcc-frontend:src/lib/api/feed-endpoints.ts", "bcc-frontend:src/lib/api/posts-endpoints.ts", "bcc-trust:app/Domain/Core/REST/FeedEndpoint.php", "bcc-trust:app/Domain/Core/REST/PostsEndpoint.php", "bcc-trust:app/Domain/Core/Services/Feed/FeedRankingService.php", "bcc-core:src/Feed/FeedItemNormalizer.php"],
       "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/REST/FeedEndpoint.php"]
+    },
+    {
+      "id": "writing", "title": "Member blogs, reviews and owner replies",
+      "aliases": ["blog", "write blog", "review", "owner reply", "review reply", "blog cover"],
+      "ui": [],
+      "docs": ["umbrella:docs/ai/FEATURES.md#social-feed-posts-reviews-dms-notifications-verified", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/hooks/useBlogPost.ts", "bcc-frontend:src/hooks/useReviewReply.ts", "bcc-frontend:src/lib/api/blog-endpoints.ts", "bcc-trust:app/Domain/Core/Services/BlogService.php", "bcc-trust:app/Domain/Core/REST/CardReviewsEndpoint.php", "bcc-trust:app/Domain/Core/REST/ReviewRepliesEndpoint.php", "bcc-trust:app/Domain/Core/Services/CardReviewsService.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/Services/BlogService.php", "php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/REST/CardReviewsEndpoint.php"]
+    },
+    {
+      "id": "watching", "title": "Watching, following and recorded summaries",
+      "aliases": ["watch", "watching", "follow", "followers", "watchers", "watching summary"],
+      "ui": [],
+      "docs": ["umbrella:docs/ai/FEATURES.md#social-feed-posts-reviews-dms-notifications-verified", "umbrella:docs/pattern-registry.md#follow-terminology-watch-vocabulary", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/hooks/useWatching.ts", "bcc-frontend:src/hooks/useWatch.ts", "bcc-frontend:src/lib/api/watching-endpoints.ts", "bcc-trust:app/Domain/Core/REST/WatchingEndpoint.php", "bcc-trust:app/Domain/Core/Services/WatchingService.php", "bcc-trust:app/Domain/Core/Services/WatchingSummaryService.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/REST/WatchingEndpoint.php"]
     },
     {
       "id": "notifications", "title": "Notifications, bell, push and digest",

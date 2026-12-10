@@ -38,7 +38,7 @@ TXT;
 function find_git(string $repo, array $args, array $allowed = [0]): string
 {
     $pipes = [];
-    $process = proc_open(array_merge(['git', '-C', $repo], $args),
+    $process = proc_open(array_merge(['git', '--no-optional-locks', '-C', $repo], $args),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     if (!is_resource($process)) {
         throw new RuntimeException('cannot start Git');
@@ -156,8 +156,9 @@ function find_sources(array $opts, array $names): array
         }
         $sha = trim(find_git($path, ['rev-parse', '--verify', $opts['ref'] . '^{commit}']));
         $head = trim(find_git($path, ['rev-parse', '--verify', 'HEAD^{commit}']));
+        $clean = trim(find_git($path, ['status', '--porcelain', '--untracked-files=normal'])) === '';
         $sources[$name] = ['path' => $path, 'ref' => $opts['ref'], 'revision' => $sha,
-            'checkout_matches_ref' => $sha === $head];
+            'checkout_head_matches_ref' => $sha === $head, 'worktree_clean' => $clean];
     }
     return $sources;
 }
@@ -168,7 +169,8 @@ function find_provenance(array $sources, array $catalog): array
     foreach ($sources as $name => $source) {
         $baseline = $catalog['baselines'][$name] ?? null;
         $out[$name] = ['ref' => $source['ref'], 'revision' => $source['revision'],
-            'checkout_matches_ref' => $source['checkout_matches_ref'], 'catalog_baseline' => $baseline,
+            'checkout_head_matches_ref' => $source['checkout_head_matches_ref'], 'catalog_baseline' => $baseline,
+            'worktree_clean' => $source['worktree_clean'],
             'catalog_revision_changed' => $baseline !== $source['revision']];
     }
     return $out;
@@ -272,6 +274,27 @@ function find_validate(array $features, array $sources): array
     return $missing;
 }
 
+/** Impact reads checkout files, so its inputs require a separate provenance check. */
+function find_followups(array $features, array $sources): array
+{
+    $ready = true;
+    foreach ($sources as $source) {
+        $ready = $ready && $source['checkout_head_matches_ref'] && $source['worktree_clean']
+            && !str_contains($source['path'], "'");
+    }
+    $root = $ready ? str_replace('\\', '/', $sources['umbrella']['path']) : '<matching umbrella tree>';
+    $plugins = $ready ? str_replace('\\', '/', dirname($sources['bcc-core']['path'])) : '<matching plugin trees>';
+    $frontend = $ready ? str_replace('\\', '/', $sources['bcc-frontend']['path']) : '<matching frontend tree>';
+    $options = " --root '" . $root . "' --plugins-dir '" . $plugins . "' --frontend '" . $frontend . "'";
+    foreach ($features as &$feature) {
+        $feature['impact'] = array_map(static fn ($command) => $command . $options, $feature['impact']);
+    }
+    unset($feature);
+    return [$features, ['checkout_inputs_ready' => $ready,
+        'note' => $ready ? 'Impact commands read the separately checked clean source checkouts. Re-check before running.'
+            : 'Impact reads checkout files, not Git blobs. Replace placeholders with matching clean worktrees or snapshots before running; finder provenance does not apply to impact results.']];
+}
+
 /** Reuse impact's declaration parsers; do not classify text mentions as definitions. */
 function find_declarations(string $repo, string $path, string $source): array
 {
@@ -371,6 +394,8 @@ function find_main(array $argv): int
     $catalog = find_catalog($opts['catalog']);
     $report = ['command' => $command, 'query' => $opts['query'], 'catalog' => ['version' => $catalog['version'],
         'sha256' => hash_file('sha256', $opts['catalog'])], 'sources' => [], 'matches' => [], 'unresolved' => []];
+    $report['tool'] = ['revision' => trim(find_git(dirname(__DIR__, 2), ['rev-parse', '--verify', 'HEAD^{commit}'])),
+        'script_sha256' => hash_file('sha256', __FILE__)];
     $code = 0;
     if ($command === 'features') {
         $report['validation'] = 'catalog-only; source paths not checked';
@@ -382,6 +407,9 @@ function find_main(array $argv): int
         if ($command === 'feature' || $command === 'check') {
             $features = $command === 'check' ? $catalog['features'] : find_feature_matches($catalog['features'], $opts['query']);
             $report['unresolved'] = find_validate($features, $sources);
+            if ($command === 'feature') {
+                [$features, $report['relationship_lookup']] = find_followups($features, $sources);
+            }
             $report['matches'] = $command === 'check'
                 ? array_map(static fn ($f) => ['id' => $f['id'], 'title' => $f['title']], $features) : $features;
             $report['validation'] = 'tracked file existence at selected revisions; anchors and behavior not checked';
@@ -414,10 +442,12 @@ function find_main(array $argv): int
         echo json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
     } else {
         echo 'Code finder: ' . $command . ($opts['query'] === '' ? '' : ' ' . $opts['query']) . "\n";
+        echo 'Finder revision ' . substr($report['tool']['revision'], 0, 8)
+            . '; catalog sha256 ' . substr((string) $report['catalog']['sha256'], 0, 12) . "\n";
         foreach ($report['sources'] as $name => $source) {
             echo $name . ' ' . $source['ref'] . '@' . substr($source['revision'], 0, 8)
                 . ($source['catalog_revision_changed'] ? ' (revision changed since catalog baseline)' : '')
-                . ($source['checkout_matches_ref'] ? '' : ' (checkout differs; Git objects used)') . "\n";
+                . ($source['checkout_head_matches_ref'] ? '' : ' (checkout head differs; Git objects used)') . "\n";
         }
         foreach ($report['matches'] as $match) {
             if (isset($match['id'])) {
@@ -433,6 +463,9 @@ function find_main(array $argv): int
         }
         foreach ($report['unresolved'] as $issue) {
             echo 'UNRESOLVED ' . $issue['feature'] . ': ' . $issue['target'] . "\n";
+        }
+        if (isset($report['relationship_lookup'])) {
+            echo $report['relationship_lookup']['note'] . "\n";
         }
         echo 'matches=' . $report['total_matches'] . ($report['truncated'] ? ' (output limited; narrow query or raise --limit)' : '')
             . ($report['ambiguous'] ? ' (multiple leads; no automatic choice)' : '') . "\n";
