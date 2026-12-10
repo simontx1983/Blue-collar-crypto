@@ -796,6 +796,39 @@ The platform is intentionally resilient — fail-closed throttles, fail-open cac
 
 The two-counter-class split is intentional and not a §V.17–§V.21 violation — `PushMetrics` and `DegradationMetrics` operate at different layers (push-event taxonomy vs cross-plugin subsystem fallback) and recording into one would not satisfy the other's consumer (admin "Push delivery stats" tab vs unified health envelope).
 
+## WordPress admin presentation
+
+[PLANNED] Shared administration refresh in core#209 and trust#987, at the
+owner's 2026-12-10 request ([DECISIONS.md P21](ai/DECISIONS.md)). Merge the
+code companions before the documentation companion. The existing wp-admin
+and Next.js admin split remains the boundary ([ARCHITECTURE.md](ai/ARCHITECTURE.md#39-admin-two-surfaces-locked-2026-05-27)).
+
+- **One owner for the shell and workspace**: `BCC\Core\Admin\AdminTheme`
+  (`bcc-core:src/Admin/AdminTheme.php`) scopes shared styling, renders the
+  workspace header and registers the Dashboard launchpad. The canonical
+  Paper tokens and semantic panel, field, help and table styles live in
+  `bcc-core:assets/css/bcc-admin.css`.
+- **Navigation comes from WordPress**: `AdminTheme::navigation` reads the
+  final registered menu and submenu arrays, applying the existing
+  capability checks and `BCC\Core\Admin\AdminMenu::isHidden`. Reuse this
+  list for workspace links, tool search and the launchpad; do not maintain
+  a parallel list of tool slugs or weaken the destination's access checks.
+- **Separate shell and content scopes**: `AdminTheme::bodyClass` adds
+  `bcc-admin-shell` for WordPress chrome, `bcc-admin` for BCC pages and
+  `bcc-admin-native` only for explicitly allowed native screens. A plugin
+  page, editor or media dialog does not inherit native content styling.
+- **Progressive presentation only**: ordinary links, forms and explicit
+  table regions work without JavaScript. `bcc-core:assets/js/bcc-admin.js`
+  filters the existing approved tool links and enhances overflowing tables
+  with keyboard access and a scroll hint. These controls do not fetch
+  data, decide permissions or change form targets.
+- **Reuse across plugins**: existing status markup stays with
+  `BCC\Core\Admin\AdminUi`; Trust's `AdminUiCompat` delegates to it.
+  `bcc-trust:assets/css/admin-dashboard.css` adapts existing Trust screens
+  to the shared tokens and semantic classes instead of defining a second
+  palette or component system. Keep configuration, validation and action
+  decisions in their existing server-side owners.
+
 ## Operational patterns
 
 - **Production-cron staleness detection** (admin notice + degraded

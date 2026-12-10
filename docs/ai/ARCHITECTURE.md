@@ -201,6 +201,7 @@ See [DATABASE.md](DATABASE.md) for:
 - **wp-admin is the infrastructure cockpit**: configuration, secret *status* (never raw values), cron and queues, schema, developer tools, emergency repair. Examples: core's `SystemHealthPage`, `CronPage` and `ApiKeysPage`; trust's Chains page, where chain Halls are created.
 - **Next.js `/admin/*` is the operations centre**: moderation, validator admin, reports, Halls admin. It is backed by `bcc/v1/admin/*` endpoints gated by `manage_options` (`AdminReportsEndpoint`, `AdminHallsEndpoint`, `AdminDigestEndpoint`, and others).
 - **The rule:** a configuration or repair task belongs in wp-admin; a daily workflow belongs in Next.js. **Never add a third surface.**
+- **Presentation refresh** ([PLANNED], core#209 and trust#987; owner request 2026-12-10, [P21](DECISIONS.md)): core's `AdminTheme` owns the shared Paper styling, the WordPress chrome and the BCC workspace header. Content styling is scoped separately to BCC pages and an explicit list of native WordPress screens; third-party page interiors, block editors and media dialogs retain their own presentation. Workspace navigation and the Dashboard launchpad use WordPress's registered menus, existing capability checks and `AdminMenu::isHidden`, rather than a second tool registry. Trust's existing configuration workflows reuse the core components. See the [shared administration pattern](../pattern-registry.md#wordpress-admin-presentation); merge the code companions before this documentation.
 
 ### 3.10 Search
 
