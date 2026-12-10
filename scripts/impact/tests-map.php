@@ -137,9 +137,9 @@ function it_php_index(array $repos): array
  *
  * @return array<string, mixed>
  */
-function it_php_file(string $abs, string $repo, string $rel): array
+function it_php_file(string $abs, string $repo, string $rel, ?string $source = null): array
 {
-    $src = (string) file_get_contents($abs);
+    $src = $source ?? (string) file_get_contents($abs);
     $tokens = token_get_all($src);
     $nameTypes = [T_STRING];
     foreach (['T_NAME_QUALIFIED', 'T_NAME_FULLY_QUALIFIED', 'T_NAME_RELATIVE'] as $c) {
