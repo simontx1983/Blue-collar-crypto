@@ -296,7 +296,8 @@ Re-joining:
 | Cosmos | read-time, with a 24 h cache, because Cosmos has no public event stream ("don't force symmetry") |
 
 **Curation.**
-- Collections are curated (`is_verified`). Automatic discovery is retired [HISTORICAL].
+- Collections are curated (`is_verified`). Automatic chain-wide discovery is retired [HISTORICAL]; the existing wallet and indexer feeds still supply candidates for review.
+- **[VERIFIED] Candidate feeds:** EVM transfer indexing and Solana Helius events reach `NftHoldingsIndexer::ingest()`; wallet verification and wallet-linked refresh reach `WalletSeedService` and `ChainRefreshService::refresh_collections()`. These paths reuse `CollectionRepository` identities and do not approve a collection or community.
 - Retired: Stargaze, Kujira, and CW-721 discovery ([`cosmwasm-discovery.md`](../cosmwasm-discovery.md)).
 - Deferred: Polkadot NFTs.
 - Two NFT paths stay separate on purpose: V1 wallet ownership and the V2 confirmation-gated indexer. They meet different trust requirements.
@@ -307,6 +308,7 @@ Re-joining:
 - Config is stored in post meta.
 - Admins approve the creation of closed holder groups.
 - **[VERIFIED] Admin intake:** enter the chain and collection contract at the top of `bcc-trust:app/Domain/Onchain/Admin/NftDiscoveryPage.php`, review its collection details and safe image link, then confirm community creation in that flow ([DECISIONS.md](DECISIONS.md), W10; trust#986). It reuses the existing validation and approved provisioning services.
+- **[PLANNED] Candidate approval and hiding:** on `bcc-trust:app/Domain/Onchain/Admin/VerifyCollectionsPage.php`, Approve will verify the collection and create its holder community in the same action. Hide will retain the row in the existing Hidden tab for later approval, and a hidden pending request will not create a community. Repeated ingestion will keep the same canonical identity. This extends the existing request, provisioning and allow/deny services; it adds no automatic approval and restores no retired scanner ([DECISIONS.md](DECISIONS.md), W11; Trust implementation in progress).
 - The opt-out rules are as for groups above.
 
 **Market touchpoint.** The only one is a "Research on marketplace" link: exact canonical URL, domain allowlist, no BCC account data in the URL.
