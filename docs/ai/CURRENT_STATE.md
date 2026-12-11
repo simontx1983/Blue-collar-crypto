@@ -1,6 +1,6 @@
 # Current state
 
-**Snapshot: 2026-12-10.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-11.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 ## Where `main` is
 
@@ -8,10 +8,10 @@ Source revisions checked before this documentation update merges; these are sour
 
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `c8fe4016` | contract v1.276 recorded (umbrella#506); admin workflow and feature-finder guidance merged (umbrella#526, #525, #522, #524) |
+| umbrella | `ec9ea6a9` | shared WordPress admin presentation guidance merged (umbrella#527); contract v1.276 recorded (umbrella#506) |
 | bcc-core | `b030bdda` | shared Paper admin presentation, registered-tool navigation and Dashboard launchpad merged (core#209); inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
 | bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
-| bcc-trust | `2d6036f2` | existing admin workflows use the shared Paper components (trust#987); chain-options output and test gaps merged (trust#982, trust#975); contract lookup and community confirmation share the NFT admin screen (trust#986) |
+| bcc-trust | `ecdca7b6` | NFT candidates use same-action Approve and retained Hide with explicit Hidden-tab reconsideration (trust#988); existing admin workflows use the shared Paper components (trust#987), and contract intake remains at the top of the NFT screen (trust#986) |
 | bcc-frontend | `71f0d01e` | the validator page's public verification badge merged (FE#424) |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
@@ -34,6 +34,7 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 
 | Workstream | Open PRs | State |
 |---|---|---|
+| NFT candidate approval and retained hiding | trust#988 merged; umbrella#528 | [VERIFIED] Owner selected existing discovery feeds (W11). Source implementation and independent/security reviews are complete; Trust merged at `ecdca7b6` after all PR CI checks passed. Approve creates or reuses the holder community in the same action; Hide retains the candidate, and Hidden-tab Approve is the explicit reconsideration path. Codex root (OpenAI) coordinates; Codex implement_nft_approval implemented Trust and Codex trace_community_service implements documentation. Retired scanners stay retired; no automatic approval or contract/schema change |
 | wp-admin navigation and NFT community intake | umbrella#526; core#208 and trust#986 merged | [VERIFIED] Codex coordinate_admin_work (OpenAI) coordinated the plugin changes; Codex root implemented same-page admin returns and Codex trace_nft_setup implemented contract lookup and community confirmation at the top of the NFT page. Source checks and independent/security reviews passed. Owner request recorded in W10; any production release needs separate owner approval |
 | Staff bell, and the member's reason, when the re-check ends a validator owner claim | trust#985, umbrella#516 | in review; the contract merges right after the code |
 | The holder join refusal sends its requirement as data | trust#984, umbrella#515 | in review; the contract merges right after the code |
