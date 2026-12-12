@@ -180,6 +180,19 @@ should point at exactly one source-of-truth class or method per concept.
   to gate direct-message delivery. Do NOT invent parallel keys —
   PeepSo's chat surfaces won't read them.
 
+## Required mutual-block projections
+
+- **A definite answer for a bounded candidate set** → bcc-core
+  `PeepSoBlockRepository::getMutuallyBlockedSetStrictOrUnknown()` (core#213).
+  It reads at most 100 candidate IDs and 201 rows through the existing
+  either-direction query. An unresolved result is `null`, never an empty
+  successful set. Consumers must refuse or exclude that unresolved batch.
+  Opposite block directions remain valid. Reuse this opt-in producer rather
+  than copying the query; legacy block readers keep their existing APIs.
+  The delegated-content consumer and its cross-repo SQL checks remain in
+  progress in trust#992.
+  ([bcc-core/src/Repositories/PeepSoBlockRepository.php](../app/public/wp-content/plugins/bcc-core/src/Repositories/PeepSoBlockRepository.php))
+
 ## PeepSo email pipeline (silenced)
 
 - **PeepSo's mail queue cron** (`peepso_mailqueue_send_event`) is
