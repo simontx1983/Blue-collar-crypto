@@ -9,7 +9,7 @@ Source revisions checked before this documentation update merges; these are sour
 | Repo | main tip | Notes |
 |---|---|---|
 | umbrella | `6c766fc9` | validator-team completion decisions and owner-mail pattern guidance are recorded (umbrella#532); NFT/admin guidance and contract v1.276 remain |
-| bcc-core | `98be1fbb` | validator-team owner-mail support and its Core prerequisite are merged (core#210, #211); shared Paper admin presentation, registered-tool navigation and Dashboard launchpad (core#209), inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
+| bcc-core | `98be1fbb` | validator-team owner-mail failure signal and shared page-privacy batch helper are merged (core#210, #211); shared Paper admin presentation, registered-tool navigation and Dashboard launchpad (core#209), inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
 | bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
 | bcc-trust | `c3d452a8` | validator-team owner controls and lifecycle prerequisites are merged (trust#990); member API/read projections remain in trust#991. NFT Approve/Hide, preserved handlers and CW-721 probe remain (trust#988, #989) |
 | bcc-frontend | `d992df63` | the validator page's public verification badge (FE#424), Who We Are SEO page and sitemap updates (FE#574), and sponsored-placement boundaries (FE#575) are merged |
