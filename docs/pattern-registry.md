@@ -318,7 +318,7 @@ contract, regardless of how many backends back it.
   registered in `Core\Plugin`. JSON credentials remain private; a committed
   mutation with unavailable readback returns `committed: true` and requires
   a refresh before another write. The thirteen method/path pairs and shapes
-  are documented in [the contract §4.37](api-contract-v1.md#437-validator-teams--private-member-management-v1next).
+  are documented in [the contract §4.37](api-contract-v1.md#437-validator-teams--private-member-management-v1277).
   Source dependency: bcc-trust#991; keep its contract merge immediately after
   the route merge. This entry does not add delegated-tool or Inbox contracts.
 
