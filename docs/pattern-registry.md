@@ -319,8 +319,40 @@ contract, regardless of how many backends back it.
   mutation with unavailable readback returns `committed: true` and requires
   a refresh before another write. The thirteen method/path pairs and shapes
   are documented in [the contract §4.37](api-contract-v1.md#437-validator-teams--private-member-management-v1277).
-  Source dependency: bcc-trust#991; keep its contract merge immediately after
-  the route merge. This entry does not add delegated-tool or Inbox contracts.
+  Source dependency: bcc-trust#991 and its immediately following contract,
+  umbrella#533, are merged. This entry does not add an Inbox contract.
+
+## Validator team content projections
+
+[PLANNED] Source companion for bcc-trust#992 and FE#576; keep the compatible
+reader release before delegated content reaches production.
+
+- **Current page powers** → `BCC\Trust\Onchain\Services\PagePowerAccess`
+  and `PagePowerContext`, composing the existing `PageClaimRolePolicy`,
+  current owner, membership, page visibility and settings. Reuse its fresh
+  page-locked writer boundary; do not forge an owner decision or switch the
+  WordPress current user. Batch authority facts live only in one invocation.
+- **Immutable authorship and confirmed-body safety** →
+  `Onchain\Repositories\ValidatorContentAttributionRepository` and the pure
+  `Core\Support\ValidatorContentAttribution` projector. Reuse named basic
+  references and `posted_by`/`body_links` (§2.13 of the contract), not raw
+  actor records or a second URL/grant policy.
+- **Viewer-admitted poster references** →
+  `Core\Support\MemberSummaryPrefetcher::visibleUserRefs`, using canonical
+  profile/name privacy and one bounded summary batch. Shared projections
+  remain unnamed; no per-row summary retry or requester-rights substitution.
+- **Named page identity without Card controls** →
+  `Core\Support\PageCardPrefetcher::identitiesForPublishedPages` and
+  `Core\Services\CardViewService::getPageIdentityForList`. They share Card
+  naming/branding composition and strict existing repository variants.
+  Unreadable required facts suppress the identity and never select a
+  personal or legacy-author fallback. This identity path does not invoke
+  full Card controls or replace the separate permission checks.
+- **Optional public roster** →
+  `Onchain\Services\ValidatorPublicTeamView`, invoked only for a private
+  per-viewer validator Card detail. Reuse active/opt-in membership and
+  canonical profile admission; omit unknown or over-limit data and expose
+  no dates, hidden counts or relationship records.
 
 ## Maps & lookups
 
