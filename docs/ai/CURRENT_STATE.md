@@ -12,7 +12,7 @@ Source revisions checked before this documentation update merges; these are sour
 | bcc-core | `b030bdda` | shared Paper admin presentation, registered-tool navigation and Dashboard launchpad merged (core#209); inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
 | bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
 | bcc-trust | `388de9ed` | NFT candidates use same-action Approve and retained Hide (trust#988); unused admin UI fragments removed while registered handlers and the live CW-721 probe remain (trust#989). Shared Paper components (trust#987) and the top-of-page contract intake (trust#986) remain |
-| bcc-frontend | `e84a77a3` | the validator page's public verification badge (FE#424) and Who We Are SEO page, footer and sitemap updates (FE#574) are merged |
+| bcc-frontend | `d992df63` | the validator page's public verification badge (FE#424), Who We Are SEO page and sitemap updates (FE#574), and sponsored-placement boundaries (FE#575) are merged |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
@@ -48,7 +48,6 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| Sponsored placement boundaries | FE#575 | in review; two independent approvals recorded at head, frontend checks pending and Vercel passed; copy only, no ad implementation. Privacy/Cookie policies remain unchanged and require a separate data-design and disclosure update before targeting or tracking launches |
 | A Hall join's 403 refusals told apart by `reason_code` | FE#565 | in review |
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 | open; waits for the owner's launch OK |
 | Validator admin: team, permissions and invites screens | FE#395 | open |
@@ -62,10 +61,19 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 
 | Workstream | Open PRs | State |
 |---|---|---|
+| Sponsored-placement decision record | umbrella#530 | in review; owner decision recorded in P22 after FE#575 merged; privacy/cookie disclosures remain a pre-launch follow-up for targeting or tracking |
 | Agent token-saving tools: the `show-at-main.sh` and `wait-ci.sh` scripts, and the session-state and shell-output hooks | umbrella#518, umbrella#519, umbrella#520, umbrella#521 | in review |
 | Directory navigation staging trial record | umbrella#491 (draft) | draft |
 
 bcc-core and bcc-search have no open PRs.
+
+## Recently shipped (2026-12-12, merged to `main`)
+
+Feature work only; hardening work and plugin deployment records are tracked privately.
+
+| Area | Highlights |
+|---|---|
+| Marketing and transparency | The homepage and Who We Are page clarify that clearly labeled sponsored placements may add exposure while Trust Scores, tiers, badges, verification and organic ranking stay independent of payment (FE#575). Targeting/tracking details remain a pre-launch design and disclosure task (P22) |
 
 ## Recently shipped (2026-12-04 → 12-10, merged to `main`)
 
