@@ -50,7 +50,7 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 |---|---|---|
 | A Hall join's 403 refusals told apart by `reason_code` | FE#565 | in review |
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 | open; waits for the owner's launch OK |
-| Validator admin: team, permissions and invites screens | FE#395 | open |
+| Validator teams and delegated tools | core#210, trust#990; API/delegation follow-ups; FE#395 | [PLANNED] Owner resumed backend and frontend completion on 2026-12-12, including working delegated tools (W12). Codex root coordinates; Codex implement_nft_approval implements owner controls and the frontend, and Codex implement_team_api implements the team routes/read models. Existing screens are reused. Contract/type parity, current-head reviews and validation remain required; frontend merge waits for released backend prerequisites and the separate owner approval |
 | Codex drafts: copyright and image-rights links, analytics and privacy disclosures, runtime dependencies | FE#438, FE#439, FE#441, umbrella#433, umbrella#436 | drafts |
 | Wallet sign-up keeps a typed email | FE#354 (draft) | draft; recheck the recorded backend dependency before advancing |
 | My Groups home tab | FE#330 (draft) | draft; recheck the recorded backend dependency before advancing |
@@ -64,7 +64,7 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 | Agent token-saving tools: the `show-at-main.sh` and `wait-ci.sh` scripts, and the session-state and shell-output hooks | umbrella#518, umbrella#519, umbrella#520, umbrella#521 | in review |
 | Directory navigation staging trial record | umbrella#491 (draft) | draft |
 
-bcc-core and bcc-search have no open PRs.
+bcc-core has core#210 for the validator-team owner notification signal; bcc-search has no open PRs.
 
 ## Recently shipped (2026-12-12, merged to `main`)
 
