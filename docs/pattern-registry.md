@@ -482,6 +482,17 @@ directory cards; the single-card path uses the same repository resolver.
     must use a **different** key (MySQL lets a session re-take its own
     lock). Residual: PeepSo's own UI/AJAX doors do not take it; the
     headless frontend does not use them.
+- **A new closed group with an explicit resolved owner** →
+  `PeepSoGroupWriter::createClosedGroupForOwner` (core#212), with exact
+  unpublished/published state proofs from `PeepSoGroupRepository::getNewGroupState`.
+  The caller supplies fresh authority and a durable creation reservation;
+  the adapter initializes only a new draft through native SDK methods and
+  keeps the authenticated actor unchanged. Use its explicit outcome:
+  `compensated: true` alone proves removal of the exact new draft and
+  expected member row. Unknown or possibly published outcomes do not
+  authorize another create. This is not an existing-group transfer/repair
+  or a general group-context reader. Installed-SDK execution is recorded
+  separately from ordinary CI when the SDK is unavailable there.
 - **Join requests and invitations** (closed / secret groups, F-272) →
   `PeepSoGroupWriter::requestJoin` / `cancelJoinRequest` /
   `approveJoinRequest` / `denyJoinRequest` / `invite` / `revokeInvite`
