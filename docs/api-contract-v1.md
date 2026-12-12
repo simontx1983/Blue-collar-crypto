@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.276 · 2026-12-10 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.277 · 2026-12-12 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -10284,7 +10284,7 @@ In addition, a **review** is left out when its author has hidden their **Reviews
 
 Suspension, shadow limiting and the target page's visibility are the gates the profile and roster reads already apply, called with the anonymous viewer. ⚠ **§F-02 is the exception, and it is a deliberate one:** this surface cannot use the house list gate, because that one resolves the viewer as the request's user — warmed by a signed-in member it would admit the members-only profiles *that member* may see, and the shared cache would then serve them to logged-out readers. §F-02 is therefore judged by a separate viewer-independent reader built from the same profile-level and role primitives, which admits only the public rung and cannot see a viewer at all. So the policy is reused rather than restated, but F-02's *reader* is new.
 
-### 4.37 Validator teams — private member management *(v1.NEXT)*
+### 4.37 Validator teams — private member management *(v1.277)*
 
 These routes manage a validator page's invited and active administrators and representatives. They are separate from the owner-claim list at `GET /me/validator-pages` (§4.7): that route's existing owner-claim DTO is unchanged. All paths below have the `/bcc/v1` prefix. The shapes describe the inner `data` in the success envelope (§1.4).
 
@@ -10743,7 +10743,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-12 — additive — private validator team invitations and permissions
+### v1.277 — 2026-12-12 — additive — private validator team invitations and permissions
 
 Pairs with bcc-trust#991 and bcc-frontend#395, on the owner-control prerequisites in bcc-trust#990 and bcc-core#210/#211. Adds the thirteen member-team method/path pairs and DTOs in §4.37: required safe page/user references, canonical capability booleans and action permission triples, complete owner permission grids, recipient invitations and active-team cursor lists, and owner recovery with explicit available/unavailable/not-applicable states. Saved writes with unavailable readback carry `committed: true` and `reason: "result_unavailable"`; clients refresh before retrying. `GET /me/validator-pages` keeps its existing owner-claim DTO. This entry adds no Inbox, delegated profile/link or announcement contract.
 
