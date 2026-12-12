@@ -61,7 +61,6 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| Sponsored-placement decision record | umbrella#530 | in review; owner decision recorded in P22 after FE#575 merged; privacy/cookie disclosures remain a pre-launch follow-up for targeting or tracking |
 | Agent token-saving tools: the `show-at-main.sh` and `wait-ci.sh` scripts, and the session-state and shell-output hooks | umbrella#518, umbrella#519, umbrella#520, umbrella#521 | in review |
 | Directory navigation staging trial record | umbrella#491 (draft) | draft |
 
