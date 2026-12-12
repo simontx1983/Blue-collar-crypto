@@ -10353,7 +10353,7 @@ type MyValidatorTeam = { membership_id: number; page: TeamPageRef; role: TeamRol
 type TeamPagination = { next_cursor: string | null; has_more: boolean };
 ```
 
-`TeamUserRef` has the same safe basic-identity fields as `AdminUserRef`, without exposing the staff owner DTO. A required membership subject that cannot be resolved fails the read with `503`; deleted inviters, permission editors and recovery actors may be `null`. `TeamPageRef` is required on team and permissions responses and refers to a recognized, non-trashed validator page. List readers exclude inaccessible or missing page references rather than returning their labels.
+`TeamUserRef` has the same safe basic-identity fields as `AdminUserRef`, without exposing the staff owner DTO. A required membership subject that cannot be resolved fails the read with `503`; deleted inviters, permission editors and recovery actors may be `null`. **Staff attribution stays generic:** when `added_by_staff` is true, membership `added_by` and invite-list `invited_by` are always `null`; clients use the retained staff flag for the generic label. Staff identity is not hydrated for this attribution. `TeamPageRef` is required on team and permissions responses and refers to a recognized, non-trashed validator page. List readers exclude inaccessible or missing page references rather than returning their labels.
 
 #### `GET /bcc/v1/me/validator-pages/:pageId/team`
 
@@ -10375,6 +10375,8 @@ type TeamPagination = { next_cursor: string | null; has_more: boolean };
 - **JSON:** `{ current_password?: string }`; an empty body is also accepted when a password is not required.
 - **Response 200:** `{ removed: true }`.
 - Removes an active member or cancels a pending invitation within the viewer's canonical removal powers. Administrator removal requires the actor's current password. The membership must belong to the path's page; removing yourself returns `409` with `reason: "use_leave"`.
+
+For **remove and reconfirm**, action scope is checked before target lookup or password confirmation. A viewer with no permitted target role for that action receives `409 bcc_conflict` with `reason: "role_not_allowed"`. A membership outside the permitted target roles, missing, or belonging to another page is an opaque `404 bcc_not_found`. These target checks do not widen team-read authority.
 
 #### `POST /bcc/v1/me/validator-pages/:pageId/team/:membershipId/reconfirm`
 
@@ -10745,7 +10747,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ### v1.277 — 2026-12-12 — additive — private validator team invitations and permissions
 
-Pairs with bcc-trust#991 and bcc-frontend#395, on the owner-control prerequisites in bcc-trust#990 and bcc-core#210/#211. Adds the thirteen member-team method/path pairs and DTOs in §4.37: required safe page/user references, canonical capability booleans and action permission triples, complete owner permission grids, recipient invitations and active-team cursor lists, and owner recovery with explicit available/unavailable/not-applicable states. Saved writes with unavailable readback carry `committed: true` and `reason: "result_unavailable"`; clients refresh before retrying. `GET /me/validator-pages` keeps its existing owner-claim DTO. This entry adds no Inbox, delegated profile/link or announcement contract.
+Pairs with bcc-trust#991 and bcc-frontend#395, on the owner-control prerequisites in bcc-trust#990 and bcc-core#210/#211. Adds the thirteen member-team method/path pairs and DTOs in §4.37: required safe page/user references, canonical capability booleans and action permission triples, complete owner permission grids, recipient invitations and active-team cursor lists, and owner recovery with explicit available/unavailable/not-applicable states. Staff-origin attribution remains generic, and membership-target actions use canonical action scope before target lookup. Saved writes with unavailable readback carry `committed: true` and `reason: "result_unavailable"`; clients refresh before retrying. `GET /me/validator-pages` keeps its existing owner-claim DTO. This entry adds no Inbox, delegated profile/link or announcement contract.
 
 ### v1.276 — 2026-12-10 — additive (errors) — login and comment writes answer 503 when a gate read is unavailable (F-481, F-482)
 
