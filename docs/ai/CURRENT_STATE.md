@@ -8,11 +8,11 @@ Source revisions checked before this documentation update merges; these are sour
 
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `a296be13` | NFT candidate approval and retained-hide guidance merged (umbrella#528); shared WordPress admin presentation guidance remains (umbrella#527); contract v1.276 recorded (umbrella#506) |
+| umbrella | `a51b010c` | NFT candidate approval and retained-hide guidance plus unused admin UI cleanup are documented (umbrella#528, #529); shared WordPress admin presentation guidance remains (umbrella#527); contract v1.276 recorded (umbrella#506) |
 | bcc-core | `b030bdda` | shared Paper admin presentation, registered-tool navigation and Dashboard launchpad merged (core#209); inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
 | bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
 | bcc-trust | `388de9ed` | NFT candidates use same-action Approve and retained Hide (trust#988); unused admin UI fragments removed while registered handlers and the live CW-721 probe remain (trust#989). Shared Paper components (trust#987) and the top-of-page contract intake (trust#986) remain |
-| bcc-frontend | `71f0d01e` | the validator page's public verification badge merged (FE#424) |
+| bcc-frontend | `d992df63` | the validator page's public verification badge (FE#424), Who We Are SEO page and sitemap updates (FE#574), and sponsored-placement boundaries (FE#575) are merged |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
@@ -34,7 +34,7 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| NFT candidate approval and retained hiding | trust#988, trust#989 and umbrella#528 merged; umbrella#529 | [VERIFIED] Approve/Hide and the confirmed-unused UI cleanup are implemented on main at Trust `388de9ed` after independent/security reviews and current-head PR CI. Existing discovery feeds, retained Hidden candidates and Hidden-tab reconsideration remain (W11); registered handlers and the live CW-721 probe are preserved. Codex root (OpenAI) coordinates, Codex implement_nft_approval implemented Trust and Codex trace_community_service implements documentation. Retired scanners stay retired; no automatic approval, new product decision or contract/schema change |
+| NFT candidate approval and retained hiding | trust#988, trust#989, umbrella#528 and umbrella#529 merged | [VERIFIED] Approve/Hide and the confirmed-unused UI cleanup are implemented on main at Trust `388de9ed` after independent/security reviews and current-head PR CI. Existing discovery feeds, retained Hidden candidates and Hidden-tab reconsideration remain (W11); registered handlers and the live CW-721 probe are preserved. Codex root (OpenAI) coordinates, Codex implement_nft_approval implemented Trust and Codex trace_community_service implements documentation. Retired scanners stay retired; no automatic approval, new product decision or contract/schema change |
 | wp-admin navigation and NFT community intake | umbrella#526; core#208 and trust#986 merged | [VERIFIED] Codex coordinate_admin_work (OpenAI) coordinated the plugin changes; Codex root implemented same-page admin returns and Codex trace_nft_setup implemented contract lookup and community confirmation at the top of the NFT page. Source checks and independent/security reviews passed. Owner request recorded in W10; any production release needs separate owner approval |
 | Staff bell, and the member's reason, when the re-check ends a validator owner claim | trust#985, umbrella#516 | in review; the contract merges right after the code |
 | The holder join refusal sends its requirement as data | trust#984, umbrella#515 | in review; the contract merges right after the code |
@@ -61,10 +61,19 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 
 | Workstream | Open PRs | State |
 |---|---|---|
+| Sponsored-placement decision record | umbrella#530 | in review; owner decision recorded in P22 after FE#575 merged; privacy/cookie disclosures remain a pre-launch follow-up for targeting or tracking |
 | Agent token-saving tools: the `show-at-main.sh` and `wait-ci.sh` scripts, and the session-state and shell-output hooks | umbrella#518, umbrella#519, umbrella#520, umbrella#521 | in review |
 | Directory navigation staging trial record | umbrella#491 (draft) | draft |
 
 bcc-core and bcc-search have no open PRs.
+
+## Recently shipped (2026-12-12, merged to `main`)
+
+Feature work only; hardening work and plugin deployment records are tracked privately.
+
+| Area | Highlights |
+|---|---|
+| Marketing and transparency | The homepage and Who We Are page clarify that clearly labeled sponsored placements may add exposure while Trust Scores, tiers, badges, verification and organic ranking stay independent of payment (FE#575). Targeting/tracking details remain a pre-launch design and disclosure task (P22) |
 
 ## Recently shipped (2026-12-04 → 12-10, merged to `main`)
 
