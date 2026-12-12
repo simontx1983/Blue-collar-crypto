@@ -300,6 +300,28 @@ contract, regardless of how many backends back it.
 - **Endpoint helpers** (`ApiResponse::ok()` / `ApiResponse::error()`) →
   `BCC\Trust\Core\Support\ApiResponse`
 
+## Validator team member API
+
+- **Lifecycle and permissions** → `BCC\Trust\Onchain\Services\ValidatorTeamService`
+  and `PageClaimRolePolicy`. Reuse their live role decisions, locks, password
+  confirmation and complete permission-grid validation; a team membership
+  never becomes an owner claim.
+- **Private team DTOs and capabilities** →
+  `BCC\Trust\Core\Services\ValidatorTeamReadService`; safe page/user
+  references reuse `PageAccess`, `PublicIdentity` and the canonical
+  `Core\Support\Permission` triples. Recovery is a required
+  available/unavailable/not-applicable union, not an empty-list fallback.
+- **Bounded own-team/invitation lists** →
+  `BCC\Trust\Onchain\Repositories\ValidatorTeamReadRepository`; advance
+  the supplied raw membership cursor even when privacy filters an entire page.
+- **Member transport** → `BCC\Trust\Core\REST\ValidatorTeamEndpoint`,
+  registered in `Core\Plugin`. JSON credentials remain private; a committed
+  mutation with unavailable readback returns `committed: true` and requires
+  a refresh before another write. The thirteen method/path pairs and shapes
+  are documented in [the contract §4.37](api-contract-v1.md#437-validator-teams--private-member-management-v1next).
+  Source dependency: bcc-trust#991; keep its contract merge immediately after
+  the route merge. This entry does not add delegated-tool or Inbox contracts.
+
 ## Maps & lookups
 
 - **Card-kind ↔ peepso-page type** → `BCC\Trust\Core\Support\PageTypeMap`

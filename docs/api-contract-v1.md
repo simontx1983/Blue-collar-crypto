@@ -10284,6 +10284,173 @@ In addition, a **review** is left out when its author has hidden their **Reviews
 
 Suspension, shadow limiting and the target page's visibility are the gates the profile and roster reads already apply, called with the anonymous viewer. ⚠ **§F-02 is the exception, and it is a deliberate one:** this surface cannot use the house list gate, because that one resolves the viewer as the request's user — warmed by a signed-in member it would admit the members-only profiles *that member* may see, and the shared cache would then serve them to logged-out readers. §F-02 is therefore judged by a separate viewer-independent reader built from the same profile-level and role primitives, which admits only the public rung and cannot see a viewer at all. So the policy is reused rather than restated, but F-02's *reader* is new.
 
+### 4.37 Validator teams — private member management *(v1.NEXT)*
+
+These routes manage a validator page's invited and active administrators and representatives. They are separate from the owner-claim list at `GET /me/validator-pages` (§4.7): that route's existing owner-claim DTO is unchanged. All paths below have the `/bcc/v1` prefix. The shapes describe the inner `data` in the success envelope (§1.4).
+
+**Transport and privacy.** Every route requires the authenticated viewer (`401 bcc_unauthorized` otherwise); callers cannot supply an acting user. Every handler success and error response carries `Cache-Control: private, no-store` and `Vary: Authorization, Cookie`. Page privacy applies before management authority: an inaccessible page is `404 bcc_not_found`. References contain only the fields below, with privacy-aware display names; they never include login names, email, wallet addresses, evidence or raw relationship history. These private timestamps do not add public verification, claim or team-join dates.
+
+Path identifiers are positive canonical decimal integers: no zero, signs, fractions, leading zeroes or integer overflow. Identifiers come from the matched path, pagination from the query, and write fields and credentials from JSON; fields in another source cannot replace them. `user_id` must be a positive JSON integer, `role` is the closed team-role enum, and `show_publicly` must be a JSON boolean. Invalid handler input is `422 bcc_invalid_request` with `error.data.field`.
+
+**Shared shapes** (`UTCISO` below means an ISO 8601 UTC string; every declared field is required unless explicitly optional):
+
+```ts
+type TeamRole = "administrator" | "representative";
+type TeamUserRef = {
+  user_id: number; handle: string; display_name: string; avatar_url: string | null;
+};
+type TeamPageRef = { page_id: number; title: string; slug: string };
+type TeamPermission = {
+  allowed: boolean; unlock_hint: string | null; reason_code: string | null;
+};
+type TeamMembership = {
+  membership_id: number; user: TeamUserRef; role: TeamRole;
+  status: "pending" | "active"; added_by: TeamUserRef | null;
+  added_by_staff: boolean; invited_at: UTCISO; expires_at: UTCISO | null;
+  accepted_at: UTCISO | null; show_publicly: boolean; needs_reconfirm: boolean;
+};
+type TeamPowerKey =
+  | "publish_announcements" | "reply_reviews" | "reply_messages" | "post_feed"
+  | "edit_profile" | "edit_links" | "edit_community" | "edit_notifications"
+  | "manage_representatives" | "message_history_before_join" | "links_unrestricted";
+type TeamGrid = Record<TeamPowerKey, boolean>;
+type TeamRoleGrants = { administrator: TeamGrid; representative: TeamGrid };
+type TeamCan = TeamGrid & {
+  invite_administrator: TeamPermission; invite_representative: TeamPermission;
+  remove: { administrator: TeamPermission; representative: TeamPermission };
+  leave: TeamPermission; set_visibility: TeamPermission;
+};
+type TeamRevertable = {
+  event_id: number; kind: "team_member_added" | "team_member_removed";
+  actor: TeamUserRef | null; at: UTCISO; summary: string;
+};
+type TeamRecovery =
+  | { status: "available"; items: TeamRevertable[] }
+  | { status: "unavailable"; items: null }
+  | { status: "not_applicable"; items: null };
+type TeamResponse = {
+  page: TeamPageRef;
+  viewer: { role: "owner" | TeamRole; membership_id: number | null; show_publicly: boolean | null };
+  can: TeamCan;
+  requires_password_to_invite: { administrator: boolean; representative: boolean };
+  items: TeamMembership[]; recovery: TeamRecovery;
+};
+type TeamPermissionsResponse = {
+  page: TeamPageRef;
+  powers: { key: TeamPowerKey; label: string; description: string }[];
+  roles: TeamRoleGrants; defaults: TeamRoleGrants;
+  locked: { key: "manage_administrators" | "transfer_ownership" | "remove_validator_link" | "change_permissions";
+            label: string; reason: string }[];
+  updated_at: UTCISO | null; updated_by: TeamUserRef | null;
+  can: { edit_permissions: TeamPermission };
+};
+type MyTeamInvite = {
+  membership_id: number; page: TeamPageRef; role: TeamRole;
+  invited_by: TeamUserRef | null; added_by_staff: boolean;
+  invited_at: UTCISO; expires_at: UTCISO;
+};
+type MyValidatorTeam = { membership_id: number; page: TeamPageRef; role: TeamRole };
+type TeamPagination = { next_cursor: string | null; has_more: boolean };
+```
+
+`TeamUserRef` has the same safe basic-identity fields as `AdminUserRef`, without exposing the staff owner DTO. A required membership subject that cannot be resolved fails the read with `503`; deleted inviters, permission editors and recovery actors may be `null`. `TeamPageRef` is required on team and permissions responses and refers to a recognized, non-trashed validator page. List readers exclude inaccessible or missing page references rather than returning their labels.
+
+#### `GET /bcc/v1/me/validator-pages/:pageId/team`
+
+- **Response 200:** `TeamResponse`.
+- **Authority:** an eligible, resolved owner or an active administrator/representative. A nonmember or pending-only invitee receives `403`; unreadable authority, settings, roster or required references fail the whole read, never grant a role or fabricate an empty roster. The internal owner role is projected as `viewer.role: "owner"`, with `membership_id` and `show_publicly` both `null`; active team viewers receive their membership values.
+- **Roster:** owner and administrator readers receive active members and nonexpired pending invites; representatives receive active members only. Internal `invited` status becomes `pending`. The canonical team limit is 50; unexpected read saturation fails rather than publishing a partial roster. `needs_reconfirm` is server policy output, not something the client infers from dates or role.
+- **Capabilities:** all eleven power booleans and all action permission triples in `TeamCan` are required. Power booleans come from the canonical live role/settings policy. Actions are read through `.allowed`, never object truthiness; allowed actions have null hint/reason, and role-denied actions have `reason_code: "role_not_allowed"` and null hint. The client must not invent an owner lock or calculate permissions. Both `requires_password_to_invite` booleans are required: administrator invites require the actor's password; representative invites follow the current server policy. A later `422` on `current_password` means the client must ask for it and retry with the supplied credential.
+- **Recovery is required:** an owner receives `available` with the list of currently reversible changes, or `unavailable` with `items: null`. Only an explicit recovery-service unavailable/busy `503` is isolated, after fresh owner authority and eligibility are proven. Recovery authority/conflict refusals and other required-read failures still fail the whole GET. Nonowners receive `not_applicable` with `items: null`, without a recovery-log read. `available` with `items: []` means no eligible changes; `unavailable` never means empty history. Hide Undo controls while unavailable and offer Retry through this same GET; there is no GET preview route or top-level `revertable` field.
+- **Recovery items:** only proven, currently reversible, nonowner team additions/removals from the existing 30-day recovery window. `summary` is server-written plain text. The two `kind` values are closed; profile/link changes and raw relationship records are outside this shape.
+
+#### `POST /bcc/v1/me/validator-pages/:pageId/team/invites`
+
+- **JSON:** `{ user_id: number, role: TeamRole, current_password?: string }`.
+- **Response 201:** `{ membership: TeamMembership }`, normally `status: "pending"`. Every role starts as an invite and activates only on acceptance; invitations expire after seven days.
+- Canonical policy determines which role the viewer may invite. Administrator management stays owner-only; inviting a representative cannot grant powers the actor does not hold. Send the actor's current password when `requires_password_to_invite[role]` is true. The existing per-page invitation budget remains 20 per day. Refusal details are summarized below; an unavailable invite target uses the generic `invite_not_possible` conflict reason.
+
+#### `POST /bcc/v1/me/validator-pages/:pageId/team/:membershipId/remove`
+
+- **JSON:** `{ current_password?: string }`; an empty body is also accepted when a password is not required.
+- **Response 200:** `{ removed: true }`.
+- Removes an active member or cancels a pending invitation within the viewer's canonical removal powers. Administrator removal requires the actor's current password. The membership must belong to the path's page; removing yourself returns `409` with `reason: "use_leave"`.
+
+#### `POST /bcc/v1/me/validator-pages/:pageId/team/:membershipId/reconfirm`
+
+- **JSON:** `{ current_password: string }` (required).
+- **Response 200:** `{ membership: TeamMembership }`.
+- Canonical management policy re-confirms the named member after the actor supplies their own password, enabling powers that were waiting for this confirmation. No stored confirmation credential is returned.
+
+#### `POST /bcc/v1/me/validator-pages/:pageId/team/leave`
+
+- **Response 200:** `{ left: true }`.
+- Leaves the viewer's own active team membership when `can.leave.allowed`; owner claims are separate and cannot leave through this route.
+
+#### `PATCH /bcc/v1/me/validator-pages/:pageId/team/visibility`
+
+- **JSON:** `{ show_publicly: boolean }`.
+- **Response 200:** `{ show_publicly: boolean }` with the saved choice.
+- Changes only the viewer's own membership when `can.set_visibility.allowed`. It does not publish a team-join date or change page visibility.
+
+#### `GET /bcc/v1/me/validator-pages/:pageId/team/permissions`
+
+- **Response 200:** `TeamPermissionsResponse`; owner-only. `can.edit_permissions` is required and is the canonical permission triple, with `allowed: true` for a successful read.
+- `powers`, `roles` and `defaults` contain the eleven keys in canonical policy order. Administrator defaults enable the first nine and disable `message_history_before_join` and `links_unrestricted`; representative defaults enable only `publish_announcements`, `reply_reviews` and `reply_messages`. The response supplies these defaults; clients do not calculate them. A settings read that cannot answer is `503`, never a default grid.
+- `locked` contains the four owner-only powers in the shared type; they cannot become delegated grid keys. Labels, descriptions and reasons are server-written plain text. `updated_at`/`updated_by` are nullable when no save is recorded, and `updated_by` may also be null for a deleted editor.
+
+#### `PUT /bcc/v1/me/validator-pages/:pageId/team/permissions`
+
+- **JSON:** `{ roles: TeamRoleGrants, current_password: string }` (both required).
+- **Response 200:** `TeamPermissionsResponse` after saving.
+- Owner-only, with the actor's current password. This replaces the whole grid: both roles, every delegable key and strict boolean values are required. Unknown roles, unknown keys, owner-only keys, missing keys and non-booleans receive `422 bcc_invalid_request` with the relevant `field`; they are never silently dropped. Guardrails and owner-only powers are policy, not editable grid entries.
+
+#### `POST /bcc/v1/me/validator-pages/:pageId/team/revert/:eventId`
+
+- **Response 200:** `{ reverted: true, event_id: number }`.
+- Owner-only. Revalidates the event and current membership state under canonical policy; a recovery item is an available action, not a promise that later state cannot change. A stale or no-longer-reversible event receives `409` with `revert_stale` or `not_revertable`.
+
+#### `GET /bcc/v1/me/validator-teams`
+
+- **Query:** optional `cursor` and `limit` (rules below).
+- **Response 200:** `{ items: MyValidatorTeam[], pagination: TeamPagination }`.
+- Only the viewer's active administrator/representative memberships. This is the team discovery source; it does not widen `GET /me/validator-pages` to include team memberships.
+
+#### `GET /bcc/v1/me/team-invites`
+
+- **Query:** optional `cursor` and `limit` (rules below).
+- **Response 200:** `{ items: MyTeamInvite[], pagination: TeamPagination }`.
+- Only the viewer's nonexpired pending team invitations. Page privacy is applied before returning page metadata.
+
+**Shared pagination:** default `limit: 25`, range 1–100; invalid values and values above 100 receive `422`, never clamp. Omitted or empty `cursor` starts the list; otherwise it is a positive canonical decimal membership ID. Rows traverse membership ID descending. The cursor follows the last raw row examined, before page privacy filters. Therefore `items` may be empty while `has_more: true` and `next_cursor` is non-null: continue from the supplied cursor rather than stopping on `items.length`. `next_cursor` is null when `has_more` is false.
+
+#### `POST /bcc/v1/me/team-invites/:membershipId/accept`
+
+- **Response 200:** `{ membership: TeamMembership }`, now active.
+- Only the invitation's recipient, with live invitation, page and canonical eligibility checks. Another viewer's invitation is `404`; expired or no-longer-pending invitations are conflicts.
+
+#### `POST /bcc/v1/me/team-invites/:membershipId/decline`
+
+- **Response 200:** `{ declined: true }`.
+- Same recipient and page checks; declines the viewer's pending invitation without acquiring team powers.
+
+**Shared errors and retries.** Read/write failures use the canonical error envelope (§1.5). Every write passes the shared `validator_team_write` throttle; `429 bcc_rate_limited` includes positive seconds in both `error.data.retry_after` and `Retry-After`. Canonical invitation and password-attempt budgets also apply. Do not retry a denied write until the indicated delay has passed.
+
+| Status / code | Data and client meaning |
+|---|---|
+| `401 bcc_unauthorized` | Sign-in required. |
+| `403 bcc_forbidden` | Authority denied; wrong supplied password adds `reason: "credential_invalid"`. |
+| `403 bcc_step_up_failed` | `reason: "mismatch"`; credential confirmation no longer matches this action. |
+| `404 bcc_not_found` | Missing membership/validator page, inaccessible page, or another viewer's invitation. |
+| `409 bcc_conflict` | `reason` is one of `invite_not_possible`, `already_member`, `invite_pending`, `is_owner`, `not_pending`, `invite_expired`, `role_not_allowed`, `ownership_unresolved`, `revert_stale`, `not_revertable`, `use_leave`. Refresh relevant reads before offering another action. |
+| `422 bcc_invalid_request` | `field` identifies invalid input; a missing required password identifies `current_password`. |
+| `429 bcc_rate_limited` | `retry_after` seconds, also in the `Retry-After` header. |
+| `503 bcc_unavailable` | Required state could not be read or the operation is busy; no inferred grant or fabricated default. See committed result below. |
+
+After **invite, accept, reconfirm or permissions save**, a successful mutation whose result cannot be read back returns `503 bcc_unavailable` with `error.data: { reason: "result_unavailable", committed: true }`. The change is already saved: refresh the corresponding team/invites/permissions read before another mutation, rather than blindly resending the write. Passwords and internal confirmation grants are never echoed in responses.
+
+**Mapping:** `Core/REST/ValidatorTeamEndpoint` → `Core/Services/ValidatorTeamReadService` and the canonical `Onchain/Services/ValidatorTeamService`; bounded list/page reads live in `Onchain/Repositories/ValidatorTeamReadRepository`. `PageClaimRolePolicy` owns capabilities and the closed permission grid; `PageAccess`, `PublicIdentity` and `Permission` supply the existing privacy and permission primitives. `Core/Plugin` registers all thirteen method/path pairs. The committed-change owner mail listener is separate from REST. Release the required backend before the frontend calls these routes, following [the deployment procedure](ai/DEPLOYMENT.md).
+
 ## 5. Encoded rules — quick reference
 
 ### 5.1 §N7 — gated actions always visible
@@ -10575,6 +10742,10 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-12 — additive — private validator team invitations and permissions
+
+Pairs with bcc-trust#991 and bcc-frontend#395, on the owner-control prerequisites in bcc-trust#990 and bcc-core#210/#211. Adds the thirteen member-team method/path pairs and DTOs in §4.37: required safe page/user references, canonical capability booleans and action permission triples, complete owner permission grids, recipient invitations and active-team cursor lists, and owner recovery with explicit available/unavailable/not-applicable states. Saved writes with unavailable readback carry `committed: true` and `reason: "result_unavailable"`; clients refresh before retrying. `GET /me/validator-pages` keeps its existing owner-claim DTO. This entry adds no Inbox, delegated profile/link or announcement contract.
 
 ### v1.276 — 2026-12-10 — additive (errors) — login and comment writes answer 503 when a gate read is unavailable (F-481, F-482)
 
