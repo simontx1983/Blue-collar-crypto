@@ -9,7 +9,7 @@ Source revisions checked before this documentation update merges; these are sour
 | Repo | main tip | Notes |
 |---|---|---|
 | umbrella | `a51b010c` | NFT candidate approval and retained-hide guidance plus unused admin UI cleanup are documented (umbrella#528, #529); shared WordPress admin presentation guidance remains (umbrella#527); contract v1.276 recorded (umbrella#506) |
-| bcc-core | `b030bdda` | shared Paper admin presentation, registered-tool navigation and Dashboard launchpad merged (core#209); inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
+| bcc-core | `e9192b6a` | the validator-team owner-mail failure signal is registered (core#210); shared Paper admin presentation, registered-tool navigation and Dashboard launchpad (core#209), inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
 | bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
 | bcc-trust | `388de9ed` | NFT candidates use same-action Approve and retained Hide (trust#988); unused admin UI fragments removed while registered handlers and the live CW-721 probe remain (trust#989). Shared Paper components (trust#987) and the top-of-page contract intake (trust#986) remain |
 | bcc-frontend | `d992df63` | the validator page's public verification badge (FE#424), Who We Are SEO page and sitemap updates (FE#574), and sponsored-placement boundaries (FE#575) are merged |
@@ -50,7 +50,7 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 |---|---|---|
 | A Hall join's 403 refusals told apart by `reason_code` | FE#565 | in review |
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 | open; waits for the owner's launch OK |
-| Validator teams and delegated tools | core#210, trust#990; API/delegation follow-ups; FE#395 | [PLANNED] Owner resumed backend and frontend completion on 2026-12-12, including working delegated tools (W12). Codex root coordinates; Codex implement_nft_approval implements owner controls and the frontend, and Codex implement_team_api implements the team routes/read models. Existing screens are reused. Contract/type parity, current-head reviews and validation remain required; frontend merge waits for released backend prerequisites and the separate owner approval |
+| Validator teams and delegated tools | trust#990, #991, #992; FE#395 | [PLANNED] Owner resumed backend and frontend completion on 2026-12-12, including working delegated tools (W12). Codex root coordinates; Codex implement_nft_approval implements owner controls and the frontend, Codex implement_team_api implements the team routes/read models, and Codex implement_delegated_tools implements delegated tools. Existing screens are reused. Core#210 is merged. Contract/type parity, current-head reviews and validation remain required; frontend merge waits for released backend prerequisites and the separate owner approval |
 | Codex drafts: copyright and image-rights links, analytics and privacy disclosures, runtime dependencies | FE#438, FE#439, FE#441, umbrella#433, umbrella#436 | drafts |
 | Wallet sign-up keeps a typed email | FE#354 (draft) | draft; recheck the recorded backend dependency before advancing |
 | My Groups home tab | FE#330 (draft) | draft; recheck the recorded backend dependency before advancing |
@@ -64,7 +64,7 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 | Agent token-saving tools: the `show-at-main.sh` and `wait-ci.sh` scripts, and the session-state and shell-output hooks | umbrella#518, umbrella#519, umbrella#520, umbrella#521 | in review |
 | Directory navigation staging trial record | umbrella#491 (draft) | draft |
 
-bcc-core has core#210 for the validator-team owner notification signal; bcc-search has no open PRs.
+bcc-core and bcc-search have no open PRs at this snapshot; Core#210's validator-team owner notification signal is merged.
 
 ## Recently shipped (2026-12-12, merged to `main`)
 
