@@ -924,6 +924,26 @@ Appears on Feed item view-models and on Card view-models that support reactions.
 
 See §1.5. The two envelope shapes are referenced as `CursorEnvelope` and `OffsetEnvelope` in §4.
 
+### 2.13 Validator team content attribution (v1.NEXT)
+
+The server records the actual team member when they write for a validator page. That recorded identity is separate from the page's current owner and the viewer's current permissions. These fields are additive on the reply readers described below; clients tolerate their absence on an older server.
+
+```ts
+type ValidatorTeamPostedBy = {
+  user: { user_id: number; handle: string; display_name: string; avatar_url: string | null } | null;
+  role: "administrator" | "representative";
+  role_label: string;
+};
+type ValidatorTeamBodyLink = { url: string; interstitial: boolean };
+```
+
+- `posted_by: null`, or an absent field on an older server, is the owner/legacy presentation. A non-null value denotes recorded team authorship. It must never be presented as the owner, including when `user` is null or the value is malformed. `role` and the verbatim `role_label` describe the role at creation; a later role change or body edit does not replace them.
+- The optional person is admitted for the actual viewer through the existing profile and name-privacy rules. It contains only the four named fields above. Hidden or unavailable identity keeps `user: null`; the role remains. Shared, byte-identical responses always use `user: null`. No wallet, email, login, claim evidence or full member summary is copied into this reference.
+- Render the supplied team body as plain text, without interpreting HTML, Markdown or mentions. Only exact HTTP(S) URLs supplied in `body_links` may become links; unlisted URLs remain text. The server returns at most 100 unique URLs, each at most 2,048 bytes. An absent or non-array link list makes no text clickable; clients ignore malformed entries and consider at most the first 100 entries. Repeated URLs retain the restrictive dialog choice. A client accepts only explicit `interstitial: false` as permission to skip its external-link dialog.
+- Skipping that dialog requires both the recorded write-time grant and an exact match to the confirmed stored body, plus a fresh matching actor/page/owner state with `links_unrestricted`. The owner state may be a confirmed absence; it must exactly match the recorded state. Unknown reads, missing hashes, changed bodies, a lost grant or a different owner keep the dialog. An explicit authorized body edit may restamp body safety; a status-only change or a later grant does not retroactively authorize old links. Internal actor/owner records, hashes and grant snapshots never appear on the wire.
+- Shared cached responses return every team link with `interstitial: true`. Per-viewer responses may use the fresh decision above. Missing metadata never permits a new team write to publish as an owner/legacy artifact.
+- A page identity contains only `{ id, card_kind, name, handle, avatar_url }`; its avatar is a string, `""` when absent. It is built from the same canonical page naming and branding inputs as the Card, after publication and page visibility are confirmed. Unknown required identity facts suppress the team reply; they never select a personal-author fallback or free an already occupied reply slot.
+
 ---
 
 ## 3. Core view-models
@@ -1217,6 +1237,7 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
 **Field rules:**
 
 - `operator_profile` is always present. It is non-null only on a validator page with exactly one verified operator and a saved profile; other card kinds, unclaimed/ambiguous validator pages, and operators without saved profile data return `null`. Shape: `{ brand_name, bio, website_url, socials: { x, discord, telegram }, logo_url }`. Values include the page override, if any. The crest uses the shared logo after a page-specific uploaded avatar and before the chain-imported validator logo.
+- **`team` (v1.NEXT), optional on a validator Card's private per-viewer detail:** an array of `{ user: <four-field reference from §2.13>, role: "administrator" | "representative", label: "team" | "staff" }`. Only active members who opted into public display and whose profiles admit this viewer appear. This detail route remains auth-optional; its anonymous projection uses the anonymous viewer's admission rules and remains private-cacheable. An empty array means no admitted rows. Unavailable, malformed or over-limit roster data omits the entire field. Slim, directory, identity-only and shared Card projections omit it. The maximum live roster is 50. `label` records origin: “Validator team” or “Added by BCC staff”; it is not verification or proof of a direct owner invitation. No membership identifier, join/verification date, hidden-member count or raw relationship data is exposed.
 - **`bio` (v1.250) — at most 25 WORDS, and at most 120 characters.**
   Server-cut per §A2, so the frontend renders it verbatim; `""` when the
   source text is empty. One rule for all five kinds — a page's excerpt, a
@@ -3072,8 +3093,8 @@ Reviews this member has written (§V1.5 reviews-on-file tab), offset-paginated.
     - Same shape as `reply`. Its `permissions`: `can_edit` `{allowed: false, reason_code: "page_changed_hands"}` · `can_delete` allowed · `can_report` `own_reply`.
     - `null` while it is moderation-hidden (frozen; `DELETE` answers 404 for it).
     - It can sit beside `reply` when the new party has replied too. Delete it with `DELETE /reviews/{id}/reply`; it is then `null`.
-  - "Reviewed party": the member, for a review of their own profile; the **verified operator**, for a validator page (none when the claim is ambiguous or absent); otherwise the **page owner** — so an unclaimed placeholder page has nobody. Write routes: `POST|PATCH|DELETE /reviews/{id}/reply` below.
-  - `author_kind` *(v1.226)* — on `reply` and `viewer_stale_reply`, always `"member"` on this list (a reply is never shown as a page's here; see the entity Reviews list for `"page"`). Clients treat a missing `author_kind` as `"member"`.
+  - "Reviewed party": the member, for a review of their own profile; the **verified operator** or canonically authorized team member for a validator page; otherwise the **page owner**. Unknown or ambiguous validator ownership refuses team authority; confirmed unclaimed pages follow the existing staff-team policy. Validator-team current-slot rules are specified in the extension below. Write routes: `POST|PATCH|DELETE /reviews/{id}/reply` below.
+  - `author_kind` *(v1.226; validator-team extension in v1.NEXT)* — on `reply` and `viewer_stale_reply`, legacy and owner-authored replies use `"member"`. An admitted validator-team reply uses the `"page"` variant, including an author's own stale reply, with `page`, `posted_by` and `body_links` as specified below. Missing `author_kind` means `"member"` only for legacy non-team replies; a present team marker never falls back to owner attribution.
 
   `scope_label` ∈ `PAGE|MEMBER` (v1.48). Member-target rows (reviews this user wrote **about another member**): `subject` = the member's display name, `subject_handle` = their `bcc_handle` (`""` when unset — the frontend suppresses the `ON @…` link; `user_login` is never projected), `scope_label` = `MEMBER`.
 - **Errors:** `bcc_not_found` (handle missing) · `bcc_invalid_request` **400** (an out-of-range or non-integer bound — refused, never clamped; the declared maximum does not bind in the route schema, so the handler enforces it — see the `/members` entry) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.91)* — the owner's `profile_visibility` does not admit this viewer, **or the account is suspended** *(v1.112)* · `bcc_unavailable` **503** *(v1.225, F-528)* — "This list is temporarily unavailable. Please try again.", `Cache-Control: private, no-store` (never the header below), no `data`. Answered in two cases. (1) The reviewed pages' privacy could not be read: transient, so a retry can succeed. (2) The member has reviewed more than 100 secret pages: **persistent** for every viewer but the member and site admins while the member stays over that cap, so a retry gets the same 503 (it is logged and counted server-side). Show an error with a retry action, not the empty state. The member's own view and site admins never get it.
@@ -7870,11 +7891,11 @@ Reviews-tab data plane for entity profiles AND member profiles (v1.48) — revie
     - Same shape as `reply`. Its `permissions`: `can_edit` `{allowed: false, reason_code: "page_changed_hands"}` · `can_delete` allowed · `can_report` `own_reply`.
     - `null` while it is moderation-hidden (frozen; `DELETE` answers 404 for it).
     - It can sit beside `reply` when the new party has replied too. Delete it with `DELETE /reviews/{id}/reply`; it is then `null`.
-  - "Reviewed party": the member, for a review of their own profile; the **verified operator**, for a validator page (none when the claim is ambiguous or absent); otherwise the **page owner** — so an unclaimed placeholder page has nobody. Write routes: `POST|PATCH|DELETE /reviews/{id}/reply` below.
+  - "Reviewed party": the member, for a review of their own profile; the **verified operator** or canonically authorized team member for a validator page; otherwise the **page owner**. Unknown or ambiguous validator ownership refuses team authority; confirmed unclaimed pages follow the existing staff-team policy. Validator-team current-slot rules are specified in the extension below. Write routes: `POST|PATCH|DELETE /reviews/{id}/reply` below.
   - ⚠ `can_reply` is viewer-scoped, which is why authed responses stay `private` here; anonymous viewers always get `not_applicable`, so the anon `public` cache stays correct.
-  - **`author_kind` *(v1.226)*** — on `reply` and `viewer_stale_reply`: `"member"` or `"page"`. **Clients treat a missing `author_kind` as `"member"`** (servers before v1.226 send none).
+  - **`author_kind` *(v1.226; validator-team extension in v1.NEXT)*** — on `reply` and `viewer_stale_reply`: `"member"` or `"page"`. A missing kind means `"member"` for legacy replies only; a non-null team marker never falls back to the owner. Admitted validator-team replies use the page variant and §2.13 attribution, including the author's own stale reply.
     - `"member"` — the object described above, with `author`.
-    - `"page"` — **card targets only** (`validator_card`, `project_card`, `creator_card`), **only in `reply`**, and only when the reply's author's **profile level** (`profile_visibility`) does not admit this viewer. The reply is then shown as the PAGE's own response (product decision 2026-11-23):
+    - `"page"` — the legacy fallback applies to **card targets only** (`validator_card`, `project_card`, `creator_card`), **only in `reply`**, when the reply author's **profile level** (`profile_visibility`) does not admit this viewer. The additional validator-team page variant follows the extension below. In this legacy fallback the reply is shown as the PAGE's own response (product decision 2026-11-23):
       ```json
       { "id": 77, "body": "…", "author_kind": "page",
         "page": { "id": 4521, "card_kind": "validator", "name": "Acme Validator", "handle": "acme-validator", "avatar_url": "https://…" },
@@ -7882,7 +7903,7 @@ Reviews-tab data plane for entity profiles AND member profiles (v1.48) — revie
         "permissions": { "can_edit": { "allowed": false, "unlock_hint": null, "reason_code": "not_author" }, "can_delete": { "allowed": false, "unlock_hint": null, "reason_code": "not_author" }, "can_report": { "…": "as for any reply" } } }
       ```
       There is **no `author` key**, and nothing else of the person. `page` is the reviewed page as its own Card shows it to this viewer: `id`, `card_kind`, `name` and `handle` are the Card envelope's (§3.2); `avatar_url` is the card crest's `image_url`, `""` when there is none. Link it as any card (`card_kind` + `handle`). `feed_id` is still the report target.
-    - Still **`reply: null`**, as before: a block in either direction between the viewer and the author, a suspended or banned author, or any of those states that could not be read. `user_profile` targets never carry `"page"`, nor does `/users/:handle/reviews`.
+    - Still **`reply: null`**, as before: a block in either direction between the viewer and the author, a suspended or banned author, or any of those states that could not be read. `user_profile` targets never carry `"page"`. The legacy hidden-profile fallback does not apply to `/users/:handle/reviews`; an admitted validator-team reply on that list uses the extension below, without widening the existing exclusions.
     - Caching: the anonymous `public` body is built for the anonymous viewer, so every anonymous reader gets the same variant; signed-in bodies stay `private`.
 - **Errors:** `bcc_invalid_request` 400 (bad `target_kind` or `target_id ≤ 0`) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` (v1.168, `user_profile` only; see Path)
 - **Cache:** anon → `public, max-age=30`; authed → `private, max-age=30` + `Vary`; invalid and `profile_private` (v1.168) → `private, no-store`.
@@ -7890,12 +7911,21 @@ Reviews-tab data plane for entity profiles AND member profiles (v1.48) — revie
 
 #### `POST /bcc/v1/reviews/{id}/reply`
 
+**Validator team extension (v1.NEXT), also applying to the reply readers and PATCH/DELETE below:**
+
+- An eligible active validator team member may answer when the canonical current `reply_reviews` power allows. Role, settings, required reconfirmation, page access, account state and the current owner state are checked again under the canonical page lock before a write; a role name alone grants nothing. Confirmed unclaimed ownership (`null`) remains distinct from unreadable or ambiguous ownership and follows the existing staff-team policy. The reviewer still cannot answer their own review. Member-profile and non-validator ownership rules remain unchanged.
+- The validator has one current response per review. Choose the newest response by stable creation/post order among authors who currently answer for that page and owner binding, never by edit time. A moderation-hidden selected response holds the slot; an older visible response is not substituted. A rejoining older author does not displace a newer authorized answer. Unreadable or over-limit proof refuses the write and denies `can_reply`; it never means an empty slot.
+- An admitted team response always has `author_kind: "page"`, the validator's named `page` identity, `posted_by` and `body_links` from §2.13, and no primary `author` or raw `author_id`. This includes its author's private `viewer_stale_reply` after the author stops answering for the page. Where a team reply is returned by another review reader, it uses this same variant; existing review, block, account and profile-admission exclusions are not widened. Legacy owner/member responses keep their existing author variant, with additive `posted_by: null` and `body_links: []`.
+- The original author may edit only their currently selected, currently authorized response; they cannot edit another team member's response. An author may still delete their own stale response under the existing rule; moderation-hidden content remains frozen. Recorded actor/role/owner attribution is immutable across a body edit. Missing required page identity suppresses a returned team reply without releasing its slot.
+- A successful team POST/PATCH returns this page-author variant in `{ reply: ... }`; it is not forced into the legacy member-author response described below. All wire keys are named projections: internal page/actor/context flags and full member summaries are excluded. Anonymous shared reply responses keep `posted_by.user: null` and every `body_links[].interstitial: true`; per-viewer responses retain their existing private/Vary policy.
+- If a body write was saved but attribution restamping or required result projection cannot be confirmed, return **503 `bcc_unavailable`** with `error.data: { reason: "result_unavailable", committed: true }`, under `Cache-Control: no-store`. This is a saved-result failure, not a rollback claim. Clients refresh the current review/reply before another write and never automatically repeat the mutation. An unavailable optional poster reference may instead return the successful page reply with its recorded role and `user: null`. Pre-write refusals do not carry `committed: true`.
+
 The reviewed party's ONE public response to a review (v1.159, F-345). `{id}` is the review's `id` as the Reviews lists return it.
 
 - **Auth:** Bearer **required**.
 - **Body (JSON):** `{ "body": string }` — trimmed, tags stripped, 1–1000 characters.
-- **Who:** the **reviewed party only** (see `permissions.can_reply` on the review rows): the member for a review of their own profile, the verified operator for a validator page, otherwise the page owner. Never the reviewer, never a third party. One reply per review per party: the party's own reply holds the slot, even when it is moderation-hidden (hand-over rule on the Reviews lists).
-- **Response 201:** `{ "reply": { "id", "body", "author_kind": "member", "author": MemberSummary, "posted_at", "edited_at": null, "feed_id": "feed_<act_id>", "permissions": { "can_edit", "can_delete", "can_report" } } }` (`author_kind` *(v1.226)*: always `"member"` here; see the entity Reviews list.)
+- **Who:** the reviewed member, the page's verified operator or owner, or an authorized validator-team member as specified in the validator-team extension above. Never the reviewer or an unauthorized third party. The currently selected reply holds the party's slot even when moderation-hidden; an old author's later rejoining does not displace that reply.
+- **Response 201:** `{ "reply": ReviewReply }`. Legacy and owner-authored replies retain `author_kind: "member"` and `author: MemberSummary`. Validator-team replies use `author_kind: "page"`, the named `page` identity, `posted_by` and `body_links` from §2.13, without a primary personal author. Both variants retain `id`, `body`, `posted_at`, `edited_at`, `feed_id` and `permissions` (`can_edit`, `can_delete`, `can_report`).
 - **Side effects:** the reviewer gets the `bcc_review_reply` bell (in-app only). A reply is never a feed item and does **not** count toward streaks or contribution score.
 - **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 (10 per 5 min, shared with edits; *(v1.229, F-531)* checked FIRST, before anything about the review, so refused attempts count too) · `bcc_forbidden` 403 (the account is suspended/banned) · `bcc_invalid_request` 422 (empty, or over 1000 characters) · `bcc_not_found` 404 `"Not found."` *(v1.229, F-531: one answer, identical body)* — the review does not exist, was removed or is moderation-hidden, **or you are not the reviewed party** (was 403 before v1.229); which of these is never disclosed · `bcc_conflict` 409 (you have already replied to this review; only the reviewed party reaches this) · `bcc_unavailable` 503 (retryable; also when another reply to the same review is being written at that moment)
   - Route-schema validation runs first: a missing or non-string `body`, or an `{id}` below 1, is refused by WordPress with **400** `rest_missing_callback_param` / `rest_invalid_param`, not 422.
@@ -10744,6 +10774,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-12 — additive — validator team bylines and review responses
+
+- Shared §2.13 records the named `posted_by` reference and server-only link-safety decisions; owner/legacy absence remains compatible, hidden/shared people remain unnamed, and team text is never interpreted as Markdown or HTML.
+- Validator Card detail may add an opt-in, viewer-admitted `team` roster with role and team/staff origin, without dates, hidden counts or relationship records. Shared and slim projections omit it.
+- Existing review reply routes admit the canonical validator team power and return a page-author response. Current-slot selection, original-author edits/deletes and saved-result failures remain explicit; no route or schema is added by this contract entry.
+- Paired with Trust#992 and the optional-field/public-reader types in FE#576. The reader must be live before delegated content reaches production; the management/delegated-tools frontend remains subject to its backend prerequisites and separate release gates. This is a source companion, not a deployment record.
 
 ### v1.277 — 2026-12-12 — additive — private validator team invitations and permissions
 

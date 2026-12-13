@@ -180,6 +180,19 @@ should point at exactly one source-of-truth class or method per concept.
   to gate direct-message delivery. Do NOT invent parallel keys —
   PeepSo's chat surfaces won't read them.
 
+## Required mutual-block projections
+
+- **A definite answer for a bounded candidate set** → bcc-core
+  `PeepSoBlockRepository::getMutuallyBlockedSetStrictOrUnknown()` (core#213).
+  It reads at most 100 candidate IDs and 201 rows through the existing
+  either-direction query. An unresolved result is `null`, never an empty
+  successful set. Consumers must refuse or exclude that unresolved batch.
+  Opposite block directions remain valid. Reuse this opt-in producer rather
+  than copying the query; legacy block readers keep their existing APIs.
+  The delegated-content consumer and its cross-repo SQL checks remain in
+  progress in trust#992.
+  ([bcc-core/src/Repositories/PeepSoBlockRepository.php](../app/public/wp-content/plugins/bcc-core/src/Repositories/PeepSoBlockRepository.php))
+
 ## PeepSo email pipeline (silenced)
 
 - **PeepSo's mail queue cron** (`peepso_mailqueue_send_event`) is
@@ -319,8 +332,56 @@ contract, regardless of how many backends back it.
   mutation with unavailable readback returns `committed: true` and requires
   a refresh before another write. The thirteen method/path pairs and shapes
   are documented in [the contract §4.37](api-contract-v1.md#437-validator-teams--private-member-management-v1277).
-  Source dependency: bcc-trust#991; keep its contract merge immediately after
-  the route merge. This entry does not add delegated-tool or Inbox contracts.
+  Source dependency: bcc-trust#991 and its immediately following contract,
+  umbrella#533, are merged. This entry does not add an Inbox contract.
+
+## Validator team content projections
+
+[PLANNED] Source companion for bcc-trust#992 and FE#576; keep the compatible
+reader release before delegated content reaches production.
+
+- **Current page powers** → `BCC\Trust\Onchain\Services\PagePowerAccess`
+  and `PagePowerContext`, composing the existing `PageClaimRolePolicy`,
+  current owner, membership, page visibility and settings. Reuse its fresh
+  page-locked writer boundary; do not forge an owner decision or switch the
+  WordPress current user. Batch authority facts live only in one invocation.
+  Its strict pair projection reuses
+  `ValidatorLinkTargetCheck::eligibleManyForPagePowersStrict`: at most 500
+  actors, one canonical role read and at most five strict suspension chunks.
+- **Immutable authorship and confirmed-body safety** →
+  `Onchain\Repositories\ValidatorContentAttributionRepository` and the pure
+  `Core\Support\ValidatorContentAttribution` projector. Reuse named basic
+  references and `posted_by`/`body_links` (§2.13 of the contract), not raw
+  actor records or a second URL/grant policy.
+- **Viewer-admitted poster references** →
+  `Core\Support\MemberSummaryPrefetcher::visibleUserRefs`, using canonical
+  profile admission, `PublicIdentity` and guarded name privacy with the strict
+  basic rows from `AdminValidatorRepository::usersStrictOrUnknown`. Optional
+  avatars use Core's `PeepSoMediaCache::cachedAvatarUrls` (merged core#215);
+  a miss stays null without native user initialization or image generation.
+  Shared projections remain unnamed; no full-summary retry or requester-rights
+  substitution. These bounded pieces do not establish a whole-endpoint query
+  count: ordinary voter summaries and native privacy checks have separate costs.
+- **Page feed reader classification** → Core's `PageActivityProjector`,
+  `FeedItemNormalizer::normalizePage` and the shared activity SQL classifier
+  (merged core#214). Page module/type/marker consistency is required before
+  pagination or personal priming. Missing page parts never select a personal
+  author. The Trust consumer still owes fresh actual-viewer page, actor,
+  immutable-attribution and moderation checks after shared caches; viewer zero
+  and optional references are never authorization. Reader availability alone
+  enables no writer or consumer.
+- **Named page identity without Card controls** →
+  `Core\Support\PageCardPrefetcher::identitiesForPublishedPages` and
+  `Core\Services\CardViewService::getPageIdentityForList`. They share Card
+  naming/branding composition and strict existing repository variants.
+  Unreadable required facts suppress the identity and never select a
+  personal or legacy-author fallback. This identity path does not invoke
+  full Card controls or replace the separate permission checks.
+- **Optional public roster** →
+  `Onchain\Services\ValidatorPublicTeamView`, invoked only for a private
+  per-viewer validator Card detail. Reuse active/opt-in membership and
+  canonical profile admission; omit unknown or over-limit data and expose
+  no dates, hidden counts or relationship records.
 
 ## Maps & lookups
 
@@ -450,6 +511,17 @@ directory cards; the single-card path uses the same repository resolver.
     must use a **different** key (MySQL lets a session re-take its own
     lock). Residual: PeepSo's own UI/AJAX doors do not take it; the
     headless frontend does not use them.
+- **A new closed group with an explicit resolved owner** →
+  `PeepSoGroupWriter::createClosedGroupForOwner` (core#212), with exact
+  unpublished/published state proofs from `PeepSoGroupRepository::getNewGroupState`.
+  The caller supplies fresh authority and a durable creation reservation;
+  the adapter initializes only a new draft through native SDK methods and
+  keeps the authenticated actor unchanged. Use its explicit outcome:
+  `compensated: true` alone proves removal of the exact new draft and
+  expected member row. Unknown or possibly published outcomes do not
+  authorize another create. This is not an existing-group transfer/repair
+  or a general group-context reader. Installed-SDK execution is recorded
+  separately from ordinary CI when the SDK is unavailable there.
 - **Join requests and invitations** (closed / secret groups, F-272) →
   `PeepSoGroupWriter::requestJoin` / `cancelJoinRequest` /
   `approveJoinRequest` / `denyJoinRequest` / `invite` / `revokeInvite`
