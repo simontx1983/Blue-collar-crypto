@@ -345,6 +345,9 @@ reader release before delegated content reaches production.
   current owner, membership, page visibility and settings. Reuse its fresh
   page-locked writer boundary; do not forge an owner decision or switch the
   WordPress current user. Batch authority facts live only in one invocation.
+  Its strict pair projection reuses
+  `ValidatorLinkTargetCheck::eligibleManyForPagePowersStrict`: at most 500
+  actors, one canonical role read and at most five strict suspension chunks.
 - **Immutable authorship and confirmed-body safety** →
   `Onchain\Repositories\ValidatorContentAttributionRepository` and the pure
   `Core\Support\ValidatorContentAttribution` projector. Reuse named basic
@@ -352,8 +355,21 @@ reader release before delegated content reaches production.
   actor records or a second URL/grant policy.
 - **Viewer-admitted poster references** →
   `Core\Support\MemberSummaryPrefetcher::visibleUserRefs`, using canonical
-  profile/name privacy and one bounded summary batch. Shared projections
-  remain unnamed; no per-row summary retry or requester-rights substitution.
+  profile admission, `PublicIdentity` and guarded name privacy with the strict
+  basic rows from `AdminValidatorRepository::usersStrictOrUnknown`. Optional
+  avatars use Core's `PeepSoMediaCache::cachedAvatarUrls` (merged core#215);
+  a miss stays null without native user initialization or image generation.
+  Shared projections remain unnamed; no full-summary retry or requester-rights
+  substitution. These bounded pieces do not establish a whole-endpoint query
+  count: ordinary voter summaries and native privacy checks have separate costs.
+- **Page feed reader classification** → Core's `PageActivityProjector`,
+  `FeedItemNormalizer::normalizePage` and the shared activity SQL classifier
+  (merged core#214). Page module/type/marker consistency is required before
+  pagination or personal priming. Missing page parts never select a personal
+  author. The Trust consumer still owes fresh actual-viewer page, actor,
+  immutable-attribution and moderation checks after shared caches; viewer zero
+  and optional references are never authorization. Reader availability alone
+  enables no writer or consumer.
 - **Named page identity without Card controls** →
   `Core\Support\PageCardPrefetcher::identitiesForPublishedPages` and
   `Core\Services\CardViewService::getPageIdentityForList`. They share Card
