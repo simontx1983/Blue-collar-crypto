@@ -9,7 +9,7 @@ Source revisions checked before this documentation update merges; these are sour
 | Repo | main tip | Notes |
 |---|---|---|
 | umbrella | `6c766fc9` | validator-team completion decisions and owner-mail pattern guidance are recorded (umbrella#532); NFT/admin guidance and contract v1.276 remain |
-| bcc-core | `98be1fbb` | validator-team owner-mail failure signal and shared page-privacy batch helper are merged (core#210, #211); shared Paper admin presentation, registered-tool navigation and Dashboard launchpad (core#209), inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
+| bcc-core | `6ef8d2cc` | PeepSo AJAX self-test routing is merged (core#217); validator-team owner-mail failure signal and shared page-privacy batch helper are merged (core#210, #211); shared Paper admin presentation, registered-tool navigation and Dashboard launchpad (core#209), inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
 | bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
 | bcc-trust | `c3d452a8` | validator-team owner controls and lifecycle prerequisites are merged (trust#990); member API/read projections remain in trust#991. NFT Approve/Hide, preserved handlers and CW-721 probe remain (trust#988, #989) |
 | bcc-frontend | `d992df63` | the validator page's public verification badge (FE#424), Who We Are SEO page and sitemap updates (FE#574), and sponsored-placement boundaries (FE#575) are merged |
@@ -29,12 +29,6 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 | Workstream | Source PRs | State |
 |---|---|---|
 | Existing WordPress admin UI/UX | core#209, trust#987, umbrella#527 | [VERIFIED] Owner reopened presentation scope on 2026-12-10 (P21). The existing Paper brand now covers the WordPress shell, safe native screens and BCC workflows on main. Codex review_admin_changes (OpenAI) coordinated core; Codex root (OpenAI) coordinated Trust and this documentation. Source implementation, independent reviews and documentation are complete. Source checks and synthetic browser QA are recorded on the code PRs; production actions retain their separate owner-approval gates |
-
-**bcc-core**
-
-| Workstream | Open PRs | State |
-|---|---|---|
-| PeepSo AJAX health-check routing | core#217; companion umbrella branch `docs/peepso-health-origin` | [PLANNED] The source fix and current-main refresh are prepared, with passing focused local tests and static checks. Codex root (OpenAI) coordinates and implements core; Codex peepso_docs_refresh (OpenAI) refreshes the companion docs. Posted current-head independent/security reviews and CI must pass before merge. Production deployment requires the owner's specific approval. |
 
 **bcc-trust (with their contract PRs)**
 
@@ -71,6 +65,14 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 | Directory navigation staging trial record | umbrella#491 (draft) | draft |
 
 Core#210/#211's validator-team prerequisites are merged; bcc-search has no open PRs at this snapshot.
+
+## Recently shipped (2026-12-14, merged to `main`)
+
+Source changes only; plugin deployment records remain private.
+
+| Area | Highlights |
+|---|---|
+| PeepSo integration | The AJAX self-test targets the configured WordPress base, including a subdirectory, through the canonical `HeadlessOrigin` helper (core#217). It preserves authentication and timeout, verifies TLS and disables redirects. Focused tests, static checks, current-head independent/security reviews and PR CI passed. The owner explicitly transferred this bounded workstream's merge coordination to Codex health_check_review (OpenAI); Codex root (OpenAI) implemented core and the original docs, and Codex peepso_docs_refresh (OpenAI) refreshed the docs. |
 
 ## Recently shipped (2026-12-12, merged to `main`)
 
