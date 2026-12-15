@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.280 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.282 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -3650,14 +3650,17 @@ Leave a Hall. Sibling of the join above.
     }
   }
   ```
-  `primary_cleared` is `true` when this Hall was the caller's primary. The pointer is cleared once PeepSo has accepted the leave, and `primary_hall` stays `null` until they pick another. Leaving is idempotent: a caller who is not a member gets the same 200 and nothing changes. A caller a moderator removed from the Hall also gets the 200, and the ban stays in place.
+  `primary_cleared` is `true` when this Hall was the caller's primary. The pointer is cleared once PeepSo has accepted the leave, and `primary_hall` stays `null` until they pick another. Leaving is idempotent: a caller who is not a member gets the same 200 and nothing is written to PeepSo *(v1.281, F-667)*; only a primary pointer still naming this Hall is cleared. A caller a moderator removed from the Hall also gets the 200, and the ban stays in place.
 - **Errors** *(completed in v1.273, F-664)*:
   - `bcc_unauthorized` (401).
   - `bcc_invalid_request` (400): the id is not a positive integer.
   - `bcc_not_found` (404): no such group, the group is not a Hall, or the Hall is archived (v1.268).
   - `bcc_forbidden` (403) "Your account is suspended.", with `error.data.reason_code: "account_suspended"`, from the one write gate (see `GET /auth/session`).
-  - `bcc_unavailable` (503): the membership could not be read or the leave could not be written. Retryable. A Hall's owner cannot leave it, and today that is answered with this 503 too (F-667, private tracker).
-- **Mapping:** `PeepSoGroupWriter::leave` (PeepSo's group leave, `peepso_group_members`), which fires PeepSo's own `peepso_action_group_user_delete`. *(Corrected in v1.273, F-664: this said the route emits `bcc_hall_left`; no code emits it.)*
+  - `bcc_forbidden` (403) "A Hall's owner cannot leave it.", with `error.data.reason_code: "hall_owner"` *(v1.281, F-667)*. Nothing is written, and the primary pointer is kept. Branch on the code, not the message.
+  - `bcc_rate_limited` (429): more than 10 leaves in 60 seconds *(v1.281, F-668)*.
+  - `bcc_unavailable` (503): the membership could not be read or the leave could not be written. Retryable; nothing was left, and the primary pointer is kept.
+- **Rate limit** *(v1.281, F-668)*: 10 leaves per 60 seconds per member, the same as the plain, holder and delegator group leaves, in a bucket of its own. Over it → `429 bcc_rate_limited`.
+- **Mapping:** `GroupLeaveGuard::classify`, the membership read the group leaves share (a failed read → 503, the owner → 403 `hall_owner`), then `PeepSoGroupWriter::leave` (PeepSo's group leave, `peepso_group_members`), which fires PeepSo's own `peepso_action_group_user_delete`. The writer is skipped when the caller has no membership row. *(Corrected in v1.273, F-664: this said the route emits `bcc_hall_left`; no code emits it.)*
 
 #### `POST /bcc/v1/me/halls/:id/primary`
 
@@ -4792,7 +4795,7 @@ Users vertical — separate cache + rate-limit bucket from project search so the
 - **Query:**
   - `q` (string) — 2..100 chars (`QueryQualityGate` shared with project search). Over 100 chars → `rest_invalid_param` 400 (v1.47).
   - `limit` (int, optional) — default 20, capped at 50
-- **Matching (since v1.128, F-302):** a member is returned when `q` matches their **display name or current @handle only** (bcc-trust's shared member matcher, also used by `/members` and the @-mention picker). Never the login, the email or a first/last name, and a hidden real name matches by handle only; the query is never passed to PeepSo's own search. Every candidate still passes PeepSo's privacy filter set (bans, profile level, blocks, hidden-from-listing). Retired handles are not searchable. Without bcc-trust active the endpoint returns no results.
+- **Matching (since v1.128, F-302):** a member is returned when `q` matches their **display name or current @handle only** (bcc-trust's shared member matcher, also used by `/members` and the @-mention picker). Never the login, the email or a first/last name, and a hidden real name matches by handle only; the query is never passed to PeepSo's own search. Every candidate still passes PeepSo's privacy filter set (bans, profile level, blocks, hidden-from-listing). Retired handles are not searchable. A leading `@` in `q` is ignored and matching ignores case and Latin accents, so `@alice` finds `alice` and `jose` finds `José` *(v1.282)*. Without bcc-trust active, or without PeepSo, the search cannot run and the route answers `bcc_upstream_unavailable` 503 (see Inner error codes) *(v1.282; before, it answered 200 with no results and cached that)*.
 - **Response 200:**
   ```json
   {
@@ -4809,10 +4812,10 @@ Users vertical — separate cache + rate-limit bucket from project search so the
   }
   ```
 - **Inner error codes:**
-  - `bcc_rate_limited` (HTTP 429)
-  - `bcc_upstream_unavailable` (HTTP 503; `Retry-After: 5`): the search could not run. Retryable. *(v1.202, F-432)* This now includes a member-matching read or PeepSo's privacy read that did not run. Before, those answered **200 with no results**, the same as a search that matched nobody.
+  - `bcc_rate_limited` (HTTP 429): never on an answer served from the cache (see Cache) *(v1.282)*
+  - `bcc_upstream_unavailable` (HTTP 503; `Retry-After: 5`): the search could not run. Retryable. *(v1.202, F-432)* This now includes a member-matching read or PeepSo's privacy read that did not run. Before, those answered **200 with no results**, the same as a search that matched nobody. *(v1.282)* It also covers PeepSo or bcc-trust's member matcher not being loaded.
   *(doc corrected 2026-08-05: the previously listed `rate_limit_exceeded` / `user_search_unavailable` codes never existed in code)*
-- **Cache:** server-side `45s` per-query. A 503 is never cached.
+- **Cache:** server-side `45s` per query and viewer. *(v1.282)* `limit` is not part of the cache key: the entry is the full answer (up to 50) and each request takes its own first `limit` rows, so changing `limit` for the same query does not rerun the search. A cache hit is answered before the rate limit is checked, so it never answers 429; a miss, and a query the quality gate refuses, still spend the caller's budget. A 503 is never cached.
 - **Envelope note:** the response shape above is the inner payload; the wire uses the standard envelope described above.
 
 #### `GET /bcc/v1/search/groups`
@@ -6756,7 +6759,7 @@ session-scoped `GET /bcc/v1/wallets`. See
 
 #### `GET /bcc/v1/chains`
 
-Returns the enabled-chain catalog. Public; consumed by the wallet-link selector and the §N8 claim chain dropdown.
+Returns the enabled-chain catalog. Public; consumed by the wallet-link selector.
 
 - **Auth:** Anonymous.
 - **Response 200:** standard `{ data, _meta }` envelope where `data` is an array of chain records.
@@ -6767,7 +6770,7 @@ Returns the enabled-chain catalog. Public; consumed by the wallet-link selector 
       "slug": "cosmos",
       "name": "Cosmos Hub",
       "chain_type": "cosmos",
-      "chain_id_hex": null,
+      "chain_id_hex": "",
       "explorer_url": "https://www.mintscan.io/cosmos",
       "native_token": "ATOM",
       "icon_url": "https://…/cosmos.svg"
@@ -6775,8 +6778,10 @@ Returns the enabled-chain catalog. Public; consumed by the wallet-link selector 
     "_meta": { "request_id": "8f3a7b2e9c1d4f6a" }
   }
   ```
+  `chain_id_hex`, `explorer_url`, `native_token` and `icon_url` are `null` **or an empty string** when the chain row has no value for that column: the seeder writes an absent value through a `%s` placeholder, which stores `''`, so for example the Cosmos, Polkadot, Solana and NEAR chains return `chain_id_hex: ""`. Treat either as "not available" for each; do not assume an EVM-style `chain_id_hex` exists for every chain type. (`icon_url` is only ever written as a true `NULL`.) A strict-`null` guarantee would be a builder change with its own contract entry.
 - **Errors:** `bcc_rate_limited` 429.
 - **Rate limit:** 30/min/IP.
+- **Cache:** the route sends no `Cache-Control` of its own. A shared cache in front of the site (for example LiteSpeed) may still cache the response, so do not rely on it being uncached; clients cache it themselves (the frontend holds the catalog in its React Query cache). The server reads the active-chain list from its own object cache and transient.
 
 ---
 
@@ -10762,6 +10767,25 @@ Ships with bcc-trust #1001 and bcc-trust #1002. No shape or status change.
 
 - **`GET /onboarding/suggestions`**, **`GET /me/badges`**, **`GET /me/reliability`**, **`GET /integrations/giphy`** and **`GET /cards/search`** *(#1001)*, and **`GET /ranks`** *(#1002)*: every success response now carries `Vary: Authorization, Cookie`, as the sibling per-user routes already do and as v1.280 did for the Hall detail and Groups discovery routes. `GET /ranks` sends it on BOTH its anonymous and its signed-in response; `GET /cards/search` on both its complete and its `incomplete` (`private, no-store`) response. `private` keeps a signed-in response out of a shared cache, and does not stop a browser shared by two members from reusing the first member's stored copy for the TTL; `Vary` keys the stored copies on the credential. The `Cache-Control` values are unchanged: onboarding 60 s, me/badges 10 s, me/reliability 60 s, integrations 300 s, cards/search 15 s (or `no-store` when `incomplete`), ranks anonymous `public, max-age=300` and signed-in `private, max-age=60`.
 - **Clients:** no change needed.
+
+### v1.282 — 2026-12-15 — behaviour change — member search answers 503 when it cannot run, finds `@handle` and accented names, and cached answers never answer 429
+
+Ships with bcc-search #59 (page search) and #60 (member and group search). No response shape changes and no new field or error code.
+
+- **`GET /search/users`:** when PeepSo or bcc-trust's member matcher is not loaded, the route answers `bcc_upstream_unavailable` **503** (`Retry-After: 5`, never cached). Before, it answered **200 with no results** and cached that for 45 seconds, the same as a search that matched nobody. This is the same code and status the route already used when member matching or PeepSo's privacy read failed (v1.202).
+- **`GET /search/users` matching:** a leading `@` in `q` is ignored, and case and Latin accents do not matter, so `@alice` finds `alice` and `jose` finds `José`. Before, the final filter dropped members the matcher had found for those queries. Only public fields are compared, as before.
+- **Cache and rate limit (`GET /search`, `/search/users`, `/search/groups`):** an answer served from the cache is returned before the rate limit is checked, so it never answers 429, as section 1.4.4 already says. A request that needs work, and a query the quality gate refuses, still spend the caller's budget. `GET /search/users` keeps one cache entry per query and viewer instead of one per `limit`.
+- **`GET /search` and `?trending=1`:** a 503 caused by a failed rebuild no longer says "rate-limited"; the code (`bcc_upstream_unavailable`) is unchanged. When a rebuild fails and a slightly stale answer is in hand, that answer is served instead of the older last-known-good copy or a 503.
+- **Clients:** no change. `bcc-frontend` already shows a failed `/search/users` as "unavailable" with a retry, not as "no matches", and `GET /cards/search` already marks the member vertical `incomplete` on that 503.
+
+### v1.281 — 2026-12-15 — behaviour change — a Hall's owner gets a 403 with a reason code on leave, and Hall leaves are rate limited (F-667, F-668)
+
+`DELETE /me/halls/:id/membership` (§4.7):
+- **Owner:** a Hall's owner who tries to leave gets `403 bcc_forbidden` "A Hall's owner cannot leave it.", with `error.data.reason_code: "hall_owner"`. It was a retryable `503 bcc_unavailable`, which told the client to try again. The owner check is the membership read the group leaves already share (`GroupLeaveGuard`).
+- **Rate limit:** 10 leaves per 60 seconds per member, in a bucket of its own, like the plain, holder and delegator group leaves. Over it → `429 bcc_rate_limited`.
+- **Not a member:** a caller with no membership row still gets the 200, without a call to PeepSo.
+- The `503` now means only a failed read or a failed leave, and stays retryable.
+- **Clients:** treat `hall_owner` as final (no retry) and show the owner why. A `429` is retryable after a short wait.
 
 ### v1.280 — 2026-12-15 — headers only — Vary on the public Hall detail and Groups discovery responses (F-666)
 
