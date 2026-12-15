@@ -1,6 +1,6 @@
 # Current state
 
-**Snapshot: 2026-12-14.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-15.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 ## Where `main` is
 
@@ -8,11 +8,11 @@ Source revisions checked before this documentation update merges; these are sour
 
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `6c766fc9` | validator-team completion decisions and owner-mail pattern guidance are recorded (umbrella#532); NFT/admin guidance and contract v1.276 remain |
-| bcc-core | `6ef8d2cc` | PeepSo AJAX self-test routing is merged (core#217); validator-team owner-mail failure signal and shared page-privacy batch helper are merged (core#210, #211); shared Paper admin presentation, registered-tool navigation and Dashboard launchpad (core#209), inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
+| umbrella | `a5c380cc` | provider reliability documentation is merged (umbrella#536), and the validator-team member API contract is v1.277 (umbrella#533). Validator-team completion decisions and owner-mail pattern guidance (umbrella#532), and NFT/admin guidance remain |
+| bcc-core | `c0b600cc` | Bounded nullable published group identity readback is merged (core#216), preserving the legacy display reader. PeepSo AJAX self-test routing is merged (core#217); validator-team owner-mail failure signal and shared page-privacy batch helper are merged (core#210, #211); shared Paper admin presentation, registered-tool navigation and Dashboard launchpad (core#209), inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
 | bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
 | bcc-trust | `99bfdffb` | Cosmos validator-list diagnostics and NEAR enrichment snapshot reuse are merged (trust#997). Validator-team owner controls/lifecycle prerequisites (trust#990), member API/read projections (trust#991) and their contract (umbrella#533) are merged. NFT Approve/Hide, preserved handlers and CW-721 probe remain (trust#988, #989) |
-| bcc-frontend | `d992df63` | the validator page's public verification badge (FE#424), Who We Are SEO page and sitemap updates (FE#574), and sponsored-placement boundaries (FE#575) are merged |
+| bcc-frontend | `6cd6a966` | Hall join refusals use the server's reason; after the server returns a moderator-removal refusal, Join stays visible but disabled until the control remounts (FE#565). The validator page's public verification badge (FE#424), Who We Are SEO page and sitemap updates (FE#574), and sponsored-placement boundaries (FE#575) remain |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
@@ -48,7 +48,6 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| A Hall join's 403 refusals told apart by `reason_code` | FE#565 | in review |
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 | open; waits for the owner's launch OK |
 | Validator teams and delegated tools | trust#991, #992; FE#395; umbrella#533 | [PLANNED] Owner resumed backend and frontend completion on 2026-12-12, including working delegated tools (W12). Codex root coordinates; Codex implement_nft_approval implements owner controls and the frontend, Codex implement_team_api implements the team routes/read models, Codex implement_delegated_tools implements delegated tools, and Codex trace_community_service authors the member-team contract. Existing screens are reused. Core#210/#211 and Trust#990 are merged; D's thirteen-route contract is prepared against its source branch and must merge immediately after trust#991. Source validation, contract/type parity and current-head reviews remain required; frontend merge waits for released backend prerequisites and the separate owner approval. Inbox history policy remains outside this contract |
 | Codex drafts: copyright and image-rights links, analytics and privacy disclosures, runtime dependencies | FE#438, FE#439, FE#441, umbrella#433, umbrella#436 | drafts |
@@ -65,6 +64,15 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 | Directory navigation staging trial record | umbrella#491 (draft) | draft |
 
 Core#210/#211's validator-team prerequisites are merged; bcc-search has no open PRs at this snapshot.
+
+## Recently shipped (2026-12-15, merged to `main`)
+
+Source changes only; plugin deployment records remain private. The owner selected these two independent maintenance items on 2026-12-15. Codex root (OpenAI) was the nonwriter coordinator for source preflight, CI against current main and merges; Codex peepso_docs_refresh (OpenAI) prepared this companion documentation. Original source and review attribution are retained.
+
+| Area | Highlights |
+|---|---|
+| Hall join explanations | [VERIFIED] FE#565 is merged at `6cd6a966`. The UI renders the server's Hall join refusal reason. After the server returns a moderator-removal refusal, Join stays visible but disabled for the mounted control; that state resets on remount. Source implementer: DA search and improvement session (Claude Code cloud session, Anthropic). |
+| Published group identity reads | [VERIFIED] Core#216 is merged at `c0b600cc`. The bounded nullable published native group identity reader preserves the legacy display reader. Source implementer: delegated-tools implementer (OpenAI Codex). Trust consumer SQL and compatibility validation remain separate prerequisites before consumer activation. |
 
 ## Recently shipped (2026-12-14, merged to `main`)
 

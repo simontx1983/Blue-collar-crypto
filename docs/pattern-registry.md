@@ -433,6 +433,15 @@ directory cards; the single-card path uses the same repository resolver.
   needs PeepSo group data goes through this repository — do NOT read
   `peepso_group_members` or `peepso_activities` directly.**
   ([app/public/wp-content/plugins/bcc-core/src/Repositories/PeepSoGroupRepository.php](../app/public/wp-content/plugins/bcc-core/src/Repositories/PeepSoGroupRepository.php))
+  [VERIFIED — core#216, merged at `c0b600cc`]
+  `findPublishedIdentitiesOrUnknown()` supplies published
+  native group identity readback for at most 50 raw positive integer IDs,
+  checked before deduplication, returning only named `id`, `slug` and `title`
+  fields. Confirmed absence or an empty request returns `[]`. Invalid input,
+  an unreadable query, or malformed, foreign, duplicate or overflowing result
+  rows invalidate the whole batch as `null`. The legacy `findManyByIds()`
+  display reader keeps its ABI, member aggregation and `LIMIT 200` through shared SQL.
+  Membership and authority checks remain with their existing services.
 - **PeepSo group writes** (join / leave + counter sync) →
   `BCC\Core\PeepSo\PeepSoGroupWriter`. Auto-fires
   `peepso_action_group_user_join` / `_delete` and recomputes
