@@ -1,6 +1,6 @@
 # Current state
 
-**Snapshot: 2026-12-14.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-15.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 ## Where `main` is
 
@@ -23,6 +23,12 @@ Source revisions checked before this documentation update merges; these are sour
 ## Active workstreams
 
 Open PRs at the snapshot, grouped by the repo that holds the code. A companion contract or frontend PR is named on the same line. Check `gh pr list -R simontx1983/<repo>` for the live list. These rows are an inventory; current-head approvals and merge checks are recorded on each PR.
+
+**Selected maintenance queue (2026-12-15)**
+
+| Workstream | Source PRs | State |
+|---|---|---|
+| Hall join explanations and published group identity reads | FE#565; core#216 | [PLANNED] The owner selected these two independent maintenance items on 2026-12-15. Codex root (OpenAI) is the nonwriter coordinator for source preflight, current-base CI and merges. FE#565 was implemented by DA search and improvement session (Claude Code cloud session, Anthropic); Core#216 by delegated-tools implementer (OpenAI Codex). Codex peepso_docs_refresh (OpenAI) implements companion documentation. FE#565 renders the server's Hall join refusal reason codes and keeps Join visible but disabled after moderator removal. Core#216 supplies bounded nullable published group identity readback while preserving the legacy display reader. Existing source heads and review attribution are retained unless validation requires a fix. Each item stays planned until its merge is verified; delegated consumer integration and release gates remain separate |
 
 **Cross-plugin WordPress admin presentation**
 
@@ -48,7 +54,6 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| A Hall join's 403 refusals told apart by `reason_code` | FE#565 | in review |
 | Post analytics for authors (view counts, the owner-only stats panel) | FE#486 | open; waits for the owner's launch OK |
 | Validator teams and delegated tools | trust#991, #992; FE#395; umbrella#533 | [PLANNED] Owner resumed backend and frontend completion on 2026-12-12, including working delegated tools (W12). Codex root coordinates; Codex implement_nft_approval implements owner controls and the frontend, Codex implement_team_api implements the team routes/read models, Codex implement_delegated_tools implements delegated tools, and Codex trace_community_service authors the member-team contract. Existing screens are reused. Core#210/#211 and Trust#990 are merged; D's thirteen-route contract is prepared against its source branch and must merge immediately after trust#991. Source validation, contract/type parity and current-head reviews remain required; frontend merge waits for released backend prerequisites and the separate owner approval. Inbox history policy remains outside this contract |
 | Codex drafts: copyright and image-rights links, analytics and privacy disclosures, runtime dependencies | FE#438, FE#439, FE#441, umbrella#433, umbrella#436 | drafts |
