@@ -4380,6 +4380,10 @@ so a runtime label override would desync the two surfaces.
   explicit `"new_member"` account state.
 - **Cache:** `Cache-Control: public, max-age=300` anonymous ·
   `private, max-age=60` authenticated (the viewer block is personal).
+  `Vary: Authorization, Cookie` is sent on BOTH variants *(v1.NEXT)*: `private` keeps the
+  authenticated response out of a shared cache, but says nothing about an anonymous response
+  already cached under the same URL being replayed to a signed-in viewer; `Vary` is what keys
+  those apart.
 - **Mapping:** catalog from `RankCatalog::all()` (the three earned
   rungs only); `viewer` from `RankStateService::memberState` (the
   Phase 5 read facade over `rank_state`).
@@ -4719,7 +4723,7 @@ Top-N search suggestions for the §G1 nav-bar autocomplete. Smaller per-item sha
   - `trust_score` is `int | null` on ALL rows (nullable since the field's introduction — a page row whose enrichment is missing ships `null`; previously undocumented).
 - **`is_verified` vs `is_claim_verified` (verified-wins slice, 2026-06-30):** `is_verified` = the owner's **email** verification (weak; not an authenticity signal). `is_claim_verified` = the page has a **verified on-chain operator/creator claim** (`onchain_claims.status='verified' AND claim_role IN ('operator','creator')`) — i.e. the real entity proved key control. The FE renders the "✓ Verified Operator" badge from `is_claim_verified`, NOT `is_verified`. Claim-verified pages also receive a dominant ranking bonus (`bcc_rank_claim_verified_bonus`), and bcc-search demotes any unverified same-name look-alike strictly below the verified canonical page.
 - **Errors:** `bcc_invalid_request` (bad `kind`). A vertical that could not be read is never an error here: see `incomplete`.
-- **Cache:** `Cache-Control: private, max-age=15`; **`private, no-store` when `incomplete` is `true`** *(v1.199)*, so a browser cannot replay a degraded answer for the same query after the vertical recovers. Underlying bcc-search caches results for 60s (never its errors).
+- **Cache:** `Cache-Control: private, max-age=15`; **`private, no-store` when `incomplete` is `true`** *(v1.199)*, so a browser cannot replay a degraded answer for the same query after the vertical recovers. `Vary: Authorization, Cookie` is sent on both *(v1.NEXT)*. Underlying bcc-search caches results for 60s (never its errors).
 - **Mapping:**
   - Internally calls `GET /bcc/v1/search` (pages) and — in All scope, v1.70 — additionally `GET /bcc/v1/search/groups` + `GET /bcc/v1/search/users`, all via `rest_do_request`; matching, enrichment, per-vertical caches, and rate limiting live in bcc-search
   - Server maps the flat result shapes into `SearchSuggestion`: reputation_tier passes through verbatim for pages (v1.57 — no rarity translation), card_kind from the page's stored type per `PageTypeMap`, no stored type = `project` *(v1.245, F-592: bcc-search's `category_slug` is a PeepSo category and is not read)*, route prefix per kind (`/v/`, `/p/`, `/c/`); community/member rows (v1.70) normalize from the groups/users verticals, `href` taken from the vertical's relative URL after internal-path validation
@@ -5449,7 +5453,7 @@ Returns the Giphy integration config the composer's GIF picker needs.
   - `api_key` — Giphy public/browser key. Designed for client-side use, rate-limited per-IP. Authed-only access limits scrape surface but is not strictly secret.
   - `rating` — Giphy content rating: `g`, `pg`, `pg-13`, or `r`. Default `pg-13`. Picker passes this verbatim to Giphy's API.
   - `display_limit` — max GIFs per page in the picker grid. Default 25; bounds the picker visual weight per Phase 1c UX call.
-- **Cache:** `private, max-age=300`. Config doesn't change mid-session; 5-minute window lets the frontend skip refetching across navigations.
+- **Cache:** `private, max-age=300` · `Vary: Authorization, Cookie` *(v1.NEXT)*. Config doesn't change mid-session; 5-minute window lets the frontend skip refetching across navigations.
 - **Errors:**
   - `bcc_unauthorized 401` — anonymous.
 - **Behavior when PeepSo isn't installed:** returns the disabled config (`enabled: false`, empty `api_key`, default rating + display_limit). The frontend never errors; the GIF button just doesn't render.
@@ -6260,7 +6264,7 @@ Returns the signed-in operator's own reliability surface. Mirror, not stigma —
 - **`stand_behind_allocation.slots_total`** — the operator's *current effective* slot count = tier baseline + graduated slots (§J.1; graduation needs sustained reliability — `highly_reliable` / `consistent` standing — and is capped at +3 above baseline).
 - **`divergence_state`** — the operator's own divergence-state classification per §J.8. The same value flows to the public §J.6 `negative_signals.divergence_state` for entity-card targets **and, as of the member-disputes slice (2026-06-30), for `user_profile`/member targets too** — members get the full public 5-state surface, same as entities (people are first-class trust subjects). PR-8a ships this as a read-time `DivergenceStateClassifier` output.
 - **`explainer`** — server-pinned copy block explaining the current state in plain language. Per the §J.5 critical-risk-mitigation item #7 ("self-only 'why am I in this state' view"), the operator's self-mirror is the only surface that carries this — never on third-party endpoints. The `headline` + `body` strings are server-rendered per §A2; the FE renders them verbatim.
-- **Cache:** `private, max-age=60`.
+- **Cache:** `private, max-age=60` · `Vary: Authorization, Cookie` *(v1.NEXT)*.
 - **`slots_recyclable_count`:** number of currently-allocated Backing slots whose decayed_weight has crossed the 50% threshold and are eligible to auto-free on the next write. FE renders this as a soft "you have N slots about to recycle" hint.
 
 #### §J.6 Entity view-model extensions
@@ -7073,7 +7077,7 @@ Coalesced per-viewer badge payload. Replaces three previously-uncached polling e
   *(v1.237, structure A row 18)* `disputes_open` (`int | null`): the number of disputes the viewer filed that are still open (status `reviewing`), the same cases `/disputes` lists; `null` when the count couldn't be read (never `0` on a failure, and not cached), and the frontend then shows no dot and no number. Fresh after the viewer files a dispute or one changes status.
   `open_thread_hints` lets an open conversation refetch only when `latest_message_id` advances. `polled_at` refreshes even on a cache hit (counts may be up to 15s older than `polled_at`).
 - **Errors:** `bcc_unauthorized` 401
-- **Cache:** `Cache-Control: private, max-age=10`. Server-side: 15s payload cache via the §5 generation-counter pattern (group `bcc_badges`), bumped on bell-row create, mark-read, DM send, DM view.
+- **Cache:** `Cache-Control: private, max-age=10` · `Vary: Authorization, Cookie` *(v1.NEXT)*. Server-side: 15s payload cache via the §5 generation-counter pattern (group `bcc_badges`), bumped on bell-row create, mark-read, DM send, DM view.
 - **Mapping:** `MeBadgesEndpoint::get` (route `MeBadgesEndpoint.php:50`) → `BadgesService::getBadges` (← `MessagesService` + `NotificationRepository` + `PeepSoMessageRepository`). Relates to §4.19.
 
 #### `POST /bcc/v1/me/reports`
@@ -7239,7 +7243,7 @@ Admin-curated first-pull follow candidates for the post-signup wizard (§B4). **
   - **`applied_to` is `[]`** when no validator on that chain made the bucket, or when discovery is on its fallback path. The fallback is used while the page read model is empty, and it cannot filter by chain. The bucket is then exactly the unbiased one.
   - **Clients label the bias from `applied_to`, never from the request.**
 - **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (`chain` not in the allowlist; nothing is queried)
-- **Cache:** `Cache-Control: private, max-age=60`. `chain` is part of the URL, so each chain caches separately.
+- **Cache:** `Cache-Control: private, max-age=60` · `Vary: Authorization, Cookie` *(v1.NEXT)*. `chain` is part of the URL, so each chain caches separately.
 - **SECRET pages are never suggested** *(since v1.178)*: the candidates come from the same discovery query as `GET /cards`, which lists no secret page.
 - **Mapping:** `OnboardingEndpoint::suggestions` (route `OnboardingEndpoint.php:132`) → `PageDiscoveryService::query` (§F1 ranker) re-hydrated through `CardViewService::getCard`. The chain bias is `OnboardingEndpoint::chainFirstPageIds`, which uses `query()`'s `chain_slug` filter and reads its `chain_applied` result flag. FE `onboarding-endpoints.ts`.
 
@@ -10751,6 +10755,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-15 — headers only — Vary on six per-user responses that answered `private, max-age` or `public, max-age` without it
+
+Ships with bcc-trust #1001 and bcc-trust #1002. No shape or status change.
+
+- **`GET /onboarding/suggestions`**, **`GET /me/badges`**, **`GET /me/reliability`**, **`GET /integrations/giphy`** and **`GET /cards/search`** *(#1001)*, and **`GET /ranks`** *(#1002)*: every success response now carries `Vary: Authorization, Cookie`, as the sibling per-user routes already do and as v1.280 did for the Hall detail and Groups discovery routes. `GET /ranks` sends it on BOTH its anonymous and its signed-in response; `GET /cards/search` on both its complete and its `incomplete` (`private, no-store`) response. `private` keeps a signed-in response out of a shared cache, and does not stop a browser shared by two members from reusing the first member's stored copy for the TTL; `Vary` keys the stored copies on the credential. The `Cache-Control` values are unchanged: onboarding 60 s, me/badges 10 s, me/reliability 60 s, integrations 300 s, cards/search 15 s (or `no-store` when `incomplete`), ranks anonymous `public, max-age=300` and signed-in `private, max-age=60`.
+- **Clients:** no change needed.
 
 ### v1.280 — 2026-12-15 — headers only — Vary on the public Hall detail and Groups discovery responses (F-666)
 
