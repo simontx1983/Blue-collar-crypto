@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.277 · 2026-12-12 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.278 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -3876,6 +3876,7 @@ Explicit user-initiated join. Verifies eligibility server-side, clears any activ
   - `bcc_permission_denied` (403). **(v1.274, F-506)** each cause carries `error.data.reason_code`, as the delegator join's do (§4.7.8):
     - `opt_out_active`, moderator eviction: "A moderator removed you from this community, so you cannot rejoin it." (v1.95; previously an opt-out-cooldown sentence that a voluntary leave also triggered — a voluntary leave no longer refuses an explicit join). **Since v1.129 a ban (a PeepSo `banned` membership row) gets this same refusal**, checked before any provider call; it used to reach the writer and come back as the 503 below.
     - `not_eligible`, holder check failed: "Hold a `<CollectionName>` NFT to join this community." (or "Hold at least N NFTs from this collection..." for `min_balance > 1`)
+      **(v1.278, F-669)** it also carries `error.data.min_balance` (int, at least 1) and `error.data.collection_name` (string, or `null` when the collection has no name on record). The message is built from the same two values; a client words the requirement from the fields, not from the message.
   - `bcc_internal_error` (503) — chain unsupported (transient infra issue)
   - `bcc_upstream_unavailable` (503) — the chain provider could not verify NFT
     ownership (timeout / 429 / circuit-breaker open / malformed response), OR
@@ -10744,6 +10745,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.278 — 2026-12-15 — additive — the holder join refusal sends its requirement as data (F-669)
+
+Ships with simontx1983/bcc-trust#984.
+
+- **`POST /me/holder-groups/:id/join` (§4.7.1):** the `not_eligible` 403 gains `error.data.min_balance` (int, at least 1) and `error.data.collection_name` (string or `null`), beside `reason_code`. Status, code and message are unchanged.
+- **Clients:** both fields are absent before this backend ships; treat them as optional.
 
 ### v1.277 — 2026-12-12 — additive — private validator team invitations and permissions
 
