@@ -1113,6 +1113,18 @@ remaining trail.
   per chain — do not invent per-indexer breakers. (Renamed from
   `CircuitBreaker` in V-04 to disambiguate from the generic
   `BCC\Trust\Core\Support\CircuitBreaker`.)
+  [PLANNED — trust#996, trust#997] Reuse the existing
+  `FetcherInterface::last_fetch_error()` seam for validator-list diagnostics.
+  Cosmos stores the complete-list rows and bounded diagnostic in the same
+  process-cache entry, preserving its no-second-walk failure policy. Optional
+  enrichment does not overwrite the index diagnostic; malformed or incomplete
+  pages remain excluded, and a successful complete list (including empty)
+  carries no error. NEAR shares a process-local network-validator snapshot
+  across individual enrichment instances, keyed by chain and configured
+  endpoint, retaining bounded errors without repeated enrichment requests.
+  Every NEAR full-list call remains fresh; real observations replace the
+  snapshot and alone settle provider receipts. Reuse the existing retry and
+  breaker policy; neither change adds provider fallback or endpoint changes.
 - **Alchemy CU budgeting** — `alchemy_getAssetTransfers` = 120 CU
   flat (verified May 2026). Track per-chain CU/day in
   `wp_bcc_chain_checkpoints.cu_used_today`; circuit-break at
