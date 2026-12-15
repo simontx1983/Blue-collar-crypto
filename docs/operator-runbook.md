@@ -3,7 +3,11 @@
 **Audience:** Phillip + Tialuxe. Both full superuser. Two-engineer team.
 **Format:** Lookup table — "I see X, what do I do?" Each row points at the admin surface that owns the signal and the next concrete action.
 **This is NOT:** A verification doctrine. For "prove the platform works end-to-end," use [GOLDEN_PATHS.md](GOLDEN_PATHS.md) — it walks every load-bearing seam systematically. This runbook is for incident triage at 2am, not periodic verification.
-**Last updated:** 2026-05-27 (two-engineer audit MEDIUM #7).
+**Last updated:** 2026-12-08:
+- First-look item 1 and the Escalation note describe the Sentry uptime monitor now live on production's `/system/ping`. The Better Stack monitor named before was a phantom, per the 2026-07-21 readiness audit, Gate 2.
+- §1 step 2 now lists all five checks behind a 503.
+
+Before that: 2026-05-27 (two-engineer audit MEDIUM #7).
 
 ---
 
@@ -11,10 +15,15 @@
 
 Open these in order:
 
-1. **External uptime probe** — Better Stack monitor on `/wp-json/bcc/v1/system/ping`. If RED here, the site is unreachable or `/system/health` itself is reporting degraded. Skip to §1.
+1. **External uptime probe** — a Sentry uptime monitor on production's `/wp-json/bcc/v1/system/ping`.
+   - **What it does:** checks once a minute. After 3 failed checks in a row it opens an uptime issue in Sentry, and it recovers after one good check.
+   - **What counts as a failure:** any answer outside 2xx (a 503 included), no answer within 10 s, or a DNS failure.
+   - **Who hears about it:** whether that issue also reaches you by email or push depends on your Sentry notification settings.
+   - **If it is red,** or `/system/ping` answers 503 when you open it by hand, the site is unreachable or one of the endpoint's five checks failed. Skip to §1.
+   - **Staging:** the older Sentry monitor on the staging frontend root is paused, because production took its uptime-monitor seat.
 2. **BCC System → Health.** Color-coded section badges. Any red row → §2 (find the matching scenario below).
 3. **BCC System → Cron.** Any "MISSING" rows in the canonical-hooks table → §3.
-4. **External monitoring (provider-side)** — Alchemy / Helius / Better Stack dashboards. If a third-party provider is degraded, no amount of admin clicking helps; switch to comms mode (alert users, defer launches).
+4. **External monitoring (provider-side)** — Alchemy / Helius dashboards. If a third-party provider is degraded, no amount of admin clicking helps; switch to comms mode (alert users, defer launches).
 5. **DegradationMetrics current+previous hour** (bottom of Health page) — any nonzero subsystem highlighted in pink? → §4.
 
 If nothing is red anywhere but a user reports a problem: go to the **Trust Engine → Activity** cluster and search for the user.
@@ -26,7 +35,7 @@ If nothing is red anywhere but a user reports a problem: go to the **Trust Engin
 | Step | Action |
 |---|---|
 | 1 | Confirm the wp-admin login page loads at all. If not, hosting issue — check Local-by-Flywheel / Hostinger panel. |
-| 2 | If wp-admin loads but `/system/ping` is 503: open **BCC System → Health**. The 503 means a critical subsystem is on a NullObject fallback. Look at the Trust subsystem row — `BCC_ENCRYPTION_KEY` missing locks out all non-admin users. |
+| 2 | If wp-admin loads but `/system/ping` is 503: open **BCC System → Health**. The public response only says `degraded`; Health shows which check failed. A 503 means at least one of the endpoint's five checks failed: <br>• the trust read service is on its NullObject fallback <br>• the dispute adjudicator is on its NullObject fallback <br>• the score recalculation cron is more than 15 min overdue (step 4) <br>• the read-model dirty queue has been stuck for more than 10 min (step 5) <br>• the object cache is not writable <br>For the Trust row: a missing `BCC_ENCRYPTION_KEY` locks out all non-admin users. |
 | 3 | Confirm `BCC_ENCRYPTION_KEY` is defined in wp-config.php. If missing, restore from secret storage and reload PHP. |
 | 4 | If recalc cron is >15 min overdue: jump to §3 (cron). |
 | 5 | If read-model dirty queue is stuck >10 min: BCC System → Developer → Read Model panel will show `Pending recalculations` count. If high (>1000), the recalc worker isn't draining. Investigate `bcc_trust_hourly_recalc` cron. |
@@ -45,7 +54,7 @@ The Health page is structured the same way every time. Match the failing section
 
 ### Read model section red
 
-- **`Dirty pages: > 500`** — recalc worker isn't draining. The `bcc_trust_hourly_recalc` cron should be processing these. If it's been stalled for hours and Cron page shows the hook is scheduled but not running → host-level cron issue (DISABLE_WP_CRON might be on without an external trigger). On Hostinger / prod, an external system-cron should hit `wp-cron.php`.
+- **`Dirty pages: > 500`** — recalc worker isn't draining. The `bcc_trust_hourly_recalc` cron should be processing these. If it's been stalled for hours and Cron page shows the hook is scheduled but not running → host-level cron issue (DISABLE_WP_CRON might be on without an external trigger). On Hostinger, an hPanel cron job (Custom type) requests `wp-cron.php` every minute for each site: check it in hPanel → Advanced → Cron Jobs, and its last output under `~/.logs/` ([hosting.md](hosting.md), "The server account").
 - **`Oldest age (s): > 1800`** — the dirty queue is taking >30 minutes to drain. Same cron-stall investigation as above.
 
 ### Recalculation queue red
@@ -70,7 +79,7 @@ The Health page is structured the same way every time. Match the failing section
 
 ### wp_cron red
 
-- **`disabled: NO`** — on prod, internal wp-cron is firing on every page load. That's expected on dev, but on prod with the cron volume BCC has, it tanks request latency. Confirm `DISABLE_WP_CRON` is true in prod wp-config and an external cron is hitting `wp-cron.php` every minute.
+- **`disabled: NO`** — internal wp-cron fires from page loads. That's expected on dev. **Production is in this state today** (2026-12-09): `DISABLE_WP_CRON` is not set, and an hPanel cron job also hits `wp-cron.php` every minute. If cron volume starts to hurt request latency, set `DISABLE_WP_CRON` to true in production's wp-config; the minute job keeps cron running. That is a production configuration change, so it needs the owner's approval. Staging already has it set.
 
 ---
 
@@ -201,7 +210,7 @@ If Tialuxe sees `BCC_REPAIR_ENABLED` accidentally left on prod overnight, treat 
 
 ## Escalation
 
-Two-engineer team — no formal escalation matrix beyond "ping the other one." If both are unreachable and it's a P0, the platform's DegradationMetric system + external uptime probe will continue to fire, and any user-facing failure cascade is bounded by NullTrustReadService refusing all non-admin requests (the platform fails closed by design).
+Two-engineer team — no formal escalation matrix beyond "ping the other one." If both are unreachable and it's a P0, the platform's DegradationMetric system keeps recording. The Sentry uptime monitor on `/system/ping` opens an issue when production stops answering or returns 503 (see item 1 of the first-look list). Any user-facing failure cascade is bounded by NullTrustReadService refusing all non-admin requests (the platform fails closed by design).
 
 For incidents involving wallet linking, on-chain fraud, or holder-group abuse, capture before/after state with BCC System → Developer → Read Model snapshot + the relevant Activity Log filter, even if you don't have time to file a full incident report.
 
@@ -212,5 +221,6 @@ For incidents involving wallet linking, on-chain fraud, or holder-group abuse, c
 - [GOLDEN_PATHS.md](GOLDEN_PATHS.md) — full verification doctrine, 14 sections, copy-paste commands.
 - [pattern-registry.md](pattern-registry.md) — what canonical implementations live where (Search, Trust, Onchain, Disputes…).
 - [cron-registry.md](cron-registry.md) — all scheduled hooks + intervals.
+- [hosting.md](hosting.md), "The server account": the server layout, where each site's BCC logs are, how WP-Cron runs, and what never to switch on in the hosting panel.
 - [api-contract-v1.md](api-contract-v1.md) — REST envelope + error code reference.
 - [validator-messaging-rollout.md](validator-messaging-rollout.md) — gated staging procedure for enabling validator messaging (kill-switch is OFF by default).

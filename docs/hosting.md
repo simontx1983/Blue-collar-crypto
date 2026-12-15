@@ -25,6 +25,60 @@ headless `getHead`, WP Mail SMTP provider webhooks and Hostinger callbacks.
 Since bcc-trust #761, every signed-out non-BCC `/wp-json/` request answers
 **401**, so such a callback fails until its exact `"METHOD /route"` is exempted.
 
+## The server account (since 2026-12-09)
+
+Production (`cms.`) and staging (`stage.`) moved to a new Hostinger hosting
+plan on 2026-12-09. The layout did not change: both sites live in one
+account, production in `domains/<site>/public_html` and staging in
+`domains/<site>/public_html/stage`. Plugin deploys reach them only through each plugin
+repo's `Deploy` workflow ([deploy-runbook.md](deploy-runbook.md)). The
+server address, account user and SSH port are private and are kept out of
+every repo.
+
+- **PHP 8.5** on both sites.
+- **⛔ Never connect hPanel's Git / "Deployments" feature to these sites.**
+  It deploys a repository into the whole document root and replaces what is
+  there, which takes WordPress down. Plugin code ships only through the
+  `Deploy` workflows (F-651, private tracker).
+- **Hostinger CDN stays off for `cms.` and `stage.`.** hPanel can switch it
+  back on when a domain or subdomain is attached or re-attached, so check
+  after any domain change ([domain-cutover-runbook.md](domain-cutover-runbook.md)
+  §0). Attaching a domain in hPanel can also rewrite the apex DNS records
+  away from Vercel, so check the apex records after one too.
+- **WP-Cron.**
+  - Production does not define `DISABLE_WP_CRON`, so page requests still
+    trigger WP-Cron. An hPanel cron job also requests
+    `https://cms.bluecollarcrypto.io/wp-cron.php?doing_wp_cron` every minute.
+  - Staging defines `DISABLE_WP_CRON` and has the same one-minute job for
+    `stage.`.
+  - These jobs must use hPanel's **Custom** command type. The PHP type runs
+    the text as a script path and fails.
+  - hPanel cron jobs are not visible over SSH, and there is no `crontab`.
+    Each job's last output is kept under `~/.logs/`.
+- **PeepSo's own background jobs stay off by design.** Its mail queue
+  (bcc-trust `PeepSoMailSilence`; BCC sends member email) and its
+  maintenance bundle (bcc-trust `PeepSoUpkeep` runs the safe parts) both stay
+  off. Never set PeepSo's `disable_mailqueue` or `disable_maintenance` to 0.
+  The maintenance bundle purges notifications older than 30 days, and BCC's
+  notification centre is built on them (F-652, private tracker). Don't add
+  PeepSo's `?peepso_process_*` cron URLs either; the front-end gate redirects
+  them.
+- **BCC logs** sit outside each site's web root. bcc-core's `Logger` writes
+  `bcc-<secret>.log`. The name carries a per-site secret, so glob it
+  (`bcc-*.log`) and never print or paste it.
+  - **Production:** `~/domains/<site>/bcc-logs`. That's the Logger's
+    default, `dirname(ABSPATH)/bcc-logs`.
+  - **Staging:** `~/logs/bcc-stage`, set by `BCC_LOG_DIR`. Staging needs the
+    override because its install sits inside production's web root, so the
+    default directory would land there.
+  - The Logger tries `BCC_LOG_DIR` first, then the default, then
+    `wp-content/bcc-logs` if the default is not writable (bcc-core
+    `src/Log/Logger.php`). A log found under `wp-content/` means the first
+    two failed; treat it as a fault.
+- **Server tooling limits.** `wp db query` and other WP-CLI commands that
+  spawn processes fail (`proc_open` is disabled). Use `wp eval-file` or the
+  `mysql` client directly.
+
 ## Production is deliberately asymmetric
 
 ```

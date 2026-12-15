@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "baselines": {
+    "umbrella": "47b8c097e27a0e5ceadbaeec0993e95a82322ffa",
+    "bcc-core": "9a0cfe61d79e3bfc0ad0e01aeaef217add51c995",
+    "bcc-trust": "c502bad8e78498159a587d1a4066f03d1f169617",
+    "bcc-search": "a9c563cc4b2df603739a9bec3e900dade224a6a4",
+    "bcc-frontend": "71f0d01eda1ad12bbd40893dccae825ba6ccabe4"
+  },
+  "features": [
+    {
+      "id": "accounts", "title": "Accounts and sign-in",
+      "aliases": ["login", "signup", "authentication", "password reset", "two factor", "oauth", "account recovery"],
+      "ui": ["/login", "/signup", "/login/two-factor", "/forgot-password", "/reset-password", "/verify-email"],
+      "docs": ["umbrella:docs/ai/FEATURES.md#accounts-and-sign-in-verified", "umbrella:docs/ai/SECURITY.md", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/lib/auth.ts", "bcc-frontend:src/lib/api/auth-endpoints.ts", "bcc-trust:app/Domain/Core/REST/Auth/PasswordAuthController.php", "bcc-trust:app/Domain/Core/Security/WordPressSignInGate.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/REST/Auth/PasswordAuthController.php"]
+    },
+    {
+      "id": "wallets", "title": "Wallet linking and signature verification",
+      "aliases": ["link wallet", "wallet login", "wallet signatures", "wallet verification", "crypto address"],
+      "ui": ["/u/me?tab=account"],
+      "docs": ["umbrella:docs/ai/FEATURES.md#wallet-linking-and-verification-verified", "umbrella:docs/wallet-privacy-policy.md", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/components/settings/WalletsSection.tsx", "bcc-frontend:src/hooks/useWallets.ts", "bcc-frontend:src/lib/api/wallets-endpoints.ts", "bcc-trust:app/Domain/Core/REST/Auth/WalletAuthController.php", "bcc-trust:app/Domain/Onchain/Controllers/WalletController.php", "bcc-core:src/Crypto/WalletVerifier.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-core:src/Crypto/WalletVerifier.php"]
+    },
+    {
+      "id": "claims", "title": "Validator and collection ownership claims",
+      "aliases": ["validator claim", "claim page", "claim collection", "operator verification", "ownership badge", "reverification"],
+      "ui": ["/v/[slug]", "/c/[slug]"],
+      "docs": ["umbrella:docs/ai/FEATURES.md#validator-pages-and-claims", "umbrella:docs/pattern-registry.md", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/components/claim/ClaimFlow.tsx", "bcc-frontend:src/lib/api/pages-endpoints.ts", "bcc-trust:app/Domain/Core/REST/PagesEndpoint.php", "bcc-trust:app/Domain/Onchain/Services/ClaimService.php", "bcc-trust:app/Domain/Onchain/Services/ClaimReverifySweepService.php"],
+      "impact": ["php scripts/impact/bcc-impact.php client claimPage", "php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Onchain/Services/ClaimService.php"]
+    },
+    {
+      "id": "cards", "title": "Page cards and operator directories",
+      "aliases": ["explore", "validators", "projects", "creators", "directory", "page details"],
+      "ui": ["/explore", "/explore/projects", "/explore/creators", "/validators", "/directory", "/v/[slug]", "/p/[slug]", "/c/[slug]"],
+      "docs": ["umbrella:docs/pattern-registry.md#cards", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/lib/route-moves.ts", "bcc-frontend:src/lib/api/card-endpoints.ts", "bcc-frontend:src/lib/api/cards-list-endpoints.ts", "bcc-trust:app/Domain/Core/REST/CardsEndpoint.php", "bcc-trust:app/Domain/Core/REST/CardsListEndpoint.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/REST/CardsListEndpoint.php"]
+    },
+    {
+      "id": "reputation", "title": "Trust scores, vouches and backing",
+      "aliases": ["trust score", "reputation", "vouch", "back", "stand behind", "attestations", "tier", "elite"],
+      "ui": [],
+      "docs": ["umbrella:docs/ai/FEATURES.md#trust-and-reputation", "umbrella:docs/pattern-registry.md#reputation", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/hooks/useAttestations.ts", "bcc-frontend:src/lib/api/attestations-endpoints.ts", "bcc-trust:app/Domain/Core/REST/MeAttestationsEndpoint.php", "bcc-trust:app/Domain/Core/REST/EntityAttestationsEndpoint.php", "bcc-trust:app/Domain/Core/Services/TrustScoreService.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/Services/TrustScoreService.php"]
+    },
+    {
+      "id": "standing", "title": "Standing, ranks, findings and appeals",
+      "aliases": ["standing tab", "rank", "progression", "reliability", "finding appeal", "promotion"],
+      "ui": ["/me/progression", "/me/reliability"],
+      "docs": ["umbrella:docs/ai/FEATURES.md#rank-findings-and-appeals-verified-contract-48", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/components/profile/StandingFileBody.tsx", "bcc-frontend:src/components/profile/FindingsSection.tsx", "bcc-frontend:src/lib/api/ranks-endpoints.ts", "bcc-trust:app/Domain/Core/REST/MeProgressionEndpoint.php", "bcc-trust:app/Domain/Core/REST/MeFindingAppealEndpoint.php", "bcc-trust:app/Domain/Rank/Services/RankPromotionEngine.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Rank/Services/RankPromotionEngine.php"]
+    },
+    {
+      "id": "disputes", "title": "Disputes and dispute voting",
+      "aliases": ["dispute", "poll", "dispute vote", "resolution", "evidence"],
+      "ui": ["/disputes", "/disputes/[id]"],
+      "docs": ["umbrella:docs/ai/FEATURES.md#disputes-verified-contract-4-disputes", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/hooks/useDisputes.ts", "bcc-frontend:src/lib/api/disputes-endpoints.ts", "bcc-trust:app/Domain/Disputes/Controllers/DisputeController.php", "bcc-trust:app/Domain/Disputes/Services/DisputeVoteService.php", "bcc-trust:app/Domain/Disputes/Services/DisputeResolver.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Disputes/Controllers/DisputeController.php"]
+    },
+    {
+      "id": "feed", "title": "Feed, posts, comments and reposts",
+      "aliases": ["feed", "post", "comment", "repost", "hashtag", "stoke"],
+      "ui": ["/", "/post/[id]", "/u/[handle]/post/[shortcode]", "/t/[tag]"],
+      "docs": ["umbrella:docs/ai/FEATURES.md#social-feed-posts-reviews-dms-notifications-verified", "umbrella:docs/pattern-registry.md#feed", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/hooks/useFeed.ts", "bcc-frontend:src/lib/api/feed-endpoints.ts", "bcc-frontend:src/lib/api/posts-endpoints.ts", "bcc-trust:app/Domain/Core/REST/FeedEndpoint.php", "bcc-trust:app/Domain/Core/REST/PostsEndpoint.php", "bcc-trust:app/Domain/Core/Services/Feed/FeedRankingService.php", "bcc-core:src/Feed/FeedItemNormalizer.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/REST/FeedEndpoint.php"]
+    },
+    {
+      "id": "writing", "title": "Member blogs, reviews and owner replies",
+      "aliases": ["blog", "write blog", "review", "owner reply", "review reply", "blog cover"],
+      "ui": [],
+      "docs": ["umbrella:docs/ai/FEATURES.md#social-feed-posts-reviews-dms-notifications-verified", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/hooks/useBlogPost.ts", "bcc-frontend:src/hooks/useReviewReply.ts", "bcc-frontend:src/lib/api/blog-endpoints.ts", "bcc-trust:app/Domain/Core/Services/BlogService.php", "bcc-trust:app/Domain/Core/REST/CardReviewsEndpoint.php", "bcc-trust:app/Domain/Core/REST/ReviewRepliesEndpoint.php", "bcc-trust:app/Domain/Core/Services/CardReviewsService.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/Services/BlogService.php", "php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/REST/CardReviewsEndpoint.php"]
+    },
+    {
+      "id": "watching", "title": "Watching, following and recorded summaries",
+      "aliases": ["watch", "watching", "follow", "followers", "watchers", "watching summary"],
+      "ui": [],
+      "docs": ["umbrella:docs/ai/FEATURES.md#social-feed-posts-reviews-dms-notifications-verified", "umbrella:docs/pattern-registry.md#follow-terminology-watch-vocabulary", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/hooks/useWatching.ts", "bcc-frontend:src/hooks/useWatch.ts", "bcc-frontend:src/lib/api/watching-endpoints.ts", "bcc-trust:app/Domain/Core/REST/WatchingEndpoint.php", "bcc-trust:app/Domain/Core/Services/WatchingService.php", "bcc-trust:app/Domain/Core/Services/WatchingSummaryService.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/REST/WatchingEndpoint.php"]
+    },
+    {
+      "id": "notifications", "title": "Notifications, bell, push and digest",
+      "aliases": ["notification", "bell", "push", "digest", "mentions", "email notifications"],
+      "ui": ["/notifications", "/u/me?tab=notifications"],
+      "docs": ["umbrella:docs/ai/FEATURES.md#social-feed-posts-reviews-dms-notifications-verified", "umbrella:docs/GOLDEN_PATHS.md#section-10--notification-path", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/hooks/useNotifications.ts", "bcc-frontend:src/lib/api/notifications-endpoints.ts", "bcc-trust:app/Domain/Core/REST/NotificationsEndpoint.php", "bcc-trust:app/Domain/Core/Services/NotificationDispatcher.php", "bcc-core:src/PeepSo/PeepSoNotificationWriter.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/Services/NotificationDispatcher.php"]
+    },
+    {
+      "id": "messages", "title": "Direct messages and conversations",
+      "aliases": ["direct message", "dm", "conversation", "inbox", "chat"],
+      "ui": ["/messages", "/messages/[id]", "/messages/new", "/u/me?tab=messages"],
+      "docs": ["umbrella:docs/ai/FEATURES.md#social-feed-posts-reviews-dms-notifications-verified", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/hooks/useConversations.ts", "bcc-frontend:src/lib/api/messages-endpoints.ts", "bcc-trust:app/Domain/Core/REST/MessagesEndpoint.php", "bcc-trust:app/Domain/Core/Services/MessagesService.php", "bcc-core:src/PeepSo/PeepSoMessageWriter.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/Services/MessagesService.php"]
+    },
+    {
+      "id": "communities", "title": "Communities, groups, Halls and membership",
+      "aliases": ["join community", "join group", "community membership", "halls", "hall", "group privacy", "group roster"],
+      "ui": ["/communities", "/communities/[slug]", "/communities/new", "/communities/[slug]/members", "/halls", "/halls/[slug]", "/u/me?tab=communities"],
+      "docs": ["umbrella:docs/ai/FEATURES.md#communities-groups-and-halls-verified-contract-47-434", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/lib/route-moves.ts", "bcc-frontend:src/lib/api/groups-detail-endpoints.ts", "bcc-frontend:src/lib/api/halls-endpoints.ts", "bcc-trust:app/Domain/Core/REST/GroupsDetailEndpoint.php", "bcc-trust:app/Domain/Core/Services/GroupContextResolver.php", "bcc-trust:app/Domain/Core/REST/HallsEndpoint.php", "bcc-core:src/PeepSo/PeepSoGroupWriter.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/REST/GroupsDetailEndpoint.php"]
+    },
+    {
+      "id": "gated-groups", "title": "Holder and delegator group eligibility",
+      "aliases": ["holder group", "delegator group", "gated group", "nft gate", "join eligibility", "minimum delegation"],
+      "ui": [],
+      "docs": ["umbrella:docs/ai/FEATURES.md#nft-discovery-and-holder-groups", "umbrella:docs/GOLDEN_PATHS.md#section-8--holder-group-gating", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/hooks/useHolderGroups.ts", "bcc-frontend:src/lib/api/holder-groups-endpoints.ts", "bcc-frontend:src/lib/api/validator-groups-endpoints.ts", "bcc-trust:app/Domain/Onchain/REST/HolderGroupsEndpoint.php", "bcc-trust:app/Domain/Onchain/REST/ValidatorGroupsEndpoint.php", "bcc-trust:app/Domain/Onchain/Services/NftGroupGateService.php", "bcc-trust:app/Domain/Onchain/Services/ValidatorGroupGateService.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Onchain/Services/NftGroupGateService.php"]
+    },
+    {
+      "id": "nfts", "title": "NFT gallery, showcase and holdings",
+      "aliases": ["nft gallery", "showcase", "nft holdings", "collection", "nft piece", "token"],
+      "ui": ["/c/[slug]/[tokenId]", "/u/me?tab=showcase"],
+      "docs": ["umbrella:docs/ai/FEATURES.md#nft-discovery-and-holder-groups", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/lib/api/creator-gallery-endpoints.ts", "bcc-frontend:src/lib/api/nft-pieces-endpoints.ts", "bcc-frontend:src/lib/api/nft-selections-endpoints.ts", "bcc-trust:app/Domain/Core/REST/CreatorGalleryEndpoint.php", "bcc-trust:app/Domain/Onchain/REST/NftPieceEndpoint.php", "bcc-trust:app/Domain/Onchain/Services/HoldingsService.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Onchain/Services/HoldingsService.php"]
+    },
+    {
+      "id": "profiles", "title": "Member profiles, privacy, blocks and settings",
+      "aliases": ["profile", "member", "privacy", "block", "settings", "mentors", "edit about"],
+      "ui": ["/u/[handle]", "/u/me", "/members", "/members/mentors", "/mentors", "/u/me?tab=profile", "/u/me?tab=privacy", "/u/me?tab=blocks", "/settings"],
+      "docs": ["umbrella:docs/ai/FEATURES.md#members-profiles-and-privacy-verified", "umbrella:docs/ai/SECURITY.md", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/lib/route-moves.ts", "bcc-frontend:src/lib/api/user-endpoints.ts", "bcc-frontend:src/lib/api/profile-endpoints.ts", "bcc-frontend:src/lib/api/privacy-endpoints.ts", "bcc-trust:app/Domain/Core/REST/UsersEndpoint.php", "bcc-trust:app/Domain/Core/Services/UserViewService.php", "bcc-trust:app/Domain/Core/REST/MyPrivacyEndpoint.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/Services/UserViewService.php"]
+    },
+    {
+      "id": "search", "title": "Search results and suggestions",
+      "aliases": ["search suggestions", "global search", "autocomplete", "search members", "search groups", "search projects"],
+      "ui": ["/search"],
+      "docs": ["umbrella:docs/ai/ARCHITECTURE.md#310-search", "umbrella:docs/ai/FEATURES.md#search-verified", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/components/search/SearchResultsPage.tsx", "bcc-frontend:src/hooks/useGlobalSearch.ts", "bcc-frontend:src/lib/api/cards-search-endpoints.ts", "bcc-trust:app/Domain/Core/REST/CardsSearchEndpoint.php", "bcc-search:app/Controllers/SearchController.php", "bcc-search:app/Controllers/UserSearchController.php", "bcc-search:app/Controllers/GroupSearchController.php"],
+      "impact": ["php scripts/impact/bcc-impact.php client getSearchSuggestions", "php scripts/impact/bcc-impact.php route \"GET /bcc/v1/cards/search\"", "php scripts/impact/bcc-impact.php tests bcc-search:app/Controllers/SearchController.php"]
+    },
+    {
+      "id": "seo", "title": "SEO, sitemaps, robots and share images",
+      "aliases": ["seo", "sitemap", "robots", "canonical", "open graph", "og image", "public indexing"],
+      "ui": ["/sitemap.xml", "/sitemaps/[section]"],
+      "docs": ["umbrella:docs/ai/FEATURES.md#seo-verified", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/app/robots.ts", "bcc-frontend:src/app/sitemap.xml/route.ts", "bcc-frontend:src/app/sitemaps/[section]/route.ts", "bcc-frontend:src/lib/seo/public-index.ts", "bcc-trust:app/Domain/Core/REST/SitemapEndpoint.php", "bcc-trust:app/Domain/Core/Services/PublicProfileIndex.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/Services/PublicProfileIndex.php"]
+    },
+    {
+      "id": "admin", "title": "Administration, moderation and content reports",
+      "aliases": ["admin", "moderation", "content report", "admin halls", "admin validators", "staff dashboard"],
+      "ui": ["/admin/moderation", "/admin/halls", "/admin/validators", "/admin/validators/[pageId]"],
+      "docs": ["umbrella:docs/ai/FEATURES.md#admin-and-moderation-verified", "umbrella:docs/ai/ARCHITECTURE.md#39-admin-two-surfaces-locked-2026-05-27", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/lib/api/admin-reports-endpoints.ts", "bcc-frontend:src/lib/api/admin-halls-endpoints.ts", "bcc-frontend:src/lib/api/admin-validator-endpoints.ts", "bcc-trust:app/Domain/Core/REST/AdminReportsEndpoint.php", "bcc-trust:app/Domain/Core/REST/AdminHallsEndpoint.php", "bcc-trust:app/Domain/Core/REST/AdminValidatorWriteEndpoint.php", "bcc-trust:app/Domain/Core/Services/Admin/ModerationService.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/Services/Admin/ModerationService.php"]
+    },
+    {
+      "id": "announcements", "title": "Operator announcements",
+      "aliases": ["announcement", "operator post", "pinned announcement", "announcement comments"],
+      "ui": ["/v/[slug]/a/[id]"],
+      "docs": ["umbrella:docs/ai/FEATURES.md#announcements-verified-code-discrepancy-contract-banner", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/lib/api/announcement-endpoints.ts", "bcc-trust:app/Domain/Core/REST/AnnouncementsEndpoint.php", "bcc-trust:app/Domain/Core/REST/AnnouncementWriteEndpoint.php", "bcc-trust:app/Domain/Core/Announcements/AnnouncementFeature.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/REST/AnnouncementsEndpoint.php"]
+    },
+    {
+      "id": "analytics", "title": "Telemetry consent and author post metrics",
+      "aliases": ["analytics", "posthog", "telemetry", "consent", "post views", "author stats", "speed insights"],
+      "ui": [],
+      "docs": ["umbrella:docs/ai/FEATURES.md#analytics-verified", "umbrella:docs/ai/SECURITY.md", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/lib/analytics/posthog.ts", "bcc-frontend:src/lib/analytics/sanitize.ts", "bcc-frontend:src/lib/analytics/vercel.ts", "bcc-trust:app/Domain/Core/REST/PostViewBeaconEndpoint.php", "bcc-trust:app/Domain/Core/REST/MePostAnalyticsEndpoint.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/REST/MePostAnalyticsEndpoint.php"]
+    },
+    {
+      "id": "onboarding", "title": "Onboarding and cold-start suggestions",
+      "aliases": ["onboarding", "cold start", "chain chips", "suggested validators", "secure your account"],
+      "ui": ["/onboarding"],
+      "docs": ["umbrella:docs/ai/FEATURES.md#onboarding-verified", "umbrella:docs/api-contract-v1.md"],
+      "entrypoints": ["bcc-frontend:src/hooks/useOnboardingSuggestions.ts", "bcc-frontend:src/lib/api/onboarding-endpoints.ts", "bcc-trust:app/Domain/Core/REST/OnboardingEndpoint.php", "bcc-trust:app/Domain/Core/REST/FeedColdStartEndpoint.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/REST/OnboardingEndpoint.php"]
+    },
+    {
+      "id": "background", "title": "Cron, indexers and background work",
+      "aliases": ["cron", "indexer", "background jobs", "async", "nft indexing", "scheduled tasks", "queue"],
+      "ui": [],
+      "docs": ["umbrella:docs/cron-registry.md", "umbrella:docs/ai/ARCHITECTURE.md#37-cron-and-background-work", "umbrella:docs/GOLDEN_PATHS.md#section-13--cron--indexer-sanity"],
+      "entrypoints": ["bcc-frontend:src/app/api/internal/cron/indexer-tick/route.ts", "bcc-trust:app/Domain/Onchain/REST/IndexerTickEndpoint.php", "bcc-trust:app/Domain/Onchain/Services/NftHoldingsIndexer.php", "bcc-trust:app/Domain/Core/Services/CronService.php", "bcc-core:src/Cron/AsyncDispatcher.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Onchain/Services/NftHoldingsIndexer.php", "php scripts/impact/bcc-impact.php hooks"]
+    },
+    {
+      "id": "infrastructure", "title": "Shared infrastructure, contracts and health",
+      "aliases": ["bootstrap", "service locator", "cross plugin", "cache", "logging", "health", "throttle", "envelope", "infrastructure"],
+      "ui": [],
+      "docs": ["umbrella:docs/ai/ARCHITECTURE.md", "umbrella:docs/ai/DATABASE.md", "umbrella:docs/pattern-registry.md"],
+      "entrypoints": ["bcc-core:bcc-core.php", "bcc-core:src/ServiceLocator.php", "bcc-core:src/Contracts/TrustReadServiceInterface.php", "bcc-core:src/Log/Logger.php", "bcc-core:src/Observability/DegradationMetrics.php", "bcc-core:src/Security/Throttle.php", "bcc-core:src/Admin/SystemHealthPage.php", "bcc-trust:app/Domain/Core/Plugin.php", "bcc-trust:app/Domain/Core/REST/Envelope.php"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-core:src/ServiceLocator.php"]
+    },
+    {
+      "id": "agent-tooling", "title": "Agent tools, tests, contract and schema checks",
+      "aliases": ["agent tools", "tests", "impact map", "contract check", "schema", "reuse", "code finder"],
+      "ui": [],
+      "docs": ["umbrella:scripts/impact/README.md", "umbrella:docs/ai/CONVENTIONS.md", "umbrella:docs/database-schema.md", "umbrella:docs/pattern-registry.md", "umbrella:docs/GOLDEN_PATHS.md"],
+      "entrypoints": ["umbrella:scripts/impact/bcc-impact.php", "umbrella:scripts/lib/rest-routes.php", "umbrella:scripts/contract-parity-guard.php", "umbrella:scripts/schema-drift-guard.php", "umbrella:scripts/subsystem-count-guard.php", "umbrella:scripts/run-logged.sh", "umbrella:bcc-global-library/README.md"],
+      "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Core/REST/Envelope.php"]
+    }
+  ]
+}

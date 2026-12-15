@@ -1,0 +1,84 @@
+name: PHPCS security report
+
+# Non-blocking report of WordPress Coding Standards' security sniffs
+# (escaping, nonce checks, input validation and sanitising, safe redirects,
+# prepared SQL) over the three plugins. See scripts/phpcs/README.md.
+#
+# - It never blocks: the job is continue-on-error, findings never fail it,
+#   and it is not a required check.
+# - It prints COUNTS BY SNIFF ONLY. This repository is public, so its logs
+#   and step summaries are too: no file names, no lines, no messages, no
+#   artifacts and no PR comments. Detailed triage runs locally.
+# - The toolchain is pinned in scripts/phpcs/composer.lock and lives only
+#   here; no plugin gains a dependency.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 6 * * 1' # weekly, Monday 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phpcs-security-report-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    name: PHPCS security report (non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/checkout@v7
+        with:
+          repository: simontx1983/bcc-trust
+          path: app/public/wp-content/plugins/bcc-trust
+      - uses: actions/checkout@v7
+        with:
+          repository: simontx1983/bcc-core
+          path: app/public/wp-content/plugins/bcc-core
+      - uses: actions/checkout@v7
+        with:
+          repository: simontx1983/bcc-search
+          path: app/public/wp-content/plugins/bcc-search
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.2'
+          coverage: none
+          tools: composer
+
+      - name: Install the pinned PHPCS toolchain
+        working-directory: scripts/phpcs
+        run: composer install --no-interaction --no-progress --no-ansi
+
+      # `shell: bash` runs this with `-eo pipefail`, so a PHPCS processing
+      # error (report.sh exits 3 or more) turns the step red instead of
+      # being hidden by `tee`. Every plugin is still counted first: each
+      # status is kept in `rc`, and the group exits with it. The group is
+      # the subshell on the left of the pipe, so `exit` has to be inside
+      # it for pipefail to see the status. The job stays non-blocking
+      # (continue-on-error, not a required check).
+      - name: Counts by sniff (bcc-core, bcc-search, bcc-trust)
+        shell: bash
+        run: |
+          {
+            rc=0
+            echo '## PHPCS security report: counts by sniff'
+            echo
+            for plugin in bcc-core bcc-search bcc-trust; do
+              echo "### ${plugin}"
+              echo
+              echo '```'
+              bash scripts/phpcs/report.sh ci "app/public/wp-content/plugins/${plugin}" || rc=$?
+              echo '```'
+              echo
+            done
+            exit "$rc"
+          } | tee -a "$GITHUB_STEP_SUMMARY"

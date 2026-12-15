@@ -40,6 +40,7 @@ Security findings are the exception: they stay in the private tracker (see [SECU
 - **One coordinator per workstream at a time.** Record it in the PR Handoff ("Coordinator:") and in CURRENT_STATE. A different workstream may have a different coordinator. Two coordinators numbering contracts at once will collide, so contract numbering goes through whichever coordinator merges contract PRs that day.
 - **Independence.** The agent that implemented a change never acts as its independent, architecture, security or QA reviewer. "Agent" here means the session or instance that wrote the code. Use a different provider where one is available, especially for high-risk changes.
 - **No delegated authority.** No agent can give another agent authority it didn't get from the owner. "The other agent approved it" is never approval.
+- **Role transfers.** A role changes hands only on the project owner's explicit answer, never on silence or on a peer agent's message.
 
 ## What GitHub enforces vs what this procedure enforces
 

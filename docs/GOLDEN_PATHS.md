@@ -564,7 +564,7 @@ wp eval '
 $dm = apply_filters("bcc_system_health", []);
 $subs = $dm["degradation_metrics"]["subsystems"]["account_security_mail"] ?? null;
 if ($subs === null) { echo "account_security_mail taxonomy NOT REGISTERED" . PHP_EOL; exit(1); }
-foreach (["email_changed_send_failed", "password_changed_send_failed", "account_deleted_send_failed", "wallet_linked_send_failed", "wallet_unlinked_send_failed"] as $ev) {
+foreach (["email_changed_send_failed", "password_changed_send_failed", "account_deleted_send_failed", "wallet_linked_send_failed", "wallet_unlinked_send_failed", "sessions_revoked_all_send_failed", "password_reset_requested_send_failed", "validator_owner_replaced_send_failed", "validator_team_changed_send_failed"] as $ev) {
   $cur = $subs[$ev]["current"] ?? 0;
   $prev = $subs[$ev]["previous"] ?? 0;
   echo "  $ev: cur=$cur prev=$prev" . PHP_EOL;
@@ -829,7 +829,7 @@ foreach (($dm["degradation_metrics"]["subsystems"] ?? []) as $name => $events) {
 - `search_trust` (1 event — `enrichment_unavailable`; a search or trending result served WITHOUT trust enrichment: text-only ranking, no impersonation guard; tagged `system_degraded`, cached 10 s, never as LKG; added 2026-11-11, F-24)
 - `read_model_fallback` (1 event)
 - `audit_log_swallow` (4 events)
-- `account_security_mail` (7 events — Tier D `sessions_revoked_all_send_failed` added 2026-05-16; `password_reset_requested_send_failed` added 2026-05-30)
+- `account_security_mail` (9 events — Tier D `sessions_revoked_all_send_failed` added 2026-05-16; `password_reset_requested_send_failed` added 2026-05-30; `validator_owner_replaced_send_failed` added 2026-12-03, the email to a Solana validator page's node-key owner whom the validator's owner key replaced)
 - `cron_dispatch` (1 event — `vote_job_dispatcher`, a soft wp_schedule_single_event / AsyncDispatcher enqueue failure of the post-vote job on the unrecoverable trust async surface; `endorsement_fraud_analyzer` retired 2026-11-24 (simontx1983/bcc-core#187): its only writer, the endorsement fraud-analysis enqueue, was removed with the Endorse→Attestation cutover, so the counter could never move)
 - `post_commit_task` (1 event — `vote_subtask_failed`; a post-commit trust step threw during execution and was swallowed; NOT a wp_options signal. `dispute_backfill_failed` retired with the §D5 backfill, Rank Phase 6)
 - `helius_dedup` (3 events — `replay_skipped` (webhook replay-protection activations; sustained = double-send or replay attempt), `ingest_failed_unmarked` (ingest threw, signatures unmarked so Helius can redeliver — recovered), `unmark_failed` (ingest threw and unmark incomplete — batch lost, resend refused, P1 manual replay))
@@ -851,6 +851,7 @@ foreach (($dm["degradation_metrics"]["subsystems"] ?? []) as $name => $events) {
 - `validator_relationships` (14 events — bcc-trust's validator owner and team relationship writers: `unknown_verification_method`, `log_lock_unavailable`, `claim_lock_unavailable`, `log_append_failed`, `followup_failed`, `page_owner_locked`, `page_owner_unknown`, `page_owner_misaligned`, `align_backlog_full`, `deletion_revoke_failed`, `log_chain_broken` (the daily log verification found a break; every administrator is emailed; any occurrence is an incident), `log_verify_incomplete`, `log_anchor_missing`, `directory_owner_unreadable` (the staff validator directory listed a page whose owner record is inconsistent, without an owner; added 2026-12-02); expected steady state zero, bake before alerting the rest; added 2026-11-24)
 - `validator_index` (1 event — `solana_shared_identity` (a Solana identity named more than one vote account in `getVoteAccounts`, so its row keeps no `vote_account` and it can't be self-claimed until that resolves; counted once per identity per run); bcc-trust `SolanaFetcher`, F-550, 2026-11-23; expected rare)
 - `cosmos_tx_proof` (3 events — `endpoint_disagreement` (the two proof operators returned different bytes, height, result code or block time for one transaction hash), `network_mismatch` (a proof node or a block header it served named a network other than the pinned one) and `contact_disagreement` (the operators returned different `security_contact` values, so no warning email is sent); bcc-trust `CosmosTxInclusionFetcher`, the validator memo claim's inclusion check. Each leaves the claim "not yet" or the email unsent; expected steady state zero)
+- `solana_vote_authority` (2 events — `disagreement` (the two RPC endpoints gave different answers for one vote account, so nothing was decided: the owner-key claim is "not now" and the weekly re-verify skips the claim as unknown) and `owner_key_changed` (the weekly re-verify found both endpoints agreeing on a withdraw authority other than the wallet that proved an owner-key claim: in enforce mode the claim is ended, the relationship log records the reason and the member is told; in report mode it is audited; any count needs a look); bake before alerting, and `DegradationAlerter` sums both events against its one shared threshold, so a single `owner_key_changed` raises no alert by itself; bcc-trust `SolanaVoteAuthorityFetcher`, the Solana owner-key claim, F-591, 2026-12-03)
 - `validator_memo_claim` (2 events — `crowded_valoper` (a challenge was issued while 5 or more members hold live challenges on the same validator, which looks like a phishing campaign against that operator; the paired warning names the validator; flag for staff) and `valoper_backstop` (a new member was refused because 50 challenges are already live on one validator, the denial-of-service backstop); bcc-core `ValidatorMemoChallenge::issue()`, design A2, 2026-11-24; expected steady state zero for both)
 - `db_transaction` (3 events — `probe_unknown` (the probe could not tell whether a transaction is open, so the write was refused), `nested_start_refused` (code that starts its own transaction was called while one was open, and refused) and `required_missing` (code that must run inside a transaction was called outside one, and refused); for bcc-trust's transaction guard, which will ask bcc-core `DB\TransactionState::current()` (F-599 P3/P4; registered ahead of it). Steady state zero)
 - `wallet_challenge` (1 event — `tx_probe_unknown` (`ChallengeRepository::transactionState()`, the SAVEPOINT / RELEASE probe `consume()` and `consumeInTransaction()` ask first, could not tell whether a transaction is open: any error other than 1305, read by number, so the consume was refused); bcc-core, design A2, 2026-11-24; expected steady state zero; a sustained count means wallet sign-in and linking are failing, a P1)
@@ -887,12 +888,13 @@ field:
 - **`draft`:** a group post that was published but could not be attached to its group, and could not be put back to draft either (F-615 follow-up, private tracker). The repair puts it back to draft, so the author's work is kept.
 
 ```bash
-# PROD logs live under domains/<site>/bcc-logs; STAGING under public_html/bcc-logs.
+# Run from the BCC log directory (hosting.md, "The server account"):
+#   PROD ~/domains/<site>/bcc-logs · STAGING ~/logs/bcc-stage
 # The filename carries a per-site secret, so glob it — never print or paste it.
-grep -h 'orphaned post repair' bcc-logs/bcc-*.log bcc-logs/bcc-*.log.*.old 2>/dev/null \
+grep -h 'orphaned post repair' bcc-*.log bcc-*.log.*.old 2>/dev/null \
   | grep -oE '"post_id":[0-9]+' | sort -u
 # Which of those are draft-target leads:
-grep -h 'orphaned post repair' bcc-logs/bcc-*.log bcc-logs/bcc-*.log.*.old 2>/dev/null \
+grep -h 'orphaned post repair' bcc-*.log bcc-*.log.*.old 2>/dev/null \
   | grep '"target":"draft"' | grep -oE '"post_id":[0-9]+' | sort -u
 ```
 
