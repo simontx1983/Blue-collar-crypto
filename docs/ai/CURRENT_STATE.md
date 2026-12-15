@@ -1,49 +1,125 @@
 # Current state
 
-**Snapshot: 2026-12-04.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-15.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 ## Where `main` is
 
+Source revisions checked before this documentation update merges; these are source tips, not deployment records.
+
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `922a002d` | Watching v1.265 and search v1.266 contracts merged |
-| bcc-core | `2009550f` | |
-| bcc-search | `a9c563cc` | public search handles merged; source and staging checks passed |
-| bcc-trust | `aac6cf22` | Watching summary and member-search follow-up merged; source and staging checks passed |
-| bcc-frontend | `a25482d3` | quality PRs #540–#546 merged; final reviewed source and staging trees match |
+| umbrella | `e07227d9` | the agent continuation map is recorded (umbrella#538); Hall join/group identity source maintenance (umbrella#537), provider reliability documentation (umbrella#536), validator-team member API contract v1.277 (umbrella#533), completion decisions/owner-mail guidance (umbrella#532) and NFT/admin guidance remain |
+| bcc-core | `c0b600cc` | Bounded nullable published group identity readback is merged (core#216), preserving the legacy display reader. PeepSo AJAX self-test routing is merged (core#217); validator-team owner-mail failure signal and shared page-privacy batch helper are merged (core#210, #211); shared Paper admin presentation, registered-tool navigation and Dashboard launchpad (core#209), inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
+| bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
+| bcc-trust | `99bfdffb` | Cosmos validator-list diagnostics and NEAR enrichment snapshot reuse are merged (trust#997). Validator-team owner controls/lifecycle prerequisites (trust#990), member API/read projections (trust#991) and their contract (umbrella#533) are merged. NFT Approve/Hide, preserved handlers and CW-721 probe remain (trust#988, #989) |
+| bcc-frontend | `6cd6a966` | Hall join refusals use the server's reason; after the server returns a moderator-removal refusal, Join stays visible but disabled until the control remounts (FE#565). The validator page's public verification badge (FE#424), Who We Are SEO page and sitemap updates (FE#574), and sponsored-placement boundaries (FE#575) remain |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
-**Staging frontend:** the existing Vercel custom environment `staging` was verified for this release. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
+**Staging frontend:** the frontend's staging target is the existing Vercel custom environment `staging`. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
 
-**Coordinator (all workstreams below):** the Claude Code "main agent" session, which also merges contract PRs. Codex (OpenAI) is a peer reached through the local agent mailbox.
+**Coordination:** each PR's Handoff names its coordinator and implementer. This snapshot is prepared by Codex root (OpenAI); its PR records the independent review and merge coordination. Contract numbering remains with the assigned contract coordinator; this snapshot does not transfer other workstreams.
 
-**Frontend quality audit complete:** Codex root (OpenAI) coordinated FE#540–#546, search#58, trust#960–#961 and umbrella#487–#488. Source reviews, touching checks, CI and signed-in staging/live verification passed; the final frontend source tree matches the reviewed staging build. The owner's 2026-12-04 release-only contract-numbering assignment is complete: Watching `v1.265` and search `v1.266` are merged, numbering has returned to the Claude main coordinator, and the temporary Search/Trust source hold is lifted. Operations are recorded privately.
+## Agent continuation (2026-12-15)
+
+Claude Code, Codex or any later agent should resume from this map and the live PR Handoffs. The selected [FE#565](https://github.com/simontx1983/bcc-frontend/pull/565) and [Core#216](https://github.com/simontx1983/bcc-core/pull/216) source queue is complete; [umbrella#537](https://github.com/simontx1983/Blue-collar-crypto/pull/537) records the original authors and source checks. The broader backlog remains open. On 2026-12-15 the owner requested handing this bounded maintenance continuation to an incoming Claude agent (Anthropic). Codex root (OpenAI) is the outgoing nonwriter coordinator. The incoming agent must record its session identity and role in the live PR Handoffs under the existing handoff rules; source authors and prior reviews remain unchanged.
+
+1. Read [README](README.md), [HANDOFF](HANDOFF.md) and [CONVENTIONS](CONVENTIONS.md), then the relevant repo instructions and live PR Handoffs. Match printed source heads, scope, posted independent reviews and CI against current main; rebuild in an owned worktree rather than switching a shared checkout.
+2. Before any further plugin merge or release, the incoming agent must read the live PR Handoffs and owner/Ops private operational record for the current release hold, then confirm that hold status with owner/Ops. Keep the [existing approval gates](HANDOFF.md#approval-gates-the-owners-explicit-approval): existing action-specific approvals and hold limits remain in force, production actions require specific owner approval, and the human owner alone handles the GitHub production-environment approval. Main or staging success does not grant that authority. Operational release records remain private with owner/Ops.
+3. The next backend review queue is [Trust#983](https://github.com/simontx1983/bcc-trust/pull/983) (digest preference outcomes), then [Trust#978](https://github.com/simontx1983/bcc-trust/pull/978) → [umbrella#508](https://github.com/simontx1983/Blue-collar-crypto/pull/508) → [Trust#980](https://github.com/simontx1983/bcc-trust/pull/980) (cache response consistency). These PRs remain open at this snapshot. Refresh the live Handoffs, current-base CI and review gates before proceeding; the contract companion follows #978 immediately, with numbering handled by its assigned coordinator.
+4. [Trust#992](https://github.com/simontx1983/bcc-trust/pull/992) remains draft. Actual consumer SQL on both MySQL and MariaDB and the mapped compatibility checks against the new Core helper remain mandatory before consumer merge or release. Finish its source/contract/type pairing, including [umbrella#534](https://github.com/simontx1983/Blue-collar-crypto/pull/534) and the compatible [FE#576](https://github.com/simontx1983/bcc-frontend/pull/576) reader requirements, under that workstream's existing Handoff.
+5. Akash endpoint, data and migration changes remain deferred. Keep production records, receipts, server details and member data out of public documentation; consult owner/Ops for the current operational state.
 
 ## Active workstreams
 
-Open PRs at the snapshot. Check `gh pr list -R simontx1983/<repo>` for the live list.
+Open PRs at the snapshot, grouped by the repo that holds the code. A companion contract or frontend PR is named on the same line. Check `gh pr list -R simontx1983/<repo>` for the live list. These rows are an inventory; current-head approvals and merge checks are recorded on each PR.
+
+**Cross-plugin WordPress admin presentation**
+
+| Workstream | Source PRs | State |
+|---|---|---|
+| Existing WordPress admin UI/UX | core#209, trust#987, umbrella#527 | [VERIFIED] Owner reopened presentation scope on 2026-12-10 (P21). The existing Paper brand now covers the WordPress shell, safe native screens and BCC workflows on main. Codex review_admin_changes (OpenAI) coordinated core; Codex root (OpenAI) coordinated Trust and this documentation. Source implementation, independent reviews and documentation are complete. Source checks and synthetic browser QA are recorded on the code PRs; production actions retain their separate owner-approval gates |
+
+**bcc-trust (with their contract PRs)**
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| Post analytics for authors (view counts, the owner-only stats panel) | FE#486 (draft) | the public view count merged (trust#957, umbrella#484, FE#534) and stays absent until this frontend records views; waits for the owner's launch OK |
-| A member's GIF post counts as their own writing (landing peek, view counts) | trust#959, umbrella#486 | in review; the contract merges right after the code |
-| Validator page minter: a restored code comment | trust#958 | approved |
-| Communities: tabs for "Gated NFTs" (holder groups) and "Delegators" (validator delegation groups) | FE#537 | in review (frontend only; uses `GET /groups` `kind`) |
-| Screen-reader descriptions on rank and trust chips (follow-up) | FE#538 | in review |
-| Topic Halls 3b: archive and bring back a Hall | trust#934 (draft), umbrella#464 | waiting on its core dependency |
-| Admin Halls screens | FE#469 | open |
-| Standing file explains a reach-limiting tier | FE#442 (draft) | open |
-| Validator admin: public verification badge | FE#424 | open |
-| Validator admin: team, permissions and invites screens | FE#395 | open; the team service and owner controls merged (trust#940, #948, #950) |
-| Codex drafts: signup age eligibility, weekly digest opt-outs, privacy and copyright, validator-admin navigation, runtime dependencies | trust#912–#914, FE#437–#441, umbrella#433–#437 (all drafts) | drafts |
-| "Show on profile" switches and Edit About (profile redesign PR4) | FE#295 | open |
-| Reposts frontend | FE#326 (draft) | in progress |
-| My Groups home tab | FE#330 (draft) | backend has shipped; PR title hold is stale |
-| Mobile "open in wallet app", stage 0 | FE#401 | open |
-| Wallet sign-up keeps a typed email | FE#354 (draft) | PR title hold is stale |
-| Symbol-citation guard annotation | umbrella#463 | open |
-| Dependency updates (Dependabot) | FE#303–#306, FE#445–#448, FE#453–#460, FE#462–#466, FE#518 (a Next.js major) | being worked through in the agreed order |
+| Digest preferences and cache response maintenance | trust#983; trust#978 → umbrella#508 → trust#980 | [PLANNED] Next bounded review queue; confirm owner/Ops release holds and refresh live Handoffs, current-base CI and exact-head reviews before any new merge. See the agent continuation checklist above |
+| NFT candidate approval and retained hiding | trust#988, trust#989, umbrella#528 and umbrella#529 merged | [VERIFIED] Approve/Hide and the confirmed-unused UI cleanup are implemented on main at Trust `388de9ed` after independent/security reviews and current-head PR CI. Existing discovery feeds, retained Hidden candidates and Hidden-tab reconsideration remain (W11); registered handlers and the live CW-721 probe are preserved. Codex root (OpenAI) coordinates, Codex implement_nft_approval implemented Trust and Codex trace_community_service implements documentation. Retired scanners stay retired; no automatic approval, new product decision or contract/schema change |
+| wp-admin navigation and NFT community intake | umbrella#526; core#208 and trust#986 merged | [VERIFIED] Codex coordinate_admin_work (OpenAI) coordinated the plugin changes; Codex root implemented same-page admin returns and Codex trace_nft_setup implemented contract lookup and community confirmation at the top of the NFT page. Source checks and independent/security reviews passed. Owner request recorded in W10; any production release needs separate owner approval |
+| Staff bell, and the member's reason, when the re-check ends a validator owner claim | trust#985, umbrella#516 | in review; the contract merges right after the code |
+| The holder join refusal sends its requirement as data | trust#984, umbrella#515 | in review; the contract merges right after the code |
+| The plain group join's ban refusal carries `reason_code: opt_out_active` | trust#979, umbrella#510 | in review |
+| The plain group join documents its reputation-minimum 403 and its rate limit | umbrella#511 | in review (contract correction only) |
+| Hall leave: the owner gets a 403 with a reason, and leave has its own throttle | trust#977, umbrella#509 | in review |
+| Sitemap: an announcements section and `updated_at` on the public index | trust#981, umbrella#512, FE#569 | in review; contract, then frontend |
+| Codex drafts: signup age eligibility | trust#913, trust#914, umbrella#435, umbrella#437, FE#440 | drafts |
+
+**bcc-frontend**
+
+| Workstream | Open PRs | State |
+|---|---|---|
+| Post analytics for authors (view counts, the owner-only stats panel) | FE#486 | open; waits for the owner's launch OK |
+| Validator teams and delegated tools | trust#991, #992; FE#395; umbrella#533 | [PLANNED] Owner resumed backend and frontend completion on 2026-12-12, including working delegated tools (W12). Codex root coordinates; Codex implement_nft_approval implements owner controls and the frontend, Codex implement_team_api implements the team routes/read models, Codex implement_delegated_tools implements delegated tools, and Codex trace_community_service authors the member-team contract. Existing screens are reused. Core#210/#211 and Trust#990 are merged; D's thirteen-route contract is prepared against its source branch and must merge immediately after trust#991. Source validation, contract/type parity and current-head reviews remain required; frontend merge waits for released backend prerequisites and the separate owner approval. Inbox history policy remains outside this contract |
+| Codex drafts: copyright and image-rights links, analytics and privacy disclosures, runtime dependencies | FE#438, FE#439, FE#441, umbrella#433, umbrella#436 | drafts |
+| Wallet sign-up keeps a typed email | FE#354 (draft) | draft; recheck the recorded backend dependency before advancing |
+| My Groups home tab | FE#330 (draft) | draft; recheck the recorded backend dependency before advancing |
+| Reposts frontend | FE#326 (draft) | draft; recheck the recorded backend dependency before advancing |
+| Dependency update (Dependabot) | FE#304 | open |
+
+**Umbrella only**
+
+| Workstream | Open PRs | State |
+|---|---|---|
+| Agent token-saving tools: the `show-at-main.sh` and `wait-ci.sh` scripts, and the session-state and shell-output hooks | umbrella#518, umbrella#519, umbrella#520, umbrella#521 | in review |
+| Directory navigation staging trial record | umbrella#491 (draft) | draft |
+
+Core#210/#211's validator-team prerequisites are merged; bcc-search has no open PRs at this snapshot.
+
+## Recently shipped (2026-12-15, merged to `main`)
+
+Source changes only; plugin deployment records remain private. The owner selected these two independent maintenance items on 2026-12-15. Codex root (OpenAI) was the nonwriter coordinator for source preflight, CI against current main and merges; Codex peepso_docs_refresh (OpenAI) prepared this companion documentation. Original source and review attribution are retained.
+
+| Area | Highlights |
+|---|---|
+| Hall join explanations | [VERIFIED] FE#565 is merged at `6cd6a966`. The UI renders the server's Hall join refusal reason. After the server returns a moderator-removal refusal, Join stays visible but disabled for the mounted control; that state resets on remount. Source implementer: DA search and improvement session (Claude Code cloud session, Anthropic). |
+| Published group identity reads | [VERIFIED] Core#216 is merged at `c0b600cc`. The bounded nullable published native group identity reader preserves the legacy display reader. Source implementer: delegated-tools implementer (OpenAI Codex). Trust consumer SQL and compatibility validation remain separate prerequisites before consumer activation. |
+
+## Recently shipped (2026-12-14, merged to `main`)
+
+Source changes only; plugin deployment records remain private.
+
+| Area | Highlights |
+|---|---|
+| Validator provider reliability | [VERIFIED] Cosmos validator-list diagnostics and NEAR enrichment snapshot reuse are merged (trust#997, Trust `99bfdffb`). Cosmos retains the complete-list outcome and bounded diagnostic together, including cached failures; optional enrichment cannot overwrite that diagnostic. NEAR shares a process-local validator snapshot across individual enrichment instances while every full-list call remains fresh. Existing fail-closed behavior, provider receipts and breaker accounting remain. Codex root (OpenAI) coordinated and independently reviewed; Codex peepso_docs_refresh (OpenAI) implemented Cosmos diagnostics and companion documentation, and Codex health_check_review (OpenAI) implemented NEAR request reuse. Touching tests, static checks, current-head independent/security reviews and source PR CI passed. The owner deferred Akash changes; endpoint, scheduler and Akash configuration/data/migration changes remain outside this workstream. Production deployment requires separate owner approval. |
+| PeepSo integration | The AJAX self-test targets the configured WordPress base, including a subdirectory, through the canonical `HeadlessOrigin` helper (core#217). It preserves authentication and timeout, verifies TLS and disables redirects. Focused tests, static checks, current-head independent/security reviews and PR CI passed. The owner explicitly transferred this bounded workstream's merge coordination to Codex health_check_review (OpenAI); Codex root (OpenAI) implemented core and the original docs, and Codex peepso_docs_refresh (OpenAI) refreshed the docs. |
+
+## Recently shipped (2026-12-12, merged to `main`)
+
+Feature work only; hardening work and plugin deployment records are tracked privately.
+
+| Area | Highlights |
+|---|---|
+| Marketing and transparency | The homepage and Who We Are page clarify that clearly labeled sponsored placements may add exposure while Trust Scores, tiers, badges, verification and organic ranking stay independent of payment (FE#575). Targeting/tracking details remain a pre-launch design and disclosure task (P22) |
+
+## Recently shipped (2026-12-04 → 12-10, merged to `main`)
+
+Feature work only; hardening work and plugin deployment records are tracked privately.
+
+| Area | Highlights |
+|---|---|
+| Code discovery | A [feature-to-code finder](CODE_MAP.md) covers 25 areas across all five repos, with feature/URL aliases, source-file and symbol lookup, explicit Git revisions and missing-target checks (umbrella#525) |
+| Agent working rules | Whole-worktree reparse checks and safe Windows cleanup guidance (umbrella#522); verified command, search, test-discovery and compiled-CSS lessons, explicit role-transfer rules and the approved monitoring calibration window (umbrella#524) |
+| Topic Halls | **Topic Halls 3b**: admins archive and bring back a Hall (trust#934, umbrella#464); site admins list, add and edit Halls (FE#469, trust#967) |
+| Validators | Claim a Solana validator by its owner key (trust#962, trust#971, core#206, umbrella#492, umbrella#495); the member is told when a system or member end removes their ownership (trust#970); a row the status projection hides shows no rank or stake (trust#968, umbrella#513); validator admin navigation and confirmation (FE#437); the signed-out validator page (FE#554); the validator page's public verification badge (FE#424); cards show the chain, not a machine-made handle (FE#550) |
+| Communities and joining | Communities ranks by activity, not verified first (trust#969, umbrella#500, FE#560); one directory filter structure (FE#549, FE#558); join refusals name their cause (trust#974, umbrella#503, umbrella#504, umbrella#507) |
+| Profile and Standing | Edit About and the "Show on profile" switches (FE#295); your own Standing file says when a tier limits your reach (FE#442); signed out, one sign-in link replaces the locked action row (FE#552) |
+| Posts and analytics | Author stats show "<5" for each small per-source figure (trust#972, umbrella#498); the landing peek asks for authored posts only (FE#551) |
+| Notifications | Current weekly digest opt-outs are honoured at delivery (trust#912, umbrella#434) |
+| Wallets and chains | "Open in wallet app" on phones with no wallet installed (FE#401); a chain icon picked from the Media Library (trust#966) |
+| SEO | A static sitemap section, landing crawl paths and the post share image (FE#566); a title template, noindex on non-content pages, canonicals and description length (FE#567); structured data for the home page, detail trails and blog posts (FE#571) |
+| Admin | Page history loads alongside the page (FE#562); All chains reads the server's `total_counts` (FE#563) |
+| Tooling | `pr-review` and `merge-gate` skills (umbrella#502); the cadence guard can scan another checkout and says what it read (umbrella#497); an exception annotation for symbol citations (umbrella#463); a non-blocking PHPCS report of WordPress security sniffs (umbrella#457); the read-only subagents' model setting (umbrella#514); `pr-status.sh` reports a PR's merge-gate facts in one call (umbrella#517); inbound request-id precedence (core#207); Dependabot updates (FE#303, #305, #446–#448, #455, #460, #464, #548, #559) |
 
 ## Recently shipped (2026-12-04, merged to `main`)
 
@@ -108,7 +184,7 @@ Fix these opportunistically in small, separate PRs. The PR that added this page 
 
 **API contract** (`docs/api-contract-v1.md`):
 - The safety-net `_meta` contents still differ; see [ARCHITECTURE.md](ARCHITECTURE.md) §5.
-- §1.3 names `X-Request-Id` as canonical and `X-BCC-Request-Id` as an inbound compatibility alias. The current implementation still reads the alias; implementation precedence, including requests carrying both headers, is pending the follow-up implementation PR.
+- §1.3 names `X-Request-Id` as canonical and `X-BCC-Request-Id` as an inbound compatibility alias. bcc-core now prefers `X-Request-Id` when a request carries both (core#207), but §1.3 does not yet say what happens when both headers arrive.
 - §4.20 (attestations) and §4.32 (announcements) still carry "planned / not shipped" banners, but the code exists.
 
 **Glossary** (`docs/glossary.md`):
@@ -135,6 +211,8 @@ Fix these opportunistically in small, separate PRs. The PR that added this page 
 - Release order: no public doc stated core → search → trust as a rule before [DEPLOYMENT.md](DEPLOYMENT.md), and `environment.md` gives a different *activation* order.
 - `validator-baseline-recovery.md` exists twice: a short version in the umbrella, and a long one in bcc-trust's `docs/` that the code cites. Neither links the other.
 - `.claude/AGENTS.md`: its worked examples use paths that don't exist.
+- `AGENTS.md` ("Checks to run before pushing") still says never run `composer dump-autoload`, without the two exceptions [CONVENTIONS.md](CONVENTIONS.md) §7 names.
+- [CONVENTIONS.md](CONVENTIONS.md) §7 says the umbrella guards exit 2 when the plugin trees are missing; `scripts/dead-file-scan.php` exits 1 on its setup checks.
 
 **Code comments:**
 - `bcc-core:src/DB/DB.php`: the docblock still mentions the removed table-name filter.

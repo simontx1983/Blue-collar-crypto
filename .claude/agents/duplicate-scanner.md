@@ -2,6 +2,8 @@
 name: duplicate-scanner
 description: Performs the §11 mandatory CROSS-CODEBASE SCAN REPORT before any new code is written. Searches the current repo, /bcc-global-library/, docs/pattern-registry.md, and any referenced external repos. Returns the exact report shape required by docs/prompts/duplicate-scan.md. Invoke this BEFORE writing or modifying code.
 tools: Bash, Read, Grep, Glob, WebFetch
+model: fable
+effort: medium
 ---
 
 # Cross-Codebase Duplicate Scanner (§11)
