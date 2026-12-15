@@ -4421,18 +4421,33 @@ surfaces can refresh without re-fetching the full profile.
 
 The operator dashboard's only data source: every validator page the
 signed-in member holds a **verified operator claim** on, across every
-chain. Added for the multi-chain operator dashboard (2026-11-04).
+chain, followed by every page the member helps manage as an **active**
+administrator or representative. Added for the multi-chain operator
+dashboard (2026-11-04); team-member rows, `signals` and `team` are
+`v1.NEXT`.
 
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
-  Each member sees ONLY their own claims — the repository read is
-  user-scoped and the route takes no parameter that could widen it.
+  Each member sees ONLY their own relationships — the reads are
+  user-scoped and the route takes no parameter that could widen them.
   There is no third-party variant of this route.
 - **Response 200:** `{ items: ValidatorPageRow[], total: int }` under the
   standard `data` envelope. `total` is the length of `items`, not a
-  database-wide count; the read is bounded at 100 rows.
+  database-wide count; the list is bounded at 100 rows in total, owned
+  rows first. *(v1.NEXT)* A team-member row appears only for an account the
+  team screen would serve (an eligible member with an **active** team row;
+  a pending invite is not a role), on a page the viewer may see (the page
+  privacy gate) that resolves to a validator. A page the member owns is one
+  `owner` row even when they also hold a team role on it.
 - **`ValidatorPageRow`:**
-  - `claim_role` string — always `"operator"` for this route.
-  - `claim_status` string — always `"verified"` for this route.
+  - *(v1.NEXT)* `relationship` `"owner"` | `"team_member"` — **clients label
+    a row from this field and never from `claim_role`.**
+  - *(v1.NEXT)* `team_role` `"administrator"` | `"representative"` | null —
+    the member's role on the page for a `team_member` row; null for `owner`.
+  - `claim_role` string — the viewer's own claim on this row: `"operator"`
+    for an `owner` row; for a `team_member` row *(v1.NEXT)* the member's team
+    role. It is never an ownership claim on a team row.
+  - `claim_status` string — `"verified"` for an `owner` row; `"active"` for a
+    `team_member` row *(v1.NEXT)*.
   - `page_id` int|null — the public page. **null** means the member holds
     the claim but the page is missing; the row is still returned so the
     discrepancy is visible rather than silently dropped.
@@ -4441,12 +4456,37 @@ chain. Added for the multi-chain operator dashboard (2026-11-04).
   - `chain` `{ slug, name, type }` — each claimed page keeps its own
     chain. Values may be null for a validator row whose chain row is
     absent.
-  - `validator` `{ id, moniker, operator_address }`.
+  - `validator` `{ id, moniker, operator_address }`. `operator_address` is
+    public chain data, as on the card.
   - `chain_reported_status` string — see the warning below.
-- **Errors:** `bcc_unauthorized` 401
+  - *(v1.NEXT)* `signals` object, always present — the validator's public
+    figures from the same builder as the card's `onchain_signals`, reduced
+    to a closed key set: `status`, `uptime_30d`, `commission_rate`,
+    `voting_power_rank`, `delegator_count`, `jailed_count`. **Units:**
+    `uptime_30d` and `commission_rate` are **0..1 ratios** (`0.9873` is
+    98.73 %), the same as the card (the Halls chain preview sends percent
+    strings instead — do not mix them). Each figure is `null` when unknown.
+    **`signals.status` is the projected status:** it reads `"unknown"`
+    while the chain has stopped answering or once its recent clean index
+    runs no longer list the validator, and then `voting_power_rank` and
+    `delegator_count` are `null`. It is the one a client may call "status".
+    No stake figure and no fetched date are in `signals`.
+  - *(v1.NEXT)* `team` `{ active: int, pending: int|null }` | null — counts
+    only, never a member identity. `null` when `page_id` is null or the count
+    could not be read (show no figures, not zero). `active` is the active
+    administrators and representatives. `pending` is the unexpired invites,
+    and is **`null` for a representative**, who cannot see pending invites on
+    the team screen. Administrators and owners get both numbers.
+- **Errors:** `bcc_unauthorized` 401; *(v1.NEXT)* `bcc_unavailable` 503 when
+  the member's team memberships could not be read (the list is never answered
+  without the pages they manage).
 - **Cache:** `Cache-Control: private, no-store`
 - **Mapping:** `MeValidatorPagesEndpoint::handle` →
-  `ClaimRepository::listVerifiedValidatorPagesForUser`.
+  `ValidatorFleetReadService::forViewer` →
+  `ClaimRepository::listVerifiedValidatorPagesForUser` (owner rows),
+  `ValidatorTeamReadRepository::activeTeams` / `countsByPage` and
+  `ValidatorRepository::findCardRowsByPageIds` (team rows),
+  `ValidatorSignalsComposer::compose` (`signals`).
 
 ⭐ **Multi-chain by construction.** One account holds as many operator
 claims as it can prove. `bcc_onchain_claims`'s only uniqueness is
@@ -10920,6 +10960,16 @@ Ships with bcc-trust #962 and bcc-core #206, which registers its metric events. 
 - **`GET /me/watching/summary`:** adds `reputation_distribution`, a server-labelled breakdown of recorded reputation tiers across both watch sources. Unknown history remains explicit, and a failed summary read answers 503.
 - **Compatibility:** legacy `total`, `tier_distribution` and monthly activity remain unchanged. New clients tolerate an older server by showing the tier breakdown as unavailable, rather than inferring reputation from rarity labels.
 - **Clients:** update `WatchingSummaryResponse` and render the new buckets with canonical colour tokens, positive-count visibility and summary recovery.
+
+### v1.NEXT — 2026-12-15 — additive — `GET /me/validator-pages` carries team-member pages, `signals` and `team`
+
+Every key below is additive; no key changes meaning for an existing `owner` row except as noted. Older clients keep working: they read `claim_role` / `claim_status` as before (but see the note on team rows).
+
+- **New rows:** pages the member helps manage as an active administrator or representative, after the owned rows, within the same 100-row bound, with `relationship: "team_member"` and `team_role`. An owner row now also has `relationship: "owner"` and `team_role: null`.
+- **`claim_role` / `claim_status` on a team row** are the member's own team claim (`administrator` | `representative`, `active`). A client that shows "Owner" from `claim_role === "operator"` stays correct; one that assumed every row is an owner row must key off `relationship`.
+- **`signals`** (always present) and **`team`** (counts only; `pending` withheld from a representative) as described under the route. Ratios, not percents. No stake, no fetched date.
+- **Errors:** `bcc_unavailable` 503 when the member's team memberships cannot be read.
+- **Clients:** update the local `ValidatorPageRow` type in `me-validator-pages-endpoints.ts` with `relationship`, `team_role`, `signals` and `team` as **optional** (the frontend can deploy before or after the server; treat an absent key as "no figures"), and label rows from `relationship`.
 
 ### v1.NEXT — 2026-12-08 — behaviour change — the owner-key validator limit counts chain reads
 
