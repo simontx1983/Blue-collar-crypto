@@ -8,7 +8,7 @@ Source revisions checked before this documentation update merges; these are sour
 
 | Repo | main tip | Notes |
 |---|---|---|
-| umbrella | `a5c380cc` | provider reliability documentation is merged (umbrella#536), and the validator-team member API contract is v1.277 (umbrella#533). Validator-team completion decisions and owner-mail pattern guidance (umbrella#532), and NFT/admin guidance remain |
+| umbrella | `665d804a` | Hall join/group identity source maintenance is recorded (umbrella#537); provider reliability documentation (umbrella#536), validator-team member API contract v1.277 (umbrella#533), completion decisions/owner-mail guidance (umbrella#532) and NFT/admin guidance remain |
 | bcc-core | `c0b600cc` | Bounded nullable published group identity readback is merged (core#216), preserving the legacy display reader. PeepSo AJAX self-test routing is merged (core#217); validator-team owner-mail failure signal and shared page-privacy batch helper are merged (core#210, #211); shared Paper admin presentation, registered-tool navigation and Dashboard launchpad (core#209), inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
 | bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
 | bcc-trust | `99bfdffb` | Cosmos validator-list diagnostics and NEAR enrichment snapshot reuse are merged (trust#997). Validator-team owner controls/lifecycle prerequisites (trust#990), member API/read projections (trust#991) and their contract (umbrella#533) are merged. NFT Approve/Hide, preserved handlers and CW-721 probe remain (trust#988, #989) |
@@ -19,6 +19,16 @@ Source revisions checked before this documentation update merges; these are sour
 **Staging frontend:** the frontend's staging target is the existing Vercel custom environment `staging`. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
 
 **Coordination:** each PR's Handoff names its coordinator and implementer. This snapshot is prepared by Codex root (OpenAI); its PR records the independent review and merge coordination. Contract numbering remains with the assigned contract coordinator; this snapshot does not transfer other workstreams.
+
+## Agent continuation (2026-12-15)
+
+Claude Code, Codex or any later agent should resume from this map and the live PR Handoffs. The selected [FE#565](https://github.com/simontx1983/bcc-frontend/pull/565) and [Core#216](https://github.com/simontx1983/bcc-core/pull/216) source queue is complete; [umbrella#537](https://github.com/simontx1983/Blue-collar-crypto/pull/537) records the original authors and source checks. The broader backlog remains open. Codex root (OpenAI) remains the nonwriter coordinator for this bounded maintenance continuation; use the existing role-handoff rules before changing ownership.
+
+1. Read [README](README.md), [HANDOFF](HANDOFF.md) and [CONVENTIONS](CONVENTIONS.md), then the relevant repo instructions and live PR Handoffs. Match printed source heads, scope, posted independent reviews and CI against current main; rebuild in an owned worktree rather than switching a shared checkout.
+2. Before any further plugin merge, confirm the active release-hold status with the owner/Ops. Keep the [existing approval gates](HANDOFF.md#approval-gates-the-owners-explicit-approval): production actions require specific owner approval, and the human owner alone handles the GitHub production-environment approval. Main or staging success does not grant that authority. Operational release records remain private with owner/Ops.
+3. The next backend review queue is [Trust#983](https://github.com/simontx1983/bcc-trust/pull/983) (digest preference outcomes), then [Trust#978](https://github.com/simontx1983/bcc-trust/pull/978) → [umbrella#508](https://github.com/simontx1983/Blue-collar-crypto/pull/508) → [Trust#980](https://github.com/simontx1983/bcc-trust/pull/980) (cache response consistency). These PRs remain open at this snapshot. Refresh the live Handoffs, current-base CI and review gates before proceeding; the contract companion follows #978 immediately, with numbering handled by its assigned coordinator.
+4. [Trust#992](https://github.com/simontx1983/bcc-trust/pull/992) remains draft. Actual consumer SQL on both MySQL and MariaDB and the mapped compatibility checks against the new Core helper remain mandatory before consumer merge or release. Finish its source/contract/type pairing, including [umbrella#534](https://github.com/simontx1983/Blue-collar-crypto/pull/534) and the compatible [FE#576](https://github.com/simontx1983/bcc-frontend/pull/576) reader requirements, under that workstream's existing Handoff.
+5. Akash endpoint, data and migration changes remain deferred. Keep production records, receipts, server details and member data out of public documentation; consult owner/Ops for the current operational state.
 
 ## Active workstreams
 
@@ -34,6 +44,7 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 
 | Workstream | Open PRs | State |
 |---|---|---|
+| Digest preferences and cache response maintenance | trust#983; trust#978 → umbrella#508 → trust#980 | [PLANNED] Next bounded review queue; confirm owner/Ops release holds and refresh live Handoffs, current-base CI and exact-head reviews before any new merge. See the agent continuation checklist above |
 | NFT candidate approval and retained hiding | trust#988, trust#989, umbrella#528 and umbrella#529 merged | [VERIFIED] Approve/Hide and the confirmed-unused UI cleanup are implemented on main at Trust `388de9ed` after independent/security reviews and current-head PR CI. Existing discovery feeds, retained Hidden candidates and Hidden-tab reconsideration remain (W11); registered handlers and the live CW-721 probe are preserved. Codex root (OpenAI) coordinates, Codex implement_nft_approval implemented Trust and Codex trace_community_service implements documentation. Retired scanners stay retired; no automatic approval, new product decision or contract/schema change |
 | wp-admin navigation and NFT community intake | umbrella#526; core#208 and trust#986 merged | [VERIFIED] Codex coordinate_admin_work (OpenAI) coordinated the plugin changes; Codex root implemented same-page admin returns and Codex trace_nft_setup implemented contract lookup and community confirmation at the top of the NFT page. Source checks and independent/security reviews passed. Owner request recorded in W10; any production release needs separate owner approval |
 | Staff bell, and the member's reason, when the re-check ends a validator owner claim | trust#985, umbrella#516 | in review; the contract merges right after the code |

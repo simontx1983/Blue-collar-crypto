@@ -17,6 +17,7 @@ So anything another agent needs must be in one of these places:
 | Reviews | PR review comments in the standard format (below) |
 | Decisions the project owner made | [DECISIONS.md](DECISIONS.md), plus the canonical doc (contract, policy) |
 | Cross-cutting workstream status and who coordinates it | [CURRENT_STATE.md](CURRENT_STATE.md) |
+| Claude Code or any agent resuming the current maintenance queue | [Dated continuation checklist](CURRENT_STATE.md#agent-continuation-2026-12-15), then the live source PR Handoffs linked there |
 | Rules and traps | [CONVENTIONS.md](CONVENTIONS.md) |
 
 Security findings are the exception: they stay in the private tracker (see [SECURITY.md](SECURITY.md)).
