@@ -433,7 +433,8 @@ directory cards; the single-card path uses the same repository resolver.
   needs PeepSo group data goes through this repository — do NOT read
   `peepso_group_members` or `peepso_activities` directly.**
   ([app/public/wp-content/plugins/bcc-core/src/Repositories/PeepSoGroupRepository.php](../app/public/wp-content/plugins/bcc-core/src/Repositories/PeepSoGroupRepository.php))
-  [PLANNED — core#216] `findPublishedIdentitiesOrUnknown()` supplies published
+  [VERIFIED — core#216, merged at `c0b600cc`]
+  `findPublishedIdentitiesOrUnknown()` supplies published
   native group identity readback for at most 50 raw positive integer IDs,
   checked before deduplication, returning only named `id`, `slug` and `title`
   fields. Confirmed absence or an empty request returns `[]`. Invalid input,

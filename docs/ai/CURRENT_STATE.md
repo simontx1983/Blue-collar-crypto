@@ -9,10 +9,10 @@ Source revisions checked before this documentation update merges; these are sour
 | Repo | main tip | Notes |
 |---|---|---|
 | umbrella | `6c766fc9` | validator-team completion decisions and owner-mail pattern guidance are recorded (umbrella#532); NFT/admin guidance and contract v1.276 remain |
-| bcc-core | `6ef8d2cc` | PeepSo AJAX self-test routing is merged (core#217); validator-team owner-mail failure signal and shared page-privacy batch helper are merged (core#210, #211); shared Paper admin presentation, registered-tool navigation and Dashboard launchpad (core#209), inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
+| bcc-core | `c0b600cc` | Bounded nullable published group identity readback is merged (core#216), preserving the legacy display reader. PeepSo AJAX self-test routing is merged (core#217); validator-team owner-mail failure signal and shared page-privacy batch helper are merged (core#210, #211); shared Paper admin presentation, registered-tool navigation and Dashboard launchpad (core#209), inbound `X-Request-Id` precedence (core#207) and same-page admin returns (core#208) remain |
 | bcc-search | `a9c563cc` | unchanged since the 2026-12-04 snapshot |
 | bcc-trust | `99bfdffb` | Cosmos validator-list diagnostics and NEAR enrichment snapshot reuse are merged (trust#997). Validator-team owner controls/lifecycle prerequisites (trust#990), member API/read projections (trust#991) and their contract (umbrella#533) are merged. NFT Approve/Hide, preserved handlers and CW-721 probe remain (trust#988, #989) |
-| bcc-frontend | `d992df63` | the validator page's public verification badge (FE#424), Who We Are SEO page and sitemap updates (FE#574), and sponsored-placement boundaries (FE#575) are merged |
+| bcc-frontend | `6cd6a966` | Hall join refusals use the server's reason, and Join stays visible but disabled after moderator removal (FE#565). The validator page's public verification badge (FE#424), Who We Are SEO page and sitemap updates (FE#574), and sponsored-placement boundaries (FE#575) remain |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
@@ -23,12 +23,6 @@ Source revisions checked before this documentation update merges; these are sour
 ## Active workstreams
 
 Open PRs at the snapshot, grouped by the repo that holds the code. A companion contract or frontend PR is named on the same line. Check `gh pr list -R simontx1983/<repo>` for the live list. These rows are an inventory; current-head approvals and merge checks are recorded on each PR.
-
-**Selected maintenance queue (2026-12-15)**
-
-| Workstream | Source PRs | State |
-|---|---|---|
-| Hall join explanations and published group identity reads | FE#565; core#216 | [PLANNED] The owner selected these two independent maintenance items on 2026-12-15. Codex root (OpenAI) is the nonwriter coordinator for source preflight, current-base CI and merges. FE#565 was implemented by DA search and improvement session (Claude Code cloud session, Anthropic); Core#216 by delegated-tools implementer (OpenAI Codex). Codex peepso_docs_refresh (OpenAI) implements companion documentation. FE#565 renders the server's Hall join refusal reason codes and keeps Join visible but disabled after moderator removal. Core#216 supplies bounded nullable published group identity readback while preserving the legacy display reader. Existing source heads and review attribution are retained unless validation requires a fix. Each item stays planned until its merge is verified; delegated consumer integration and release gates remain separate |
 
 **Cross-plugin WordPress admin presentation**
 
@@ -70,6 +64,15 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 | Directory navigation staging trial record | umbrella#491 (draft) | draft |
 
 Core#210/#211's validator-team prerequisites are merged; bcc-search has no open PRs at this snapshot.
+
+## Recently shipped (2026-12-15, merged to `main`)
+
+Source changes only; plugin deployment records remain private. The owner selected these two independent maintenance items on 2026-12-15. Codex root (OpenAI) was the nonwriter coordinator for source preflight, CI against current main and merges; Codex peepso_docs_refresh (OpenAI) prepared this companion documentation. Original source and review attribution are retained.
+
+| Area | Highlights |
+|---|---|
+| Hall join explanations | [VERIFIED] FE#565 is merged at `6cd6a966`. The UI renders the server's Hall join refusal reason and keeps Join visible but disabled after moderator removal. Source implementer: DA search and improvement session (Claude Code cloud session, Anthropic). |
+| Published group identity reads | [VERIFIED] Core#216 is merged at `c0b600cc`. The bounded nullable published native group identity reader preserves the legacy display reader. Source implementer: delegated-tools implementer (OpenAI Codex). Trust consumer SQL and compatibility validation remain separate prerequisites before consumer activation. |
 
 ## Recently shipped (2026-12-14, merged to `main`)
 
