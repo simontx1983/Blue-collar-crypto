@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.275 · 2026-12-10 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.279 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -2432,7 +2432,7 @@ First factor of the password login. Validates credentials, then **always** initi
   { "status": "2fa_required", "method": "email", "challenge_token": "<64-hex>" }
   ```
   No JWT here. The client routes to the 2FA code screen and completes `/auth/2fa/verify` with the `challenge_token` (10-min TTL) + the 6-digit code emailed to the account (5-min TTL).
-- **Errors:** `bcc_invalid_request` 422 (missing identifier or empty password) · `bcc_invalid_credentials` 401 (user-not-found OR wrong password — generic, anti-enumeration; identical for email- and handle-shaped identifiers) · `bcc_email_not_verified` 403 · `bcc_invalid_state` 409 (account has no handle) · `bcc_rate_limited` 429 · `bcc_captcha_required` 429 *(since v1.161; see **Captcha step-up**)*
+- **Errors:** `bcc_invalid_request` 422 (missing identifier or empty password) · `bcc_invalid_credentials` 401 (user-not-found OR wrong password — generic, anti-enumeration; identical for email- and handle-shaped identifiers) · `bcc_email_not_verified` 403 · `bcc_invalid_state` 409 (account has no handle) · `bcc_rate_limited` 429 · `bcc_captcha_required` 429 *(since v1.161; see **Captcha step-up**)* · `bcc_unavailable` 503 *(v1.276, F-481: the account's verification state could not be read; nothing is issued, retry — the attempt still counts against the login limits)*
 - **Captcha step-up (since v1.161):** off until the server is configured with Cloudflare Turnstile keys; normal sign-ins never see it. It turns on:
   - for one typed identifier, after **more than 10 wrong passwords in 15 min** from networks the account has not recently signed in from;
   - for everyone, after **more than 50 failed sign-ins site-wide in 5 min**.
@@ -3876,6 +3876,7 @@ Explicit user-initiated join. Verifies eligibility server-side, clears any activ
   - `bcc_permission_denied` (403). **(v1.274, F-506)** each cause carries `error.data.reason_code`, as the delegator join's do (§4.7.8):
     - `opt_out_active`, moderator eviction: "A moderator removed you from this community, so you cannot rejoin it." (v1.95; previously an opt-out-cooldown sentence that a voluntary leave also triggered — a voluntary leave no longer refuses an explicit join). **Since v1.129 a ban (a PeepSo `banned` membership row) gets this same refusal**, checked before any provider call; it used to reach the writer and come back as the 503 below.
     - `not_eligible`, holder check failed: "Hold a `<CollectionName>` NFT to join this community." (or "Hold at least N NFTs from this collection..." for `min_balance > 1`)
+      **(v1.278, F-669)** it also carries `error.data.min_balance` (int, at least 1) and `error.data.collection_name` (string, or `null` when the collection has no name on record). The message is built from the same two values; a client words the requirement from the fields, not from the message.
   - `bcc_internal_error` (503) — chain unsupported (transient infra issue)
   - `bcc_upstream_unavailable` (503) — the chain provider could not verify NFT
     ownership (timeout / 429 / circuit-breaker open / malformed response), OR
@@ -5064,13 +5065,13 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
 - **v1.63 (Rank Phase 8):** eight bell keys are new in the map. Six are new bell-only notice types (`bcc_rank_recovery_started`, `bcc_rank_recovery_reminder`, `bcc_rank_decay_warning`, `bcc_rank_finding_issued`, `bcc_rank_appeal_outcome`, `bcc_rank_finding_reversed` — deliberately no push variants; none are urgent). Two are **repairs** of registration drift: `bcc_rank_demoted` (dispatched since v1.59 but absent from the type whitelist — its bell rows were silently rejected read-side and its pref key never appeared here) and `bcc_holder_community_live` (rows rendered fine but the pref key was missing from this surface, so the toggle documented at v1.32 was not actually exposed).
 - **v1.93:** new bell key `bcc_content_auto_hidden` (default on). It is the author's notice that their post was hidden **automatically** by the credible-report threshold. A self-notification: `actor` is the author, and it names no reporter, count or threshold. Message, verbatim: *"One of your posts was hidden automatically after several members reported it. A moderator will review it, and if it breaks no rule it will be restored."* `link` is `/`, because the post itself is hidden from every feed. **In-app only:** no push variant, and it is excluded from the email digest, like `bcc_delegator_group_removed`.
 - **v1.125 (F-14):** new bell key `bcc_claim_badge_removed` (default on). It is the member's notice that the weekly claim re-verify revoked a verified claim because it could no longer confirm the ownership behind it. A self-notification: `actor` is the member; `external_id` is the claim. `link` is `/`. Message, verbatim, `{name}` being the validator's or collection's name:
-  - wallet reason (`wallet_link_gone`; *v1.NEXT, F-648:* also `operator_address_mismatch`): *"We couldn't confirm you still control the wallet behind your {name} claim, so the verified badge was removed. Reconnect the wallet and claim again to restore it."*
+  - wallet reason (`wallet_link_gone`; *v1.279, F-648:* also `operator_address_mismatch`): *"We couldn't confirm you still control the wallet behind your {name} claim, so the verified badge was removed. Reconnect the wallet and claim again to restore it."*
   - validator gone (`validator_row_gone`): *"We can no longer find the validator behind your {name} claim, so the verified badge was removed. If it's still running, claim it again to restore the badge."*
   - holder reason (`no_longer_holder`): *"We couldn't confirm your linked wallets still hold {name}, so the holder badge was removed. Claim again once a linked wallet holds it."*
   - creator reason (`no_longer_owner`, v1.155, F-14 PR C): *"A different wallet now owns the {name} contract, so the creator badge was removed. Claim again from the wallet that owns it."* Sent when the collection contract's `owner()` now names a different, non-zero address. A renounced (zero-address) or unreadable owner never revokes. A creator claim whose wallet link is gone gets the wallet message.
   - owner-key reason (`owner_key_changed`, v1.267, S2): *"A different wallet now holds the owner key of {name}, so the verified badge was removed. Claim again from the wallet that holds it."* Sent when both chain endpoints agree that the Solana validator's vote account now names a different withdraw authority than the claim's wallet. An answer they cannot settle never revokes. A claim whose wallet link is gone gets the wallet message.
   - **Empty name:** the wallet and validator-gone messages drop the name (*"…behind your claim…"*); the holder message uses *"this collection"*; the creator message uses *"this collection's contract"*; *(v1.267)* the owner-key message uses *"this validator"*. These are exactly `NotificationDispatcher::claimBadgeRemovedMessage()`.
-- **v1.NEXT (F-648):** the admin bell `bcc_validator_owner_revoked` is now also sent when the scheduled re-verify ends a validator owner claim for a chain-side reason. One bell per ended claim to each administrator, with no cap; an administrator who is the claimant gets only the member notice. `external_id` is the validator page. Messages, verbatim, `{title}` being the page title (at most 80 characters):
+- **v1.279 (F-648):** the admin bell `bcc_validator_owner_revoked` is now also sent when the scheduled re-verify ends a validator owner claim for a chain-side reason. One bell per ended claim to each administrator, with no cap; an administrator who is the claimant gets only the member notice. `external_id` is the validator page. Messages, verbatim, `{title}` being the page title (at most 80 characters):
   - `owner_key_changed`: *"The chain re-check ended the verified owner of {title}: a different wallet now holds its owner key."*
   - `validator_row_gone`: *"The chain re-check ended the verified owner of {title}: the validator is no longer in our records."*
   - `operator_address_mismatch`: *"The chain re-check ended the verified owner of {title}: the owner's wallet no longer matches the validator's address."*
@@ -5307,7 +5308,7 @@ Create a comment on the parent post.
   - `bcc_too_many_mentions 400` — body contains more than `max` mention tokens. Error payload echoes `{max: 10}`.
   - `bcc_rate_limited 429` — burst seatbelt fired.
   - `bcc_not_found 404` — feed_id resolves to no activity, **or (v1.99) the caller fails the gate on a post they cannot see at all**. Same body ("Post not found.") either way.
-  - `bcc_unavailable 503` — PeepSo `add_comment` returned a falsey result for any other reason.
+  - `bcc_unavailable 503` — PeepSo `add_comment` returned a falsey result for any other reason; *(v1.276, F-482)* or the post's comment setting could not be read. The setting is read after BCC's parent access gate and before both PeepSo's owner-level check and the write throttle, so this refusal spends no throttle slot. Retry.
 - **Side effects:**
   - PeepSo notifications fire to the parent post author + post followers. Mentions are notified by BCC's dispatcher (§4.10), not PeepSo's `Tags::after_save_comment` *(since v1.196, F-423)*.
   - `bcc_comment_created` event emitted on the §A3 bus (subscribers: NotificationDispatcher, future analytics).
@@ -10215,7 +10216,7 @@ If the owner link commits but its returned projection cannot be verified/read, t
   - A Solana owner-key proof that replaces a node-key owner records the existing `owner_superseded` event, now also with reason `superseded_by_owner_key`.
   - The weekly re-verify ending a claim whose owner key changed records a `revoked` event with reason `owner_key_changed`.
   - Neither reason has a label of its own, so `reason_label` is the reason with spaces (`superseded by owner key`, `owner key changed`).
-- *(v1.NEXT, F-648)* One new reason on the `revoked` event: `operator_address_mismatch`, labelled `operator address mismatch` by the same fallback. The re-verify records it when the linked wallet no longer matches the validator's stored operator address. A missing link, or a linked wallet that does not decode, stays `wallet_link_gone`. Events recorded before this release keep their reason.
+- *(v1.279, F-648)* One new reason on the `revoked` event: `operator_address_mismatch`, labelled `operator address mismatch` by the same fallback. The re-verify records it when the linked wallet no longer matches the validator's stored operator address. A missing link, or a linked wallet that does not decode, stays `wallet_link_gone`. Events recorded before this release keep their reason.
 - **Errors:** invalid filters `422 bcc_invalid_request`; unavailable reads `503 bcc_unavailable`.
 - **Mapping:** `AdminValidatorReadEndpoint::history` → `AdminValidatorReadService::history` → the existing relationship log reader.
 
@@ -10289,6 +10290,175 @@ In addition, a **review** is left out when its author has hidden their **Reviews
 ⚠ **A vouch is NOT gated by a per-section switch, and that is a decision rather than an omission.** §F-341 has no Vouches section — there is no switch to read — and attestations are public by design (§4.22). Reusing the Verifications switch for them would make a member's wallet-count choice silently govern a different fact. Agreed 2026-12-02.
 
 Suspension, shadow limiting and the target page's visibility are the gates the profile and roster reads already apply, called with the anonymous viewer. ⚠ **§F-02 is the exception, and it is a deliberate one:** this surface cannot use the house list gate, because that one resolves the viewer as the request's user — warmed by a signed-in member it would admit the members-only profiles *that member* may see, and the shared cache would then serve them to logged-out readers. §F-02 is therefore judged by a separate viewer-independent reader built from the same profile-level and role primitives, which admits only the public rung and cannot see a viewer at all. So the policy is reused rather than restated, but F-02's *reader* is new.
+
+### 4.37 Validator teams — private member management *(v1.277)*
+
+These routes manage a validator page's invited and active administrators and representatives. They are separate from the owner-claim list at `GET /me/validator-pages` (§4.7): that route's existing owner-claim DTO is unchanged. All paths below have the `/bcc/v1` prefix. The shapes describe the inner `data` in the success envelope (§1.4).
+
+**Transport and privacy.** Every route requires the authenticated viewer (`401 bcc_unauthorized` otherwise); callers cannot supply an acting user. Every handler success and error response carries `Cache-Control: private, no-store` and `Vary: Authorization, Cookie`. Page privacy applies before management authority: an inaccessible page is `404 bcc_not_found`. References contain only the fields below, with privacy-aware display names; they never include login names, email, wallet addresses, evidence or raw relationship history. These private timestamps do not add public verification, claim or team-join dates.
+
+Path identifiers are positive canonical decimal integers: no zero, signs, fractions, leading zeroes or integer overflow. Identifiers come from the matched path, pagination from the query, and write fields and credentials from JSON; fields in another source cannot replace them. `user_id` must be a positive JSON integer, `role` is the closed team-role enum, and `show_publicly` must be a JSON boolean. Invalid handler input is `422 bcc_invalid_request` with `error.data.field`.
+
+**Shared shapes** (`UTCISO` below means an ISO 8601 UTC string; every declared field is required unless explicitly optional):
+
+```ts
+type TeamRole = "administrator" | "representative";
+type TeamUserRef = {
+  user_id: number; handle: string; display_name: string; avatar_url: string | null;
+};
+type TeamPageRef = { page_id: number; title: string; slug: string };
+type TeamPermission = {
+  allowed: boolean; unlock_hint: string | null; reason_code: string | null;
+};
+type TeamMembership = {
+  membership_id: number; user: TeamUserRef; role: TeamRole;
+  status: "pending" | "active"; added_by: TeamUserRef | null;
+  added_by_staff: boolean; invited_at: UTCISO; expires_at: UTCISO | null;
+  accepted_at: UTCISO | null; show_publicly: boolean; needs_reconfirm: boolean;
+};
+type TeamPowerKey =
+  | "publish_announcements" | "reply_reviews" | "reply_messages" | "post_feed"
+  | "edit_profile" | "edit_links" | "edit_community" | "edit_notifications"
+  | "manage_representatives" | "message_history_before_join" | "links_unrestricted";
+type TeamGrid = Record<TeamPowerKey, boolean>;
+type TeamRoleGrants = { administrator: TeamGrid; representative: TeamGrid };
+type TeamCan = TeamGrid & {
+  invite_administrator: TeamPermission; invite_representative: TeamPermission;
+  remove: { administrator: TeamPermission; representative: TeamPermission };
+  leave: TeamPermission; set_visibility: TeamPermission;
+};
+type TeamRevertable = {
+  event_id: number; kind: "team_member_added" | "team_member_removed";
+  actor: TeamUserRef | null; at: UTCISO; summary: string;
+};
+type TeamRecovery =
+  | { status: "available"; items: TeamRevertable[] }
+  | { status: "unavailable"; items: null }
+  | { status: "not_applicable"; items: null };
+type TeamResponse = {
+  page: TeamPageRef;
+  viewer: { role: "owner" | TeamRole; membership_id: number | null; show_publicly: boolean | null };
+  can: TeamCan;
+  requires_password_to_invite: { administrator: boolean; representative: boolean };
+  items: TeamMembership[]; recovery: TeamRecovery;
+};
+type TeamPermissionsResponse = {
+  page: TeamPageRef;
+  powers: { key: TeamPowerKey; label: string; description: string }[];
+  roles: TeamRoleGrants; defaults: TeamRoleGrants;
+  locked: { key: "manage_administrators" | "transfer_ownership" | "remove_validator_link" | "change_permissions";
+            label: string; reason: string }[];
+  updated_at: UTCISO | null; updated_by: TeamUserRef | null;
+  can: { edit_permissions: TeamPermission };
+};
+type MyTeamInvite = {
+  membership_id: number; page: TeamPageRef; role: TeamRole;
+  invited_by: TeamUserRef | null; added_by_staff: boolean;
+  invited_at: UTCISO; expires_at: UTCISO;
+};
+type MyValidatorTeam = { membership_id: number; page: TeamPageRef; role: TeamRole };
+type TeamPagination = { next_cursor: string | null; has_more: boolean };
+```
+
+`TeamUserRef` has the same safe basic-identity fields as `AdminUserRef`, without exposing the staff owner DTO. A required membership subject that cannot be resolved fails the read with `503`; deleted inviters, permission editors and recovery actors may be `null`. **Staff attribution stays generic:** when `added_by_staff` is true, membership `added_by` and invite-list `invited_by` are always `null`; clients use the retained staff flag for the generic label. Staff identity is not hydrated for this attribution. `TeamPageRef` is required on team and permissions responses and refers to a recognized, non-trashed validator page. List readers exclude inaccessible or missing page references rather than returning their labels.
+
+#### `GET /bcc/v1/me/validator-pages/:pageId/team`
+
+- **Response 200:** `TeamResponse`.
+- **Authority:** an eligible, resolved owner or an active administrator/representative. A nonmember or pending-only invitee receives `403`; unreadable authority, settings, roster or required references fail the whole read, never grant a role or fabricate an empty roster. The internal owner role is projected as `viewer.role: "owner"`, with `membership_id` and `show_publicly` both `null`; active team viewers receive their membership values.
+- **Roster:** owner and administrator readers receive active members and nonexpired pending invites; representatives receive active members only. Internal `invited` status becomes `pending`. The canonical team limit is 50; unexpected read saturation fails rather than publishing a partial roster. `needs_reconfirm` is server policy output, not something the client infers from dates or role.
+- **Capabilities:** all eleven power booleans and all action permission triples in `TeamCan` are required. Power booleans come from the canonical live role/settings policy. Actions are read through `.allowed`, never object truthiness; allowed actions have null hint/reason, and role-denied actions have `reason_code: "role_not_allowed"` and null hint. The client must not invent an owner lock or calculate permissions. Both `requires_password_to_invite` booleans are required: administrator invites require the actor's password; representative invites follow the current server policy. A later `422` on `current_password` means the client must ask for it and retry with the supplied credential.
+- **Recovery is required:** an owner receives `available` with the list of currently reversible changes, or `unavailable` with `items: null`. Only an explicit recovery-service unavailable/busy `503` is isolated, after fresh owner authority and eligibility are proven. Recovery authority/conflict refusals and other required-read failures still fail the whole GET. Nonowners receive `not_applicable` with `items: null`, without a recovery-log read. `available` with `items: []` means no eligible changes; `unavailable` never means empty history. Hide Undo controls while unavailable and offer Retry through this same GET; there is no GET preview route or top-level `revertable` field.
+- **Recovery items:** only proven, currently reversible, nonowner team additions/removals from the existing 30-day recovery window. `summary` is server-written plain text. The two `kind` values are closed; profile/link changes and raw relationship records are outside this shape.
+
+#### `POST /bcc/v1/me/validator-pages/:pageId/team/invites`
+
+- **JSON:** `{ user_id: number, role: TeamRole, current_password?: string }`.
+- **Response 201:** `{ membership: TeamMembership }`, normally `status: "pending"`. Every role starts as an invite and activates only on acceptance; invitations expire after seven days.
+- Canonical policy determines which role the viewer may invite. Administrator management stays owner-only; inviting a representative cannot grant powers the actor does not hold. Send the actor's current password when `requires_password_to_invite[role]` is true. The existing per-page invitation budget remains 20 per day. Refusal details are summarized below; an unavailable invite target uses the generic `invite_not_possible` conflict reason.
+
+#### `POST /bcc/v1/me/validator-pages/:pageId/team/:membershipId/remove`
+
+- **JSON:** `{ current_password?: string }`; an empty body is also accepted when a password is not required.
+- **Response 200:** `{ removed: true }`.
+- Removes an active member or cancels a pending invitation within the viewer's canonical removal powers. Administrator removal requires the actor's current password. The membership must belong to the path's page; removing yourself returns `409` with `reason: "use_leave"`.
+
+For **remove and reconfirm**, action scope is checked before target lookup or password confirmation. A viewer with no permitted target role for that action receives `409 bcc_conflict` with `reason: "role_not_allowed"`. A membership outside the permitted target roles, missing, or belonging to another page is an opaque `404 bcc_not_found`. These target checks do not widen team-read authority.
+
+#### `POST /bcc/v1/me/validator-pages/:pageId/team/:membershipId/reconfirm`
+
+- **JSON:** `{ current_password: string }` (required).
+- **Response 200:** `{ membership: TeamMembership }`.
+- Canonical management policy re-confirms the named member after the actor supplies their own password, enabling powers that were waiting for this confirmation. No stored confirmation credential is returned.
+
+#### `POST /bcc/v1/me/validator-pages/:pageId/team/leave`
+
+- **Response 200:** `{ left: true }`.
+- Leaves the viewer's own active team membership when `can.leave.allowed`; owner claims are separate and cannot leave through this route.
+
+#### `PATCH /bcc/v1/me/validator-pages/:pageId/team/visibility`
+
+- **JSON:** `{ show_publicly: boolean }`.
+- **Response 200:** `{ show_publicly: boolean }` with the saved choice.
+- Changes only the viewer's own membership when `can.set_visibility.allowed`. It does not publish a team-join date or change page visibility.
+
+#### `GET /bcc/v1/me/validator-pages/:pageId/team/permissions`
+
+- **Response 200:** `TeamPermissionsResponse`; owner-only. `can.edit_permissions` is required and is the canonical permission triple, with `allowed: true` for a successful read.
+- `powers`, `roles` and `defaults` contain the eleven keys in canonical policy order. Administrator defaults enable the first nine and disable `message_history_before_join` and `links_unrestricted`; representative defaults enable only `publish_announcements`, `reply_reviews` and `reply_messages`. The response supplies these defaults; clients do not calculate them. A settings read that cannot answer is `503`, never a default grid.
+- `locked` contains the four owner-only powers in the shared type; they cannot become delegated grid keys. Labels, descriptions and reasons are server-written plain text. `updated_at`/`updated_by` are nullable when no save is recorded, and `updated_by` may also be null for a deleted editor.
+
+#### `PUT /bcc/v1/me/validator-pages/:pageId/team/permissions`
+
+- **JSON:** `{ roles: TeamRoleGrants, current_password: string }` (both required).
+- **Response 200:** `TeamPermissionsResponse` after saving.
+- Owner-only, with the actor's current password. This replaces the whole grid: both roles, every delegable key and strict boolean values are required. Unknown roles, unknown keys, owner-only keys, missing keys and non-booleans receive `422 bcc_invalid_request` with the relevant `field`; they are never silently dropped. Guardrails and owner-only powers are policy, not editable grid entries.
+
+#### `POST /bcc/v1/me/validator-pages/:pageId/team/revert/:eventId`
+
+- **Response 200:** `{ reverted: true, event_id: number }`.
+- Owner-only. Revalidates the event and current membership state under canonical policy; a recovery item is an available action, not a promise that later state cannot change. A stale or no-longer-reversible event receives `409` with `revert_stale` or `not_revertable`.
+
+#### `GET /bcc/v1/me/validator-teams`
+
+- **Query:** optional `cursor` and `limit` (rules below).
+- **Response 200:** `{ items: MyValidatorTeam[], pagination: TeamPagination }`.
+- Only the viewer's active administrator/representative memberships. This is the team discovery source; it does not widen `GET /me/validator-pages` to include team memberships.
+
+#### `GET /bcc/v1/me/team-invites`
+
+- **Query:** optional `cursor` and `limit` (rules below).
+- **Response 200:** `{ items: MyTeamInvite[], pagination: TeamPagination }`.
+- Only the viewer's nonexpired pending team invitations. Page privacy is applied before returning page metadata.
+
+**Shared pagination:** default `limit: 25`, range 1–100; invalid values and values above 100 receive `422`, never clamp. Omitted or empty `cursor` starts the list; otherwise it is a positive canonical decimal membership ID. Rows traverse membership ID descending. The cursor follows the last raw row examined, before page privacy filters. Therefore `items` may be empty while `has_more: true` and `next_cursor` is non-null: continue from the supplied cursor rather than stopping on `items.length`. `next_cursor` is null when `has_more` is false.
+
+#### `POST /bcc/v1/me/team-invites/:membershipId/accept`
+
+- **Response 200:** `{ membership: TeamMembership }`, now active.
+- Only the invitation's recipient, with live invitation, page and canonical eligibility checks. Another viewer's invitation is `404`; expired or no-longer-pending invitations are conflicts.
+
+#### `POST /bcc/v1/me/team-invites/:membershipId/decline`
+
+- **Response 200:** `{ declined: true }`.
+- Same recipient and page checks; declines the viewer's pending invitation without acquiring team powers.
+
+**Shared errors and retries.** Read/write failures use the canonical error envelope (§1.5). Every write passes the shared `validator_team_write` throttle; `429 bcc_rate_limited` includes positive seconds in both `error.data.retry_after` and `Retry-After`. Canonical invitation and password-attempt budgets also apply. Do not retry a denied write until the indicated delay has passed.
+
+| Status / code | Data and client meaning |
+|---|---|
+| `401 bcc_unauthorized` | Sign-in required. |
+| `403 bcc_forbidden` | Authority denied; wrong supplied password adds `reason: "credential_invalid"`. |
+| `403 bcc_step_up_failed` | `reason: "mismatch"`; credential confirmation no longer matches this action. |
+| `404 bcc_not_found` | Missing membership/validator page, inaccessible page, or another viewer's invitation. |
+| `409 bcc_conflict` | `reason` is one of `invite_not_possible`, `already_member`, `invite_pending`, `is_owner`, `not_pending`, `invite_expired`, `role_not_allowed`, `ownership_unresolved`, `revert_stale`, `not_revertable`, `use_leave`. Refresh relevant reads before offering another action. |
+| `422 bcc_invalid_request` | `field` identifies invalid input; a missing required password identifies `current_password`. |
+| `429 bcc_rate_limited` | `retry_after` seconds, also in the `Retry-After` header. |
+| `503 bcc_unavailable` | Required state could not be read or the operation is busy; no inferred grant or fabricated default. See committed result below. |
+
+After **invite, accept, reconfirm or permissions save**, a successful mutation whose result cannot be read back returns `503 bcc_unavailable` with `error.data: { reason: "result_unavailable", committed: true }`. The change is already saved: refresh the corresponding team/invites/permissions read before another mutation, rather than blindly resending the write. Passwords and internal confirmation grants are never echoed in responses.
+
+**Mapping:** `Core/REST/ValidatorTeamEndpoint` → `Core/Services/ValidatorTeamReadService` and the canonical `Onchain/Services/ValidatorTeamService`; bounded list/page reads live in `Onchain/Repositories/ValidatorTeamReadRepository`. `PageClaimRolePolicy` owns capabilities and the closed permission grid; `PageAccess`, `PublicIdentity` and `Permission` supply the existing privacy and permission primitives. `Core/Plugin` registers all thirteen method/path pairs. The committed-change owner mail listener is separate from REST. Release the required backend before the frontend calls these routes, following [the deployment procedure](ai/DEPLOYMENT.md).
 
 ## 5. Encoded rules — quick reference
 
@@ -10582,7 +10752,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — behaviour change — administrators hear when the re-check ends a validator owner claim (F-648)
+### v1.279 — 2026-12-15 — behaviour change — administrators hear when the re-check ends a validator owner claim (F-648)
 
 No shape change: the bell type and the history `reason` field already exist.
 
@@ -10591,6 +10761,25 @@ No shape change: the bell type and the history `reason` field already exist.
 - **`bcc_claim_badge_removed`:** `operator_address_mismatch` sends the existing wallet message, so the member sees the same text as before.
 - **Known gap:** a background wallet unlink with no signed-in user still rings nobody.
 - **Clients:** no change required.
+
+### v1.278 — 2026-12-15 — additive — the holder join refusal sends its requirement as data (F-669)
+
+Ships with simontx1983/bcc-trust#984.
+
+- **`POST /me/holder-groups/:id/join` (§4.7.1):** the `not_eligible` 403 gains `error.data.min_balance` (int, at least 1) and `error.data.collection_name` (string or `null`), beside `reason_code`. Status, code and message are unchanged.
+- **Clients:** both fields are absent before this backend ships; treat them as optional.
+
+### v1.277 — 2026-12-12 — additive — private validator team invitations and permissions
+
+Pairs with bcc-trust#991 and bcc-frontend#395, on the owner-control prerequisites in bcc-trust#990 and bcc-core#210/#211. Adds the thirteen member-team method/path pairs and DTOs in §4.37: required safe page/user references, canonical capability booleans and action permission triples, complete owner permission grids, recipient invitations and active-team cursor lists, and owner recovery with explicit available/unavailable/not-applicable states. Staff-origin attribution remains generic, and membership-target actions use canonical action scope before target lookup. Saved writes with unavailable readback carry `committed: true` and `reason: "result_unavailable"`; clients refresh before retrying. `GET /me/validator-pages` keeps its existing owner-claim DTO. This entry adds no Inbox, delegated profile/link or announcement contract.
+
+### v1.276 — 2026-12-10 — additive (errors) — login and comment writes answer 503 when a gate read is unavailable (F-481, F-482)
+
+Pairs with bcc-trust #976 (F-477, F-481, F-482, F-487). The gates in that batch read their deciding post/user meta through bcc-core's guarded tri-state readers; a read that could not be trusted takes the closed answer, and where that answer refuses a write it is the existing retryable code. No new error code, no shape change.
+
+- **`POST /auth/login`:** gains `bcc_unavailable` 503 — the account's verification state could not be read; nothing is issued, retry. The attempt still counts against the login limits. The existing answers are unchanged: a legacy account with no flag signs in, `'0'` stays `bcc_email_not_verified` 403.
+- **`POST /posts/:feed_id/comments`:** the existing `bcc_unavailable` 503 also covers "the post's comment setting could not be read". It is answered after BCC's parent access gate and before both PeepSo's owner-level check and the write throttle, so this refusal spends no throttle slot.
+- **Unchanged shapes:** `GET /groups` (discovery), the profile Groups tab and `GET /groups/:id` keep `trust_min: int|null`, and answer `can_join.reason_code: unavailable` (already in the vocabulary, F-244/F-469) when the group's trust minimum could not be read; `trust_min` is `null` in that case, never a guessed minimum. `GET /me/notification-prefs` is unchanged (an unreadable preference reads `false`).
 
 ### v1.275 — 2026-12-09 — behaviour change — a validator row the status projection hides shows no rank or stake (F-635)
 

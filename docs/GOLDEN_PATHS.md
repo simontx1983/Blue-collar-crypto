@@ -564,7 +564,7 @@ wp eval '
 $dm = apply_filters("bcc_system_health", []);
 $subs = $dm["degradation_metrics"]["subsystems"]["account_security_mail"] ?? null;
 if ($subs === null) { echo "account_security_mail taxonomy NOT REGISTERED" . PHP_EOL; exit(1); }
-foreach (["email_changed_send_failed", "password_changed_send_failed", "account_deleted_send_failed", "wallet_linked_send_failed", "wallet_unlinked_send_failed"] as $ev) {
+foreach (["email_changed_send_failed", "password_changed_send_failed", "account_deleted_send_failed", "wallet_linked_send_failed", "wallet_unlinked_send_failed", "sessions_revoked_all_send_failed", "password_reset_requested_send_failed", "validator_owner_replaced_send_failed", "validator_team_changed_send_failed"] as $ev) {
   $cur = $subs[$ev]["current"] ?? 0;
   $prev = $subs[$ev]["previous"] ?? 0;
   echo "  $ev: cur=$cur prev=$prev" . PHP_EOL;
@@ -829,7 +829,7 @@ foreach (($dm["degradation_metrics"]["subsystems"] ?? []) as $name => $events) {
 - `search_trust` (1 event — `enrichment_unavailable`; a search or trending result served WITHOUT trust enrichment: text-only ranking, no impersonation guard; tagged `system_degraded`, cached 10 s, never as LKG; added 2026-11-11, F-24)
 - `read_model_fallback` (1 event)
 - `audit_log_swallow` (4 events)
-- `account_security_mail` (8 events — Tier D `sessions_revoked_all_send_failed` added 2026-05-16; `password_reset_requested_send_failed` added 2026-05-30; `validator_owner_replaced_send_failed` added 2026-12-03, the email to a Solana validator page's node-key owner whom the validator's owner key replaced)
+- `account_security_mail` (9 events — Tier D `sessions_revoked_all_send_failed` added 2026-05-16; `password_reset_requested_send_failed` added 2026-05-30; `validator_owner_replaced_send_failed` added 2026-12-03, the email to a Solana validator page's node-key owner whom the validator's owner key replaced)
 - `cron_dispatch` (1 event — `vote_job_dispatcher`, a soft wp_schedule_single_event / AsyncDispatcher enqueue failure of the post-vote job on the unrecoverable trust async surface; `endorsement_fraud_analyzer` retired 2026-11-24 (simontx1983/bcc-core#187): its only writer, the endorsement fraud-analysis enqueue, was removed with the Endorse→Attestation cutover, so the counter could never move)
 - `post_commit_task` (1 event — `vote_subtask_failed`; a post-commit trust step threw during execution and was swallowed; NOT a wp_options signal. `dispute_backfill_failed` retired with the §D5 backfill, Rank Phase 6)
 - `helius_dedup` (3 events — `replay_skipped` (webhook replay-protection activations; sustained = double-send or replay attempt), `ingest_failed_unmarked` (ingest threw, signatures unmarked so Helius can redeliver — recovered), `unmark_failed` (ingest threw and unmark incomplete — batch lost, resend refused, P1 manual replay))
