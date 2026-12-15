@@ -544,7 +544,7 @@ Encodes §O3 + §O3.1. Appears on User view-models.
 
 **Shape REPLACED at v1.59 (Rank redesign Phase 5).** The canonical
 member-facing Rank progression block. Appears on the **own** User
-view-model (not on others' profiles) Built by `RankStateService::progressionFor`. *(The standalone
+view-model (not on others' profiles); built by `RankStateService::progressionFor`. *(The standalone
 `GET /me/progression` route was removed in v1.NEXT; the embed is the
 only surface.)*
 
@@ -875,7 +875,7 @@ Appears on Feed item view-models and on Card view-models that support reactions.
 
 ⚠ **`"none"` alone does not remove a reaction control from the client, and must not be relied on to.** See §4.32.15: the per-kind reaction rail was replaced by a single Stoke control that reads `heat_stage`/`viewer_has_stoked`/`stoke_count` and does not consult `kind_grammar`. The grammar states intent and closes the reactions *write* path; suppressing the rendered affordance is a separate, additional change.
 
-⚠ **Correction (v1.78).** This section previously said *"The frontend never derives the kind set from `post_kind` — it reads `kind_grammar`."* That is no longer true, and the staleness is load-bearing rather than cosmetic: the frontend reads **neither**. The `kind_grammar`/`counts`/`viewer_reaction` trio is still hydrated on the wire but is unread by the client, which is precisely why "name a grammar" looked like a sufficient fix for §4.32.15 and is not. The trio remains contract for wire fidelity and for the reactions endpoint's own validation.
+⚠ **Correction (v1.78).** This section previously said *"The frontend never derives the kind set from `post_kind` — it reads `kind_grammar`."* That is no longer true, and the staleness is load-bearing rather than cosmetic: the frontend reads **neither**. The `kind_grammar`/`counts`/`viewer_reaction` trio is still hydrated on the wire but is unread by the client, which is precisely why "name a grammar" looked like a sufficient fix for §4.32.15 and is not. The trio remains contract for wire fidelity.
 
 **`solid` is the only trust reaction; `vouch`/`stand_behind` are attestations, not reactions.** `solid` is a lightweight ack (powers the "solids" stat) and confers no trust on its own. Vouching for a person/entity is **not a post reaction** — it moved to the trust-attestation layer (§J): the byline **Vouch** toggle and the §J.6 profile actions cast a `vouch` (or `stand_behind`) *attestation* against the target's self-page via `POST /me/attestations`, and those move the trust score through `AttestationScoreSynthesis`. The `vouch` and `stand_behind` **reaction** kinds were retired when vouch relocated to the attestation layer — `POST /reactions` itself was removed in v1.NEXT. Do not confuse the retired reaction with the live §J attestation of the same name.
 
@@ -2879,7 +2879,7 @@ Full User view-model.
   `stats` (platform-tagged stats strip), `shift_log` (`{days,
   summary, month_ticks}` — the standalone
   `/users/:handle/shift-log` route was removed in v1.NEXT; this is the
-  only shift-log surface), `activity_breakdown` (five-bucket §N9 breakdown),
+  only shift-log surface, and any permitted viewer of the profile gets it), `activity_breakdown` (five-bucket §N9 breakdown),
   `live_shift` (recent-activity events for the hero panel), `tabs`
   (counts strip). `reviews` and `disputes` ship as empty arrays in
   V1; lazy-load list endpoints for those tabs land in V1.5.
@@ -10614,7 +10614,7 @@ Nothing in the product called these routes. Each has a live replacement:
 - **`GET /me/messages/unread-count`** and **`GET /me/notifications/unread-count`** → the `messages_unread` and `notifications_unread` fields of `GET /me/badges` (§4.27).
 - **`POST /me/conversations/{id}/read`** → `GET /me/conversations/{id}/messages` already marks the thread viewed for the caller (§4.19).
 - **`GET /me/progression`** → the `progression` block on the own-profile view-model (§2.5).
-- **`GET /users/:handle/shift-log`** → the `shift_log` block on the own-profile view-model (§2.5).
+- **`GET /users/:handle/shift-log`** → the `shift_log` block of `GET /users/:handle` (§4.4).
 - **`GET /endorsements/mine`** and **`GET /endorsements/mine/stats`** → the per-handle `GET /users/:handle/endorsements` (§4.22). The stats read has no replacement.
 - **`POST /reactions`** and **`DELETE /reactions/:feed_id`** → none. Stoke (§4.28) and mark-helpful remain the engagement writes. The `ReactionState` view-model (§2.11) is unchanged.
 

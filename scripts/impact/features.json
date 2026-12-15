@@ -53,7 +53,7 @@
       "aliases": ["standing tab", "rank", "progression", "reliability", "finding appeal", "promotion"],
       "ui": ["/me/progression", "/me/reliability"],
       "docs": ["umbrella:docs/ai/FEATURES.md#rank-findings-and-appeals-verified-contract-48", "umbrella:docs/api-contract-v1.md"],
-      "entrypoints": ["bcc-frontend:src/components/profile/StandingFileBody.tsx", "bcc-frontend:src/components/profile/FindingsSection.tsx", "bcc-frontend:src/lib/api/ranks-endpoints.ts", "bcc-trust:app/Domain/Core/REST/MeProgressionEndpoint.php", "bcc-trust:app/Domain/Core/REST/MeFindingAppealEndpoint.php", "bcc-trust:app/Domain/Rank/Services/RankPromotionEngine.php"],
+      "entrypoints": ["bcc-frontend:src/components/profile/StandingFileBody.tsx", "bcc-frontend:src/components/profile/FindingsSection.tsx", "bcc-frontend:src/lib/api/ranks-endpoints.ts", "bcc-trust:app/Domain/Core/REST/MeFindingAppealEndpoint.php", "bcc-trust:app/Domain/Rank/Services/RankPromotionEngine.php"],
       "impact": ["php scripts/impact/bcc-impact.php tests bcc-trust:app/Domain/Rank/Services/RankPromotionEngine.php"]
     },
     {
