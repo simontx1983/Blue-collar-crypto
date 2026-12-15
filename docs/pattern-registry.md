@@ -854,6 +854,12 @@ brand and retains the wp-admin / Next.js admin split
 
 ## Operational patterns
 
+- **Headless WordPress URL routing** → `BCC\Core\Support\HeadlessOrigin`
+  ([src/Support/HeadlessOrigin.php](../app/public/wp-content/plugins/bcc-core/src/Support/HeadlessOrigin.php)).
+  `toWordPress()` is the canonical origin rebase for REST and PeepSo media.
+  `routePeepSoHealthCheck()` handles only PeepSo's exact AJAX self-test GET,
+  using the full configured WordPress base path and preserving the HTTP
+  response or error. Its nested request verifies TLS and does not redirect.
 - **Production-cron staleness detection** (admin notice + degraded
   banner when `DISABLE_WP_CRON` **is** set AND a critical hook is
   overdue) →
