@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.280 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.281 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -3650,14 +3650,17 @@ Leave a Hall. Sibling of the join above.
     }
   }
   ```
-  `primary_cleared` is `true` when this Hall was the caller's primary. The pointer is cleared once PeepSo has accepted the leave, and `primary_hall` stays `null` until they pick another. Leaving is idempotent: a caller who is not a member gets the same 200 and nothing changes. A caller a moderator removed from the Hall also gets the 200, and the ban stays in place.
+  `primary_cleared` is `true` when this Hall was the caller's primary. The pointer is cleared once PeepSo has accepted the leave, and `primary_hall` stays `null` until they pick another. Leaving is idempotent: a caller who is not a member gets the same 200 and nothing is written to PeepSo *(v1.281, F-667)*; only a primary pointer still naming this Hall is cleared. A caller a moderator removed from the Hall also gets the 200, and the ban stays in place.
 - **Errors** *(completed in v1.273, F-664)*:
   - `bcc_unauthorized` (401).
   - `bcc_invalid_request` (400): the id is not a positive integer.
   - `bcc_not_found` (404): no such group, the group is not a Hall, or the Hall is archived (v1.268).
   - `bcc_forbidden` (403) "Your account is suspended.", with `error.data.reason_code: "account_suspended"`, from the one write gate (see `GET /auth/session`).
-  - `bcc_unavailable` (503): the membership could not be read or the leave could not be written. Retryable. A Hall's owner cannot leave it, and today that is answered with this 503 too (F-667, private tracker).
-- **Mapping:** `PeepSoGroupWriter::leave` (PeepSo's group leave, `peepso_group_members`), which fires PeepSo's own `peepso_action_group_user_delete`. *(Corrected in v1.273, F-664: this said the route emits `bcc_hall_left`; no code emits it.)*
+  - `bcc_forbidden` (403) "A Hall's owner cannot leave it.", with `error.data.reason_code: "hall_owner"` *(v1.281, F-667)*. Nothing is written, and the primary pointer is kept. Branch on the code, not the message.
+  - `bcc_rate_limited` (429): more than 10 leaves in 60 seconds *(v1.281, F-668)*.
+  - `bcc_unavailable` (503): the membership could not be read or the leave could not be written. Retryable; nothing was left, and the primary pointer is kept.
+- **Rate limit** *(v1.281, F-668)*: 10 leaves per 60 seconds per member, the same as the plain, holder and delegator group leaves, in a bucket of its own. Over it → `429 bcc_rate_limited`.
+- **Mapping:** `GroupLeaveGuard::classify`, the membership read the group leaves share (a failed read → 503, the owner → 403 `hall_owner`), then `PeepSoGroupWriter::leave` (PeepSo's group leave, `peepso_group_members`), which fires PeepSo's own `peepso_action_group_user_delete`. The writer is skipped when the caller has no membership row. *(Corrected in v1.273, F-664: this said the route emits `bcc_hall_left`; no code emits it.)*
 
 #### `POST /bcc/v1/me/halls/:id/primary`
 
@@ -10751,6 +10754,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.281 — 2026-12-15 — behaviour change — a Hall's owner gets a 403 with a reason code on leave, and Hall leaves are rate limited (F-667, F-668)
+
+`DELETE /me/halls/:id/membership` (§4.7):
+- **Owner:** a Hall's owner who tries to leave gets `403 bcc_forbidden` "A Hall's owner cannot leave it.", with `error.data.reason_code: "hall_owner"`. It was a retryable `503 bcc_unavailable`, which told the client to try again. The owner check is the membership read the group leaves already share (`GroupLeaveGuard`).
+- **Rate limit:** 10 leaves per 60 seconds per member, in a bucket of its own, like the plain, holder and delegator group leaves. Over it → `429 bcc_rate_limited`.
+- **Not a member:** a caller with no membership row still gets the 200, without a call to PeepSo.
+- The `503` now means only a failed read or a failed leave, and stays retryable.
+- **Clients:** treat `hall_owner` as final (no retry) and show the owner why. A `429` is retryable after a short wait.
 
 ### v1.280 — 2026-12-15 — headers only — Vary on the public Hall detail and Groups discovery responses (F-666)
 
