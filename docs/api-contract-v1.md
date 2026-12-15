@@ -6766,7 +6766,7 @@ Returns the enabled-chain catalog. Public; consumed by the wallet-link selector.
       "slug": "cosmos",
       "name": "Cosmos Hub",
       "chain_type": "cosmos",
-      "chain_id_hex": null,
+      "chain_id_hex": "",
       "explorer_url": "https://www.mintscan.io/cosmos",
       "native_token": "ATOM",
       "icon_url": "https://…/cosmos.svg"
@@ -6774,10 +6774,10 @@ Returns the enabled-chain catalog. Public; consumed by the wallet-link selector.
     "_meta": { "request_id": "8f3a7b2e9c1d4f6a" }
   }
   ```
-  `chain_id_hex`, `explorer_url`, `native_token` and `icon_url` are `null` when the chain row has no value for that column (the chain table stores an unset value as SQL `NULL`). Treat `null` as "not available" for each; do not assume an EVM-style `chain_id_hex` exists for every chain type.
+  `chain_id_hex`, `explorer_url`, `native_token` and `icon_url` are `null` **or an empty string** when the chain row has no value for that column: the seeder writes an absent value through a `%s` placeholder, which stores `''`, so for example the Cosmos, Polkadot, Solana and NEAR chains return `chain_id_hex: ""`. Treat either as "not available" for each; do not assume an EVM-style `chain_id_hex` exists for every chain type. (`icon_url` is only ever written as a true `NULL`.) A strict-`null` guarantee would be a builder change with its own contract entry.
 - **Errors:** `bcc_rate_limited` 429.
 - **Rate limit:** 30/min/IP.
-- **Cache:** the route sets no `Cache-Control` header, so responses are not HTTP-cached; clients cache them (the frontend holds the catalog in its React Query cache). The server reads the active-chain list from its own object cache and transient.
+- **Cache:** the route sends no `Cache-Control` of its own. A shared cache in front of the site (for example LiteSpeed) may still cache the response, so do not rely on it being uncached; clients cache it themselves (the frontend holds the catalog in its React Query cache). The server reads the active-chain list from its own object cache and transient.
 
 ---
 
