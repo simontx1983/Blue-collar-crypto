@@ -29,7 +29,7 @@ REST endpoints live under two namespaces, by deliberate split:
 
 | Namespace | Purpose | Examples |
 |---|---|---|
-| `/wp-json/bcc/v1/` | Shared cross-plugin **read** API + cross-plugin mutations consumed by bcc-search and the headless frontend | `GET /cards/:type/:id`, `GET /feed`, `GET /users/:handle`, `POST /disputes`, `POST /posts`, `POST /reactions` |
+| `/wp-json/bcc/v1/` | Shared cross-plugin **read** API + cross-plugin mutations consumed by bcc-search and the headless frontend | `GET /cards/:type/:id`, `GET /feed`, `GET /users/:handle`, `POST /disputes`, `POST /posts` |
 | `/wp-json/bcc-trust/v1/` | Trust-engine-internal **mutations** (endorse/revoke/device-fingerprint), OAuth | `POST /endorse`, `POST /revoke-endorsement`, `POST /device-fingerprint`, `GET /github/*`, `GET /x/*` |
 
 The host is the WordPress site. The Next.js app proxies cross-origin via its API client. The split is enforced by convention (see `bcc-trust/app/Domain/Core/Plugin.php::registerRoutes` docblock): new reads → `bcc/v1`; new trust-engine mutations → `bcc-trust/v1`.
@@ -538,15 +538,15 @@ Encodes §O3 + §O3.1. Appears on User view-models.
 - `comparison.kind` is one of: `network_percentile`, `local_peer`. The "friend comparison" variant was cut (§O3.1, deferred list).
 - `comparison` rotates server-side every 24h between the available kinds. If the user has no primary Hall, only `network_percentile` is returned.
 - `comparison` is `null` when the user is too new for a meaningful comparison (server threshold: < 7 days active OR < 5 actions logged).
-- **`rank_progress` is REMOVED (v1.59).** The v1.3 changelog added a `rank_progress` sub-object (`{current_rank, next_rank, percent, remaining_label}`) to this block; it was never consumed by any frontend surface (zero consumers) and died at the Rank redesign Phase 5 cutover. Progression rendering lives exclusively in §2.5 / `GET /bcc/v1/me/progression`. Do not reintroduce it here.
+- **`rank_progress` is REMOVED (v1.59).** The v1.3 changelog added a `rank_progress` sub-object (`{current_rank, next_rank, percent, remaining_label}`) to this block; it was never consumed by any frontend surface (zero consumers) and died at the Rank redesign Phase 5 cutover. Progression rendering lives exclusively in §2.5 (the own-profile `progression` block). Do not reintroduce it here.
 
 ### 2.5 `ProgressionBlock`
 
 **Shape REPLACED at v1.59 (Rank redesign Phase 5).** The canonical
 member-facing Rank progression block. Appears on the **own** User
-view-model (not on others' profiles) AND is served standalone by
-`GET /bcc/v1/me/progression` (§4.8) — same server builder
-(`RankStateService::progressionFor`), identical shape on both surfaces.
+view-model (not on others' profiles) Built by `RankStateService::progressionFor`. *(The standalone
+`GET /me/progression` route was removed in v1.NEXT; the embed is the
+only surface.)*
 
 `member_state` discriminates the two variants. **New Member is an
 account state, NOT a rank** — the catalog has exactly three rungs
@@ -877,7 +877,7 @@ Appears on Feed item view-models and on Card view-models that support reactions.
 
 ⚠ **Correction (v1.78).** This section previously said *"The frontend never derives the kind set from `post_kind` — it reads `kind_grammar`."* That is no longer true, and the staleness is load-bearing rather than cosmetic: the frontend reads **neither**. The `kind_grammar`/`counts`/`viewer_reaction` trio is still hydrated on the wire but is unread by the client, which is precisely why "name a grammar" looked like a sufficient fix for §4.32.15 and is not. The trio remains contract for wire fidelity and for the reactions endpoint's own validation.
 
-**`solid` is the only trust reaction; `vouch`/`stand_behind` are attestations, not reactions.** `solid` is a lightweight ack (powers the "solids" stat) and confers no trust on its own. Vouching for a person/entity is **not a post reaction** — it moved to the trust-attestation layer (§J): the byline **Vouch** toggle and the §J.6 profile actions cast a `vouch` (or `stand_behind`) *attestation* against the target's self-page via `POST /me/attestations`, and those move the trust score through `AttestationScoreSynthesis`. The `vouch` and `stand_behind` **reaction** kinds were retired when vouch relocated to the attestation layer — a `vouch` reaction on `POST /reactions` is now rejected with `bcc_invalid_request`. Do not confuse the retired reaction with the live §J attestation of the same name.
+**`solid` is the only trust reaction; `vouch`/`stand_behind` are attestations, not reactions.** `solid` is a lightweight ack (powers the "solids" stat) and confers no trust on its own. Vouching for a person/entity is **not a post reaction** — it moved to the trust-attestation layer (§J): the byline **Vouch** toggle and the §J.6 profile actions cast a `vouch` (or `stand_behind`) *attestation* against the target's self-page via `POST /me/attestations`, and those move the trust score through `AttestationScoreSynthesis`. The `vouch` and `stand_behind` **reaction** kinds were retired when vouch relocated to the attestation layer — `POST /reactions` itself was removed in v1.NEXT. Do not confuse the retired reaction with the live §J attestation of the same name.
 
 **Shape (trust grammar):**
 
@@ -2863,7 +2863,7 @@ Full User view-model.
   - `trust_score`, `reputation_tier`, `reputation_tier_label`, `is_in_good_standing`, `flags` ← `bcc-trust` services (§A4)
   - `member_state`, `rank`, `rank_label`, `current_rank_label` ← `RankStateService::memberState` over `wp_bcc_trust_rank_state` (v1.59; missing row = New Member, nullable rank fields)
   - `living` ← derived from `peepso_activities` + `bcc_trust_score_events` (§A4 owns)
-  - `progression` ← `RankStateService::progressionFor` (§2.5 — same builder as `GET /me/progression`, §4.8)
+  - `progression` ← `RankStateService::progressionFor` (§2.5)
   - `capabilities` ← `RankStateService::capabilitiesBlock` (§2.6; replaced `feature_access` at v1.59)
   - `wallets` ← `bcc_wallet_links`
   - `vouched_by_watched_count` / `top_vouchers` *(v1.145, F-340 — the trust header's vouch line)* ← active **`vouch`** attestations on this member's profile (`target_kind = user_profile`; a "back" / `stand_behind` is NOT counted). Only vouches the public attestation roster also shows: the attestor exists and is not suspended. A voucher who hid their real name **counts** (the roster lists them) and appears in `top_vouchers` as `@handle`.
@@ -2877,9 +2877,9 @@ Full User view-model.
   the cards endpoint returns), `standing` (`{is_in_good_standing,
   since_label, facts}`), `identity_meta` (label/value strip),
   `stats` (platform-tagged stats strip), `shift_log` (`{days,
-  summary, month_ticks}` — note: differs from the standalone
-  `/users/:handle/shift-log` shape which is tuned for the grid-only
-  consumer), `activity_breakdown` (five-bucket §N9 breakdown),
+  summary, month_ticks}` — the standalone
+  `/users/:handle/shift-log` route was removed in v1.NEXT; this is the
+  only shift-log surface), `activity_breakdown` (five-bucket §N9 breakdown),
   `live_shift` (recent-activity events for the hero panel), `tabs`
   (counts strip). `reviews` and `disputes` ship as empty arrays in
   V1; lazy-load list endpoints for those tabs land in V1.5.
@@ -2904,35 +2904,6 @@ Full User view-model.
   (`counts.reviews_written`; `hidden` honors `reviews_hidden` for
   non-self viewers). Key union: `watching | reviews | written |
   activity | disputes | network`.
-
-#### `GET /bcc/v1/users/:handle/shift-log`
-
-52-week activity grid ([glossary §5 Shift Log](glossary.md#5-surfaces-places-in-the-ui)).
-
-- **Auth:** Anonymous OR Bearer (privacy-filtered)
-- **Path:** `handle`
-- **Query:** `weeks` (optional, default 52, max 104 — **refused above 104**, not clamped)
-- **Errors:** `bcc_not_found` (handle missing) · `bcc_invalid_request` **400** (`weeks` outside 1–104, or not a whole number) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.91)* — the owner's `profile_visibility` does not admit this viewer, **or the account is suspended** *(v1.112)*. ⚠ This cap is **104**, not the 50 the list routes carry; enforcing a shared number here would halve a documented two-year window.
-- **Response 200:**
-  ```json
-  {
-    "weeks": 52,
-    "as_of": "2026-04-27T14:30:00Z",
-    "cells": [
-      { "date": "2026-04-26", "count": 4, "intensity": "high",   "kinds": ["review", "vouch", "pull"] },
-      { "date": "2026-04-25", "count": 1, "intensity": "low",    "kinds": ["pull"] },
-      { "date": "2026-04-24", "count": 0, "intensity": "none",   "kinds": [] }
-    ],
-    "totals_by_kind": {
-      "pull": 38, "review": 8, "vouch": 47, "stand_behind": 3, "dispute_signed": 1, "post": 24
-    }
-  }
-  ```
-- **Rate limit:** 30/min/viewer
-- **Cache:** `Cache-Control: private, max-age=300` · `Vary: Authorization, Cookie` *(changed in v1.91 — was `public, max-age=300, stale-while-revalidate=600`)*
-  - ⚠ **This had to change with the gate, not after it.** Once the route can answer 403 for one viewer and 200 for another, a shared cache holding one viewer's 200 would replay it to viewers the gate refused — a worse leak than the ungated read being closed. The 300s window made this the most exposed of the three routes whose header moved. `Vary: Authorization` alone is insufficient: the owner/admin/friend distinctions turn on the session, and two signed-in viewers can look identical to a shared cache.
-- **Mapping:** `peepso_activities` aggregated by day, server-side bucketed; `intensity` computed server-side (`none`, `low`, `med`, `high`, `peak`) — frontend just renders the class.
-  - 📌 *Editorial, v1.91:* this block carried **two** `**Errors:**` lines (one before the 200 sample, one after), listing different sets. They are folded into the single line above rather than a third being added.
 
 #### `GET /bcc/v1/members`
 
@@ -4393,30 +4364,6 @@ so a runtime label override would desync the two surfaces.
   Level behaviour). Demotions persist quietly with **no** celebration
   (§E2 / §O1.2 — negative events never fire a Heavy toast).
 
-#### `GET /bcc/v1/me/progression`
-
-The canonical member-facing Rank progression surface (v1.59, Rank
-redesign Phase 5). Returns the §2.5 `ProgressionBlock` — the SAME
-server builder as the §3.1 own-profile `progression` embed
-(`RankStateService::progressionFor`), exposed standalone so progression
-surfaces can refresh without re-fetching the full profile.
-
-- **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
-  Each member sees ONLY their own progression — there is no third-party
-  variant of this route.
-- **Response 200:** the §2.5 block under the standard `data` envelope —
-  the `member_state: "ranked"` variant (rank math) or the
-  `member_state: "new_member"` variant (§5.2 readiness view).
-- **Errors:** `bcc_unauthorized` 401
-- **Cache:** `Cache-Control: private, no-store`
-- **Mapping:** `MeProgressionEndpoint::handle` →
-  `RankStateService::progressionFor` (assessment via
-  `RankPromotionEngine::assess`; quest checklist via the quest-progress
-  service — guidance only, no power fields per D-1). The plan-§22.2
-  do-not-expose list holds by construction: no per-action point
-  formulas, no fraud/IP/device/cluster signals, no other member's
-  weights.
-
 #### `GET /bcc/v1/me/validator-pages`
 
 The operator dashboard's only data source: every validator page the
@@ -4853,7 +4800,7 @@ Groups vertical — separate cache + rate-limit bucket. Returns PeepSo group row
 
 ### 4.10 Notifications (§I1)
 
-Three endpoints: list, unread-count, mark-read. Backs the SiteHeader bell.
+Two endpoints: list, mark-read. Backs the SiteHeader bell.
 
 PeepSo's `peepso_notifications` table is the storage layer (§I1 "extend, don't replace"); BCC writes through `PeepSoNotificationWriter` (bcc-core) and reads through `NotificationRepository` scoped to `not_module_id = BCC_NOTIFICATION_MODULE_ID` (= 9000). Reads bypass PeepSo's own `get_by_user` query because that path post_type-filters against `peepso-post`/`peepso-comment`/... and would silently drop BCC rows whose external_id points at non-allowlisted post types.
 
@@ -4915,19 +4862,6 @@ Cursor-paginated newest-first list.
 - **Cache:** `Cache-Control: private, no-store`
 - **Mapping:** `NotificationRepository::findForUser($userId, $limit + 1, $beforeId)` — fetches one extra row to compute `has_more` without a separate `COUNT(*)`. Rows with unknown / corrupt `not_type` are filtered server-side rather than surfaced as "Unknown."
 
-#### `GET /bcc/v1/me/notifications/unread-count`
-
-Drives the bell badge.
-
-- **Auth:** Bearer (required)
-- **Response 200:**
-  ```json
-  { "unread_count": 3 }
-  ```
-- **Errors:** `bcc_unauthorized`
-- **Cache:** `Cache-Control: private, no-store`. Frontend polls every 60s + on window focus.
-- **Mapping:** `SELECT COUNT(*) FROM peepso_notifications WHERE not_user_id = ? AND not_module_id = 9000 AND not_read = 0`.
-
 #### `POST /bcc/v1/me/notifications/mark-read`
 
 Single, several, or all, in one route.
@@ -4955,7 +4889,6 @@ Notifications are dispatched by `NotificationDispatcher` (sync subscribers, try/
 
 | Event | Recipient | Skipped when |
 |---|---|---|
-| `bcc_reaction_added` | author of the reacted-to post | actor === author |
 | `bcc_review_published` | page owner via `PageOwnerResolver` | author === page owner |
 | `bcc_card_watched` (legacy `bcc_card_watched`) | the followee user | viewer === followee (impossible from the watchlist UI, defensive) |
 | `bcc_rank_awarded` | the recipient (self-notification) | rank label not in catalog |
@@ -5865,7 +5798,7 @@ Paginated message history. `{id}` is either the conversation root msg id OR any 
 - `is_inline_notice` is `true` for system rows (`peepso-message-notic` post_type) — "Phillip joined the conversation," "Admin left." Frontend renders these with an austere centered treatment (no avatar, no bubble).
 - `sender_blocked_by_viewer` (v1.87) — `true` when the viewer has blocked that message's author. **Always present.**
 - ⚠ **When it is `true`, `body` is the fixed string `Message from someone you have blocked`, NOT the real text** (v1.87). `id`, `author`, `posted_at` and `is_inline_notice` are unaffected. The real text is reachable only through `GET …/messages/{message_id}/reveal` below, on an explicit per-message request — so a blocked sender's words never enter the viewer's browser unless the viewer asks for them. See **Blocked senders** below for why this changed within v1.87's own development.
-- **Side effect:** marks every unread message in the conversation as viewed for the viewer (`mrec_viewed = 1`). Equivalent to a `POST /me/conversations/{id}/read` riding on the same request — keeps the typical "open thread → mark read" flow to one round-trip. **Not** on a `bcc_unavailable` response: a thread that could not be read is not marked read and the unread badge is not decremented (v1.135).
+- **Side effect:** marks every unread message in the conversation as viewed for the viewer (`mrec_viewed = 1`). This is the only way a thread is marked read (the separate `POST /me/conversations/{id}/read` route was removed in v1.NEXT), which keeps the typical "open thread → mark read" flow to one round-trip. **Not** on a `bcc_unavailable` response: a thread that could not be read is not marked read and the unread badge is not decremented (v1.135).
 - **Errors:** `bcc_unauthorized 401`, `bcc_not_found 404`, `bcc_unavailable 503` (since v1.135, F-300: the messages could not be read; retryable — render an error with retry, **not** "No messages yet". Before, a failed read answered an empty `items` and still marked the thread read).
 - **Cache:** `private, no-store`.
 
@@ -5920,26 +5853,6 @@ Append a message to an existing conversation.
   ```
 - **Errors:** as for `POST /me/conversations`, plus `bcc_not_found 404` when the conversation is missing or the viewer isn't a participant. The privacy gates (chat_enabled, friends_only, blocks) also re-run against the OTHER participant of a 1-on-1 — so a recipient who flipped their chat_friends_only mid-thread blocks subsequent replies even though the conversation already exists.
 - **Cache:** `no-store`.
-
-#### `POST /bcc/v1/me/conversations/{id}/read`
-
-Explicitly mark a conversation viewed without fetching the thread. Used by the inbox "mark read" affordance and as the idempotent receipt for clients that scroll past unread without opening.
-
-- **Auth:** required + viewer must be a participant.
-- **Body:** none.
-- **Response 200:** `{ "ok": true }`
-- **Errors:** `bcc_unauthorized 401`, `bcc_not_found 404`.
-- **Cache:** `no-store`.
-
-#### `GET /bcc/v1/me/messages/unread-count`
-
-Slim header-badge endpoint — returns the total count of conversations with unread messages for the viewer. Muted conversations and conversations involving deleted users are excluded, and as of v1.87 so are messages whose author the viewer has blocked.
-
-⚠ The muted and deleted-user exclusions were previously inherited by wrapping PeepSo's own helper. v1.87 replaced that wrapper with BCC-owned SQL, because the helper exposes no filter and the blocked-sender exclusion could not be applied from outside it. Both exclusions are reproduced deliberately and remain contract. The count is **conversation-level**: a conversation holding one unread message from a blocked sender and one from anybody else still counts once.
-
-- **Auth:** required.
-- **Response 200:** `{ "count": 3 }`
-- **Cache:** `private, no-store`. Polled by the frontend's `useUnreadMessageCount` hook with adaptive cadence (5s active / 30s idle, mirroring PeepSo's `peepsomessages.js`).
 
 #### `GET /bcc/v1/me/queued-messages` (v1.54)
 
@@ -6525,7 +6438,7 @@ Set new display order for the viewer's selections.
 
 ### 4.22 User endorsements — given direction (§J.6)
 
-Public read of pages a specific user has endorsed. The inverse of the attestation roster (which shows attestations RECEIVED by a user via `GET /entities/user_profile/:id/attestations`). Same row shape as `/endorsements/mine`; the per-handle public read shares the server-side hydration helper (`EndorsementService::hydrateEndorsementItems`) with the auth-only `/mine` endpoint so both surfaces emit identical row shapes — single source of trust per §A4.
+Public read of pages a specific user has endorsed. The inverse of the attestation roster (which shows attestations RECEIVED by a user via `GET /entities/user_profile/:id/attestations`). The row shape is hydrated server-side by `EndorsementService::hydrateEndorsementItems`. *(The caller's own `GET /endorsements/mine` and `/endorsements/mine/stats` were removed in v1.NEXT.)*
 
 Anonymous-readable per §J trust-graph doctrine: attestation data is public-by-design. The per-page endorser list is already public via the entity card; this endpoint is the same data sliced by user.
 
@@ -7582,35 +7495,9 @@ A client must not sum or blend them.
   irreversibly destroy the numbers. The 48-hour de-duplication sidecar is
   unaffected and expires on its own.
 
-#### `POST /bcc/v1/reactions`
-
-Set / replace the viewer's reaction on a feed item. Idempotent on same-kind set; swap on different-kind. Returns the §2.11 `ReactionState` block so the response patches the feed cache directly.
-
-- **Auth:** required (in-handler). Anonymous → `bcc_unauthorized 401`.
-- **Body (JSON):** `feed_id` (string, **required**) — the opaque `feed_<act_id>` string the feed emitted (clients round-trip it; bad prefix/tail → `bcc_invalid_request`) · `reaction` (string, **required**) — a kind from `ReactionGrammarMap::allKnownKinds()` (trust: `solid`; social: `like|love|haha|wow|fire`). The kind MUST belong to the **post's** grammar (cross-grammar is rejected). `vouch`/`stand_behind` are attestations (§J), not reaction kinds — sending them here returns `bcc_invalid_request`.
-- **Rate limit:** 60/min/user (key `react`).
-- **Response 200 (§2.11 `ReactionState`):** `{ "kind_grammar": "trust", "counts": { "solid": 14 }, "viewer_reaction": "solid" }` — `counts` zero-filled for the post's grammar; `viewer_reaction` kind or `null`.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (bad `feed_id`; cross-grammar) · `bcc_permission_denied` 403 (group-scoped post, non-member — read but not react) · `bcc_unavailable` 503 (reaction types not seeded) · `bcc_internal_error` 500 (writer failed)
-- **Side effects:** `bcc_reaction_added` on the §A3 bus (notification dispatch + first-action listener + future analytics). *(v1.28 correction: the former `post_vouch` endorsement side effect was retired with the vouch relocation — a `vouch` REACTION is engagement chrome only; the score-bearing vouch is the per-author byline toggle via `/me/attestations`.)*
-- **Cache:** `no-store`.
-- **Mapping:** `ReactionsEndpoint::setReaction` (route `ReactionsEndpoint.php:78`) → bcc-core `PeepSoReactionWriter`. FE `reaction-endpoints.ts:setReaction`.
-
-#### `DELETE /bcc/v1/reactions/:feed_id`
-
-Remove the viewer's reaction. Idempotent — removing when nothing is set is a no-op returning the current §2.11 state.
-
-- **Auth:** required (in-handler). Anonymous → `bcc_unauthorized 401`.
-- **Path:** `feed_id` (string, `feed_<act_id>`; route pattern `[a-z0-9_]+`).
-- **Rate limit:** 60/min/user (shared `react` budget).
-- **Response 200:** §2.11 `ReactionState` for the post's grammar (`viewer_reaction` typically `null`).
-- **Errors:** same as `POST /reactions` minus cross-grammar — `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 · `bcc_permission_denied` 403 · `bcc_internal_error` 500
-- **Side effects:** none (removes the reaction row only).
-- **Cache:** `no-store`.
-- **Mapping:** `ReactionsEndpoint::removeReaction` (route `ReactionsEndpoint.php:105`). FE `reaction-endpoints.ts:removeReaction`.
-
 #### `POST /bcc/v1/feed/:id/stoke` · `DELETE /bcc/v1/feed/:id/stoke`
 
-Stoke — the forge-fire engagement toggle (v1.33 backfill). X-"like" model: one stoke per person per post; POST sets it, DELETE clears it, both **idempotent**. Stoke is NOT a §2.11 reaction-kind write — it is backed by its own `wp_bcc_trust_stokes` table (`StokeRepository`), not `peepso_reactions` — but it shares the surrounding architecture: same throttle pattern, same group-privacy interaction gate as `/reactions`, same event-emission convention. **Cosmetic for trust** — never writes `bcc_trust_scores`.
+Stoke — the forge-fire engagement toggle (v1.33 backfill). X-"like" model: one stoke per person per post; POST sets it, DELETE clears it, both **idempotent**. Stoke is NOT a §2.11 reaction-kind write — it is backed by its own `wp_bcc_trust_stokes` table (`StokeRepository`), not `peepso_reactions` — but it shares the surrounding architecture: same throttle pattern, same group-privacy interaction gate as the other engagement writes, same event-emission convention. **Cosmetic for trust** — never writes `bcc_trust_scores`.
 
 - **Auth:** required (in-handler). Anonymous → `bcc_unauthorized 401`.
 - **Path:** `id` (int — raw activity id, same as `GET /feed/:id`).
@@ -7619,7 +7506,7 @@ Stoke — the forge-fire engagement toggle (v1.33 backfill). X-"like" model: one
   - `heat_stage` (int, ≥ 1) — the post's aggregate stoke heat tier
   - `viewer_has_stoked` (bool)
   - `stoke_count` (int) — public total
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`, same posture as `/reactions`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`, same posture as the other engagement writes) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** none (toggles the stoke row only).
 - **Cache:** `no-store`.
 - **Mapping:** `StokeEndpoint::addStoke` / `removeStoke` → `StokeRepository`. FE `stoke-endpoints.ts`.
@@ -7692,7 +7579,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 
 #### `POST /bcc/v1/feed/:id/helpful` · `DELETE /bcc/v1/feed/:id/helpful`
 
-**Mark helpful** on a post — the deliberate §9.2 endorsement route, NOT a cosmetic reaction. X-"like" model: one mark per person per act; POST sets it, DELETE clears it, both **idempotent**. Backed by its own `wp_bcc_trust_helpful_marks` table (`HelpfulMarkRepository`), deliberately separate from `/reactions` (PeepSo-cosmetic) and `/stoke` (cosmetic feed heat) so the §8.5 line stays sharp: cosmetic reactions carry **no** Rank weight, this mark does. A **credible** marker's mark (Apprentice+ rank AND Trust tier Neutral+ AND not suspended AND not fraud-blocked, §9.2) mints Rank `helping` evidence for the **content author** (server-side, off the `bcc_helpful_mark_added` event); self-marks and non-credible marks are recorded but mint no evidence. Same throttle + group-privacy gate as `/stoke`.
+**Mark helpful** on a post — the deliberate §9.2 endorsement route, NOT a cosmetic reaction. X-"like" model: one mark per person per act; POST sets it, DELETE clears it, both **idempotent**. Backed by its own `wp_bcc_trust_helpful_marks` table (`HelpfulMarkRepository`), deliberately separate from `/stoke` (cosmetic feed heat) so the §8.5 line stays sharp: cosmetic reactions carry **no** Rank weight, this mark does. A **credible** marker's mark (Apprentice+ rank AND Trust tier Neutral+ AND not suspended AND not fraud-blocked, §9.2) mints Rank `helping` evidence for the **content author** (server-side, off the `bcc_helpful_mark_added` event); self-marks and non-credible marks are recorded but mint no evidence. Same throttle + group-privacy gate as `/stoke`.
 
 - **Auth:** required (in-handler). Anonymous → `bcc_unauthorized 401`.
 - **Path:** `id` (int — raw activity id, same as `GET /feed/:id`).
@@ -7958,9 +7845,9 @@ Paginated NFT collection gallery for a creator page (`/c/[slug]`). **Supersedes 
 
 ### 4.30 Disputes (file / community vote) & received endorsements
 
-The vote-dispute system (owner files a dispute against a downvote → an **open community vote** on the meaningful-voting poll engine decides it → the verdict resolves async), plus the endorsement read direction. Rank Phase 6 (owner decision D-7) retired the §D5 five-member peer panel: there is no panelist selection, no panel queue, and no participation credit. Any eligible member (Apprentice+ · Trust Neutral+ · not a party · not fraud-blocked) may vote `uphold`/`reject`; the poll closes on **dual quorum (10 counted voters AND 7.5 counted effective weight) + 60% effective-weight majority**, no earlier than day 7, or Inconclusive at day 90. Dispute endpoints live in `DisputeController`; the endorsement reads live in `UserEndorsementsEndpoint`.
+The vote-dispute system (owner files a dispute against a downvote → an **open community vote** on the meaningful-voting poll engine decides it → the verdict resolves async), plus the endorsement read direction. Rank Phase 6 (owner decision D-7) retired the §D5 five-member peer panel: there is no panelist selection, no panel queue, and no participation credit. Any eligible member (Apprentice+ · Trust Neutral+ · not a party · not fraud-blocked) may vote `uphold`/`reject`; the poll closes on **dual quorum (10 counted voters AND 7.5 counted effective weight) + 60% effective-weight majority**, no earlier than day 7, or Inconclusive at day 90. Dispute endpoints live in `DisputeController`; the endorsement read lives in `UsersEndpoint`.
 
-> **Envelope note (corrected v1.75 — the v1.23 "unenveloped" claim was never true on the wire):** dispute endpoints emit the canonical `{ data, _meta }` envelope via `ApiResponse::ok`/`error`. The legacy `DisputeController` routes use bare (non-`bcc_`-prefixed) error codes; the Phase 6 `/disputes/:id/vote` trio uses `bcc_dispute_vote_*` codes. The two `/endorsements/mine*` reads build their payloads via raw `rest_ensure_response([...])`, but the global `Envelope` filter (`rest_post_dispatch`, priority 999) wraps every `/bcc/v1/` response lacking envelope markers — so the **wire** shape is the standard `{ data: { items, total }, _meta }` on success and `{ error: {...} }` on failure, same as every other route (wire-verified 2026-08-06). Residual quirk, fixed in the 2026-08-06 sweep: the throttle denial used to return a bare `{message}` body that the wrapper *success*-wrapped under HTTP 429; it now returns the canonical error shape with the bare `rate_limited` code (the legacy routes' convention above; the frontend's dispute view keys on it), so the 429 carries `{ error: {...} }` and the `retry_after_seconds` injection engages. *(Corrected v1.217: this note used to name the code `bcc_rate_limited`; the wire has always sent `rate_limited`.)* The admin-only `POST /disputes/:id/resolve` (force-resolve) and `GET /disputes/health` are **internal** and intentionally undocumented (allowlisted).
+> **Envelope note (corrected v1.75 — the v1.23 "unenveloped" claim was never true on the wire):** dispute endpoints emit the canonical `{ data, _meta }` envelope via `ApiResponse::ok`/`error`. The legacy `DisputeController` routes use bare (non-`bcc_`-prefixed) error codes; the Phase 6 `/disputes/:id/vote` trio uses `bcc_dispute_vote_*` codes. The per-handle endorsements read builds its payload via raw `rest_ensure_response([...])`, but the global `Envelope` filter (`rest_post_dispatch`, priority 999) wraps every `/bcc/v1/` response lacking envelope markers — so the **wire** shape is the standard `{ data: { items, total }, _meta }` on success and `{ error: {...} }` on failure, same as every other route (wire-verified 2026-08-06). Residual quirk, fixed in the 2026-08-06 sweep: the throttle denial used to return a bare `{message}` body that the wrapper *success*-wrapped under HTTP 429; it now returns the canonical error shape with the bare `rate_limited` code (the legacy routes' convention above; the frontend's dispute view keys on it), so the 429 carries `{ error: {...} }` and the `retry_after_seconds` injection engages. *(Corrected v1.217: this note used to name the code `bcc_rate_limited`; the wire has always sent `rate_limited`.)* The admin-only `POST /disputes/:id/resolve` (force-resolve) and `GET /disputes/health` are **internal** and intentionally undocumented (allowlisted).
 
 #### `POST /bcc/v1/disputes`
 
@@ -8043,41 +7930,6 @@ The viewer's C10-safe state of a dispute's community vote. **Open poll: windows 
 - **Errors:** `bcc_dispute_vote_not_found` 404 (dispute missing, or a panel-era terminal dispute that never had a poll). No throttle on the GET.
 - **Cache:** `Cache-Control: private, no-store`.
 - **Mapping:** `DisputeController::get_dispute_vote` (route `DisputeController.php:63`) → `DisputeVoteService::viewerState` → `PollService::viewerState` (+ closed tally from the persisted closure audit).
-
-#### `GET /bcc/v1/endorsements/mine`
-
-The endorsements the caller authored, hydrated to the shared §J.6 row shape (the same `given`-direction read as §4.22's per-handle public endpoint — single source per §A4).
-
-> **Direction note:** despite the "received" framing, the underlying read is `EndorsementService::getUserEndorsements` = endorsements the caller *authored*. There is no separate "endorsements I received" query behind this route. The genuine received-by-a-user roster is the attestation roster (`GET /entities/user_profile/:id/attestations`, §4.20/§J.6).
->
-> **v1.28 source note:** attestation-backed — same repoint as §4.22 (active `vouch` attestations authored by the caller; legacy table dropped). Response shape, the UNENVELOPED root, and the `/mine/stats` sibling are all byte-stable.
-
-- **Auth:** Bearer **required** (`is_user_logged_in() && Permissions::is_not_suspended()`).
-- **Query:** `limit` (optional, default 20, min 1, max 50)
-- **Response 200 (UNENVELOPED — `{items,total}` at the document root, no `data`/`_meta`):**
-  ```json
-  { "items": [ { "id": 142, "page_id": 4521, "page_title": "…", "page_url": "https://…", "avatar_url": "https://…", "trust_score": 67, "tier": "trusted", "weight": 1.25, "context": "general", "reason": "…|null", "created_at": "…" } ], "total": 1 }
-  ```
-  Identical row shape to §4.22 (`EndorsementService::hydrateEndorsementItems`). `trust_score` `null` when the page has no read-model row; `tier` `unavailable` likewise. `total` = count of items returned (capped by `limit`), NOT a paginated grand total.
-- **Errors:** `bcc_rate_limited` **429** (the standard error envelope; *doc corrected v1.199*: this line said a bare `{ "message": … }`, which the 2026-08-06 sweep retired, see the envelope note in §4.30) · `bcc_unavailable` **503** *(v1.199, F-421)* when the vouches could not be read: *"Vouches are temporarily unavailable. Please try again."*, `private, no-store`, no `items`. Before, that answered `items: []`, `total: 0` · anonymous/suspended → WP `rest_forbidden` 401/403.
-- **Rate limit:** 30 / 60s, bucket `endorsements_mine`.
-- **Cache:** not set by the handler (treat as `no-store`).
-- **Mapping:** `UserEndorsementsEndpoint::getMine` (route `UserEndorsementsEndpoint.php:35`) → `EndorsementService::getUserEndorsements`. FE shares the §4.22 `UserEndorsementsResponse` type.
-
-#### `GET /bcc/v1/endorsements/mine/stats`
-
-Aggregate stats over the caller's authored endorsements. Powers the endorsements-tab summary strip.
-
-- **Auth:** Bearer **required** (`is_user_logged_in() && Permissions::is_not_suspended()`).
-- **Response 200 (UNENVELOPED — raw service array at the document root):**
-  ```json
-  { "user_id": 412, "total_endorsements_given": 27, "unique_pages_endorsed": 5, "recent_endorsements": [ /* up to 5 raw EndorsementWithPage rows — opaque */ ], "endorsement_weight_avg": 1.18, "last_endorsement": "2026-05-15 14:23:47" }
-  ```
-  `unique_pages_endorsed` counts distinct pages within the 10 most-recent only (not lifetime distinct). `recent_endorsements` are raw repository rows (NOT the hydrated §J.6 shape — treat as opaque). `endorsement_weight_avg` floors to `1.0` when no positive average. `last_endorsement` `null` when none.
-- **Errors:** `bcc_rate_limited` **429** (the standard error envelope; *doc corrected v1.199*, as for `/endorsements/mine`) · `bcc_unavailable` **503** *(v1.199, F-421)* when the vouches could not be read: same message and `private, no-store`, no stats. Before, that answered zeroed stats (`total_endorsements_given: 0`) · anonymous/suspended → WP forbidden.
-- **Rate limit:** 30 / 60s, bucket `endorsements_mine_stats`.
-- **Cache:** not set by the handler (treat as `no-store`).
-- **Mapping:** `UserEndorsementsEndpoint::getMineStats` (route `UserEndorsementsEndpoint.php:51`) → `EndorsementService::getUserEndorsementStats`.
 
 ### 4.31 Collection stances (waitlist / spam) — v1.32
 
@@ -10721,7 +10573,6 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
     Returns `{items: [{id, slug, name, color, icon_url}, ...]}`
     from `ChainRepository::getActive()`. `Cache-Control: public,
     max-age=3600` (the chain registry changes rarely).
-  - `POST /reactions` accepts the trust kind `'solid'` plus the social kinds `'like' | 'love' | 'haha' | 'wow' | 'fire'`. (`vouch`/`stand_behind` were retired as reaction kinds — they're attestations, §J.) Routes through bcc-core's `PeepSoReactionWriter` (single-graph rule). Throttled at 60/minute per viewer. Returns the post-mutation `{counts, viewer_reaction}` shape so the frontend patches its cache without a feed refetch. `DELETE /reactions/:feed_id` also registered. **Group-membership gate (v1.24):** a reaction on a group-scoped post (parent carries `peepso_group_id` post-meta) requires active group membership; non-members get `bcc_permission_denied 403`. Applies to both `POST /reactions` and `DELETE /reactions/:feed_id`. This mirrors the existing comment-create gate (§4.13 `POST /posts/:feed_id/comments`, which enforces the same membership requirement — note that the comment path returns `bcc_forbidden 403` for the analogous refusal).
   - Bonus: `DELETE /me/reviews/:id` is also live and routes through `PostsService::removeReview`.
 - **Onboarding endpoints** — all four fully wired:
   - `POST /auth/signup` — email / password / handle account creation. Rate-limited; validates handle availability; maps `db_insert_error` race conditions to `bcc_conflict`/409.
@@ -10734,9 +10585,8 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
   - `GET /cards/search` — top-N suggestions for the §G1 nav-bar autocomplete. Internally fans out via `rest_do_request` — pages always, plus the groups + users verticals in All scope (v1.70) — and merges the normalized rows (stored page type → card_kind, route prefix per kind; community/member rows from their verticals) into the `SearchSuggestion` shape per §A2 under the 12-item cap.
 - **Notifications endpoints (§I1)** — fully wired:
   - `GET /me/notifications` — cursor-paginated list scoped to `not_module_id = BCC_NOTIFICATION_MODULE_ID` (= 9000). Server-rendered messages + server-built `link` per type per §A2.
-  - `GET /me/notifications/unread-count` — drives the bell badge; frontend polls 60s + on window focus.
   - `POST /me/notifications/mark-read` — single (`{id: N}`) + bulk (`{}`) in one route. Idempotent.
-  - `NotificationDispatcher` subscribes to `bcc_reaction_added`, `bcc_review_published`, `bcc_card_watched` (and its legacy alias `bcc_card_watched` during the §1.1.1 deprecation window), `bcc_rank_awarded`. Writes through `PeepSoNotificationWriter` (bcc-core) — single-graph rule per §I1. The `bcc_reaction_added` event is emitted by `ReactionsEndpoint` for this subscriber (its subscriber-less `bcc_reaction_removed` twin was pruned in v1.69).
+  - `NotificationDispatcher` subscribes to `bcc_review_published`, `bcc_card_watched` (and its legacy alias `bcc_card_watched` during the §1.1.1 deprecation window), `bcc_rank_awarded`. Writes through `PeepSoNotificationWriter` (bcc-core) — single-graph rule per §I1. *(The `bcc_reaction_added` subscription was removed in v1.NEXT: its only emitter, `POST /reactions`, no longer exists.)*
 - **Celebrations endpoints (§O1.2 out-of-band path)** — fully wired:
   - `GET /me/celebrations/pending` — reads the single-slot `wp_usermeta.bcc_pending_celebration` stash. Frontend polls 60s + on window focus.
   - `POST /me/celebrations/consume` — clears the stash. Idempotent.
@@ -10754,6 +10604,24 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-15 — removal — nine unused routes removed
+
+Ships with bcc-trust #1004. No shape or status change to any remaining route.
+
+Nothing in the product called these routes. Each has a live replacement:
+
+- **`GET /me/messages/unread-count`** and **`GET /me/notifications/unread-count`** → the `messages_unread` and `notifications_unread` fields of `GET /me/badges` (§4.27).
+- **`POST /me/conversations/{id}/read`** → `GET /me/conversations/{id}/messages` already marks the thread viewed for the caller (§4.19).
+- **`GET /me/progression`** → the `progression` block on the own-profile view-model (§2.5).
+- **`GET /users/:handle/shift-log`** → the `shift_log` block on the own-profile view-model (§2.5).
+- **`GET /endorsements/mine`** and **`GET /endorsements/mine/stats`** → the per-handle `GET /users/:handle/endorsements` (§4.22). The stats read has no replacement.
+- **`POST /reactions`** and **`DELETE /reactions/:feed_id`** → none. Stoke (§4.28) and mark-helpful remain the engagement writes. The `ReactionState` view-model (§2.11) is unchanged.
+
+A removed route now answers `404 rest_no_route`.
+
+- **Bell pipeline:** the `bcc_reaction_added` event had `POST /reactions` as its only emitter, so the "reacted to your post" bell cannot be created any more. The bell type and its preference stay in the registry; no existing bell changes.
+- **Clients:** no change needed. The frontend calls none of the nine.
 
 ### v1.281 — 2026-12-15 — behaviour change — a Hall's owner gets a 403 with a reason code on leave, and Hall leaves are rate limited (F-667, F-668)
 
