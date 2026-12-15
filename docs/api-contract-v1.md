@@ -6755,7 +6755,7 @@ session-scoped `GET /bcc/v1/wallets`. See
 
 #### `GET /bcc/v1/chains`
 
-Returns the enabled-chain catalog. Public; consumed by the wallet-link selector and the §N8 claim chain dropdown.
+Returns the enabled-chain catalog. Public; consumed by the wallet-link selector.
 
 - **Auth:** Anonymous.
 - **Response 200:** standard `{ data, _meta }` envelope where `data` is an array of chain records.
@@ -6774,8 +6774,10 @@ Returns the enabled-chain catalog. Public; consumed by the wallet-link selector 
     "_meta": { "request_id": "8f3a7b2e9c1d4f6a" }
   }
   ```
+  `chain_id_hex`, `explorer_url`, `native_token` and `icon_url` are `null` when the chain row has no value for that column (the chain table stores an unset value as SQL `NULL`). Treat `null` as "not available" for each; do not assume an EVM-style `chain_id_hex` exists for every chain type.
 - **Errors:** `bcc_rate_limited` 429.
 - **Rate limit:** 30/min/IP.
+- **Cache:** the route sets no `Cache-Control` header, so responses are not HTTP-cached; clients cache them (the frontend holds the catalog in its React Query cache). The server reads the active-chain list from its own object cache and transient.
 
 ---
 
