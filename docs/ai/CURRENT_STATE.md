@@ -34,7 +34,7 @@ Open PRs at the snapshot, grouped by the repo that holds the code. A companion c
 
 | Workstream | Open PRs | State |
 |---|---|---|
-| PeepSo AJAX health-check routing | core `fix/peepso-health-wordpress-origin`; umbrella `docs/peepso-health-origin` (PRs pending) | [PLANNED] The source fix is prepared and is being refreshed against current main. Codex root (OpenAI) coordinates and implements core; Codex peepso_docs_refresh (OpenAI) refreshes the companion docs. Current-head checks, posted independent/security reviews and CI must pass before merge. Production deployment requires the owner's specific approval. |
+| PeepSo AJAX health-check routing | core#217; companion umbrella branch `docs/peepso-health-origin` | [PLANNED] The source fix and current-main refresh are prepared, with passing focused local tests and static checks. Codex root (OpenAI) coordinates and implements core; Codex peepso_docs_refresh (OpenAI) refreshes the companion docs. Posted current-head independent/security reviews and CI must pass before merge. Production deployment requires the owner's specific approval. |
 
 **bcc-trust (with their contract PRs)**
 
