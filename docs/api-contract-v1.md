@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.281 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.282 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -4791,7 +4791,7 @@ Users vertical — separate cache + rate-limit bucket from project search so the
 - **Query:**
   - `q` (string) — 2..100 chars (`QueryQualityGate` shared with project search). Over 100 chars → `rest_invalid_param` 400 (v1.47).
   - `limit` (int, optional) — default 20, capped at 50
-- **Matching (since v1.128, F-302):** a member is returned when `q` matches their **display name or current @handle only** (bcc-trust's shared member matcher, also used by `/members` and the @-mention picker). Never the login, the email or a first/last name, and a hidden real name matches by handle only; the query is never passed to PeepSo's own search. Every candidate still passes PeepSo's privacy filter set (bans, profile level, blocks, hidden-from-listing). Retired handles are not searchable. Without bcc-trust active the endpoint returns no results.
+- **Matching (since v1.128, F-302):** a member is returned when `q` matches their **display name or current @handle only** (bcc-trust's shared member matcher, also used by `/members` and the @-mention picker). Never the login, the email or a first/last name, and a hidden real name matches by handle only; the query is never passed to PeepSo's own search. Every candidate still passes PeepSo's privacy filter set (bans, profile level, blocks, hidden-from-listing). Retired handles are not searchable. A leading `@` in `q` is ignored and matching ignores case and Latin accents, so `@alice` finds `alice` and `jose` finds `José` *(v1.282)*. Without bcc-trust active, or without PeepSo, the search cannot run and the route answers `bcc_upstream_unavailable` 503 (see Inner error codes) *(v1.282; before, it answered 200 with no results and cached that)*.
 - **Response 200:**
   ```json
   {
@@ -4808,10 +4808,10 @@ Users vertical — separate cache + rate-limit bucket from project search so the
   }
   ```
 - **Inner error codes:**
-  - `bcc_rate_limited` (HTTP 429)
-  - `bcc_upstream_unavailable` (HTTP 503; `Retry-After: 5`): the search could not run. Retryable. *(v1.202, F-432)* This now includes a member-matching read or PeepSo's privacy read that did not run. Before, those answered **200 with no results**, the same as a search that matched nobody.
+  - `bcc_rate_limited` (HTTP 429): never on an answer served from the cache (see Cache) *(v1.282)*
+  - `bcc_upstream_unavailable` (HTTP 503; `Retry-After: 5`): the search could not run. Retryable. *(v1.202, F-432)* This now includes a member-matching read or PeepSo's privacy read that did not run. Before, those answered **200 with no results**, the same as a search that matched nobody. *(v1.282)* It also covers PeepSo or bcc-trust's member matcher not being loaded.
   *(doc corrected 2026-08-05: the previously listed `rate_limit_exceeded` / `user_search_unavailable` codes never existed in code)*
-- **Cache:** server-side `45s` per-query. A 503 is never cached.
+- **Cache:** server-side `45s` per query and viewer. *(v1.282)* `limit` is not part of the cache key: the entry is the full answer (up to 50) and each request takes its own first `limit` rows, so changing `limit` for the same query does not rerun the search. A cache hit is answered before the rate limit is checked, so it never answers 429; a miss, and a query the quality gate refuses, still spend the caller's budget. A 503 is never cached.
 - **Envelope note:** the response shape above is the inner payload; the wire uses the standard envelope described above.
 
 #### `GET /bcc/v1/search/groups`
@@ -10756,6 +10756,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.282 — 2026-12-15 — behaviour change — member search answers 503 when it cannot run, finds `@handle` and accented names, and cached answers never answer 429
+
+Ships with bcc-search #59 (page search) and #60 (member and group search). No response shape changes and no new field or error code.
+
+- **`GET /search/users`:** when PeepSo or bcc-trust's member matcher is not loaded, the route answers `bcc_upstream_unavailable` **503** (`Retry-After: 5`, never cached). Before, it answered **200 with no results** and cached that for 45 seconds, the same as a search that matched nobody. This is the same code and status the route already used when member matching or PeepSo's privacy read failed (v1.202).
+- **`GET /search/users` matching:** a leading `@` in `q` is ignored, and case and Latin accents do not matter, so `@alice` finds `alice` and `jose` finds `José`. Before, the final filter dropped members the matcher had found for those queries. Only public fields are compared, as before.
+- **Cache and rate limit (`GET /search`, `/search/users`, `/search/groups`):** an answer served from the cache is returned before the rate limit is checked, so it never answers 429, as section 1.4.4 already says. A request that needs work, and a query the quality gate refuses, still spend the caller's budget. `GET /search/users` keeps one cache entry per query and viewer instead of one per `limit`.
+- **`GET /search` and `?trending=1`:** a 503 caused by a failed rebuild no longer says "rate-limited"; the code (`bcc_upstream_unavailable`) is unchanged. When a rebuild fails and a slightly stale answer is in hand, that answer is served instead of the older last-known-good copy or a 503.
+- **Clients:** no change. `bcc-frontend` already shows a failed `/search/users` as "unavailable" with a retry, not as "no matches", and `GET /cards/search` already marks the member vertical `incomplete` on that 503.
 
 ### v1.281 — 2026-12-15 — behaviour change — a Hall's owner gets a 403 with a reason code on leave, and Hall leaves are rate limited (F-667, F-668)
 
