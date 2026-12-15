@@ -1113,7 +1113,7 @@ remaining trail.
   per chain — do not invent per-indexer breakers. (Renamed from
   `CircuitBreaker` in V-04 to disambiguate from the generic
   `BCC\Trust\Core\Support\CircuitBreaker`.)
-  [PLANNED — trust#997] Reuse the existing
+  [VERIFIED — trust#997, merged at Trust `99bfdffb`] Reuse the existing
   `FetcherInterface::last_fetch_error()` seam for validator-list diagnostics.
   Cosmos stores the complete-list rows and bounded diagnostic in the same
   process-cache entry, preserving its no-second-walk failure policy. Optional
