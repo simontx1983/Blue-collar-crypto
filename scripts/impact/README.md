@@ -1,5 +1,11 @@
 # Impact map (`bcc-impact.php`)
 
+For a feature name or UI URL, start with `php scripts/impact/bcc-find.php
+feature "validator claim"`. The [code finder guide](../../docs/ai/CODE_MAP.md)
+covers aliases, file/symbol locations, source revisions and catalog checks.
+It composes with this impact map rather than replacing its relationship and
+test lookup.
+
 An on-request lookup for coding agents. It answers:
 - what calls a REST route;
 - what a frontend client function calls;
