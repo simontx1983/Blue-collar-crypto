@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.286 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.287 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1547,7 +1547,7 @@ Feed items share an envelope and vary by `post_kind`.
   - ⚠ **Nothing records views until a client sends the beacon.** The figure comes from `POST /bcc/v1/posts/:id/view` (§4, v1.153), whose only caller is the client itself, so on a deployment where no client fires it every post is under the floor and the key is absent everywhere. That is the expected state, not a fault.
   - ⚠ **Contrast with `comment_count` above, which is `0` when empty wherever it is sent.** A zero comment count is a true and harmless figure, so that field sends it; a zero view count on a post someone is reading is visibly false, which is why this one withholds instead. (Both are optional, for different reasons: `comment_count` is omitted only for `announcement`, while `view_count` is omitted whenever the figure may not be shown.)
 - `permissions.can_view_analytics` *(v1.NEXT, F-324)* — may this viewer open the post's stats (`GET /me/posts/:id/analytics`, §4)? `allowed: true` for the post's **author only**: there is no administrator bypass (unlike `can_delete`). Everyone else, anonymous included, gets `{ "allowed": false, "unlock_hint": null }`, with no "Sign in to …" hint, because signing in would not unlock another member's stats. It is the same owner rule the route enforces, read from one server-side predicate, so the two cannot disagree. A client shows the stats panel only on `allowed`. It never compares the author with the viewer itself, and never fires the request just to learn the answer from a 404. Like every FeedItem permission it is the post-local 2-key entry, with **no `reason_code`** (the map stays homogeneous; decided 2026-11-24, see `can_repost` / `can_quote`). ⚠ On the shared, anonymously hydrated `/feed/hot` page it is `false` for every reader, as `can_report` and `can_delete` are there. The panel lives on the post's own page (`GET /feed/:id`, by act id or shortcode), which is answered for the viewer. ⚠ The profile Blog tab (`GET /users/:handle/blog`) emits default permissions, so the key is absent there and reads as `false`, like `can_report` and `can_delete`.
-- `repost_of`, `repost_of_unavailable`, `repost_count`, `quote_count`, `viewer_has_reposted` *(v1.NEXT, F-346 read side)* — how a repost or quote is shown, and how many of each a post has. Sent on the kinds a person can repost (`status`, `photo`, `gif`, `review`, `blog_excerpt`); **not** on `announcement` (it takes no engagement) or the generated kinds. Full rules: §4.28, "Reposts on feed items".
+- `repost_of`, `repost_of_unavailable`, `repost_count`, `quote_count`, `viewer_has_reposted` *(v1.287, F-346 read side)* — how a repost or quote is shown, and how many of each a post has. Sent on the kinds a person can repost (`status`, `photo`, `gif`, `review`, `blog_excerpt`); **not** on `announcement` (it takes no engagement) or the generated kinds. Full rules: §4.28, "Reposts on feed items".
   - `repost_of` — **`FeedItem | null`**. The ROOT post, as a full item, when this item is a repost or quote and the viewer may read the root. `null` on an ordinary post, and on a quote whose root the viewer may not read. The nested item carries the same fields with `repost_of: null` (a root is never itself a repost).
   - `repost_of_unavailable` — **bool**. `true` ONLY on a quote whose root this viewer may not read, or whose readability could not be verified. A neutral marker: it carries **no author, no group, no id and no count**.
   - `repost_count` — **`int | null`**. Distinct MEMBERS with a PLAIN repost. `null` means could not be read, never zero. ⚠ **On a repost or quote this is its ROOT's figure** (PeepSo stores the root on every repost), and `null` when the root is unavailable.
@@ -7689,7 +7689,7 @@ Refused when either half fails:
 - **Mapping:** `RepostEndpoint::addRepost` / `removeRepost` → `PeepSoActivityRepository::resolveRepostRoot` + `PostEngagementRepository::viewerReposts`/`repostCount` + `PeepSoStatusWriter::createSelfStatus`. Serialised per `(member, root)` on the `bcc_repost_<member>_<root>` advisory lock, because no database constraint can express once-per-member: `act_repost_id` is 0 on every ordinary post, so `UNIQUE (act_owner_id, act_repost_id)` would cap each member at one ordinary post ever.
 - **Mapping (`POST /quote`):** `RepostEndpoint::addQuote` → the same root ladder, then **`PostsService::createStatus`** (the ordinary status-create path, with the resolved root passed through) + `PostEngagementRepository::quoteCount`. ⭐ The quote route writes **nothing itself** — that delegation is what makes every status rule apply to a quote by construction rather than by copy. It takes **no advisory lock** (there is no "once" to protect). The readability re-gate on both POST routes is `FeedRankingService::getActivityById`, the permalink's own seam.
 
-**Reposts on feed items** *(v1.NEXT, F-346 read side).* Feed items now say what a repost republishes. The fields are in §3.3 (`repost_of`, `repost_of_unavailable`, `repost_count`, `quote_count`, `viewer_has_reposted`); the rules below are what the server applies, decided 2026-11-18 and re-ratified 2026-11-24.
+**Reposts on feed items** *(v1.287, F-346 read side).* Feed items now say what a repost republishes. The fields are in §3.3 (`repost_of`, `repost_of_unavailable`, `repost_count`, `quote_count`, `viewer_has_reposted`); the rules below are what the server applies, decided 2026-11-18 and re-ratified 2026-11-24.
 
 - **The root is re-gated per viewer at read time**, by the same ladder as `GET /feed/:id` (blocks in both directions, the caution tier, the moderation hide list, §F-02 with its group carve-out, the group's own rule). It is never trusted from write time, because the root's audience can narrow after the repost was written.
 - **A PLAIN repost whose root the viewer cannot read is dropped whole** from every feed (it carries nothing of its own). It never appears with an empty body.
@@ -10780,6 +10780,17 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
+### v1.287 — 2026-12-15 — additive — reposts and quotes on feed items (F-346 read side)
+
+Ships with bcc-trust #1006. No route, status or header change.
+
+- **FeedItem (§3.3), new keys** on `status`, `photo`, `gif`, `review` and `blog_excerpt` items: `repost_of` (the root as a full item, or `null`), `repost_of_unavailable`, `repost_count`, `quote_count`, `viewer_has_reposted`. On a repost or quote the counts are its root's.
+- **Visibility:** the root is re-gated per viewer at read time. A **plain** repost whose root the viewer may not read is **dropped** from the feed. A **quote** stays, with `repost_of: null`, `repost_of_unavailable: true`, null counts and no author, group or id.
+- **Surfaces:** every feed read, My Groups included, and the `GET /feed/:id` permalink; not the profile Blog tab. `GET /feed/hot` carries the anonymous answer (`viewer_has_reposted: false`), treats a root by a staff-excluded account as unreadable, then drops or neutralises a root whose author the reader has blocked.
+- **Failure:** an anonymous read whose repost lookup or root read fails answers `503` (nothing cached); a signed-in page lacks the new keys.
+- **Not served yet:** `can_repost` / `can_quote`. Clients must not rely on them.
+- **Clients:** additive. A client that ignores the new keys sees a quote's own text, no repost of an unreadable root, and a plain repost of a readable root as a card with an empty body. Show the nested root when `repost_of` is present, and a neutral "original unavailable" block when `repost_of_unavailable` is `true`.
+
 ### v1.286 — 2026-12-15 — behaviour change — Solana validators send no uptime figure; `uptime_30d` is a recent-window figure elsewhere
 
 Ships with bcc-trust #1013. **No shape change**: `uptime_30d` stays in every payload it was in, and it was already nullable. What changes is which values it takes.
@@ -10831,17 +10842,6 @@ Ships with bcc-search #59 (page search) and #60 (member and group search). No re
 - **Not a member:** a caller with no membership row still gets the 200, without a call to PeepSo.
 - The `503` now means only a failed read or a failed leave, and stays retryable.
 - **Clients:** treat `hall_owner` as final (no retry) and show the owner why. A `429` is retryable after a short wait.
-
-### v1.NEXT — 2026-12-15 — additive — reposts and quotes on feed items (F-346 read side)
-
-Ships with bcc-trust #1006. No route, status or header change.
-
-- **FeedItem (§3.3), new keys** on `status`, `photo`, `gif`, `review` and `blog_excerpt` items: `repost_of` (the root as a full item, or `null`), `repost_of_unavailable`, `repost_count`, `quote_count`, `viewer_has_reposted`. On a repost or quote the counts are its root's.
-- **Visibility:** the root is re-gated per viewer at read time. A **plain** repost whose root the viewer may not read is **dropped** from the feed. A **quote** stays, with `repost_of: null`, `repost_of_unavailable: true`, null counts and no author, group or id.
-- **Surfaces:** every feed read, My Groups included, and the `GET /feed/:id` permalink; not the profile Blog tab. `GET /feed/hot` carries the anonymous answer (`viewer_has_reposted: false`), treats a root by a staff-excluded account as unreadable, then drops or neutralises a root whose author the reader has blocked.
-- **Failure:** an anonymous read whose repost lookup or root read fails answers `503` (nothing cached); a signed-in page lacks the new keys.
-- **Not served yet:** `can_repost` / `can_quote`. Clients must not rely on them.
-- **Clients:** additive. A client that ignores the new keys sees a quote's own text, no repost of an unreadable root, and a plain repost of a readable root as a card with an empty body. Show the nested root when `repost_of` is present, and a neutral "original unavailable" block when `repost_of_unavailable` is `true`.
 
 ### v1.280 — 2026-12-15 — headers only — Vary on the public Hall detail and Groups discovery responses (F-666)
 
