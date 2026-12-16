@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.289 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.290 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -4640,7 +4640,7 @@ Paginated list of Cards filtered + sorted server-side. Backs `/directory`.
 - **Query:**
   - `kind` ∈ {`validator`, `project`, `creator`} — optional; omitted = all kinds (member excluded — members aren't browsed here)
   - `tier` ∈ {`elite`, `trusted`, `neutral`, `caution`, `risky`} — optional; reputation-tier slugs accepted verbatim (v1.57 retired the rarity vocabulary and its translation; doc corrected v1.70 — `risky` is selectable).
-  - `sort` ∈ {`trust`, `newest`, `endorsements`, `followers`, `self_stake`} — optional; default `trust`. `self_stake` (bonded self-stake, DESC) is **validator-only** — see the validator-axis note below. *(v1.275, F-635)* A validator whose row the status projection hides (a stale chain, or an `active` row the chain's last two clean index runs did not return) sorts as having no stake reading, with the others that have none.
+  - `sort` ∈ {`trust`, `newest`, `endorsements`, `followers`, `self_stake`} — optional; default `trust`. `self_stake` (bonded self-stake, DESC) is **validator-only** — see the validator-axis note below. *(v1.275, F-635)* A validator whose row the status projection hides (a stale chain, or an `active` row the chain's last two clean index runs did not return) sorts as having no stake reading, with the others that have none. **`kind=validator` under the default `sort=trust` *(v1.290)*:** the list leads with validators that have something behind them, then the quiet ones. Validators with a score, a claim or a follower come first, named ones before unnamed ones; then the quiet ones, named before unnamed; then the ranking score, then the newest id, inside each of those four groups. Every other `kind`, every chosen `sort` and `GET /onboarding/suggestions` keep their order. There is no new parameter and the response shape is unchanged.
   - `q` (search string) — optional; passed verbatim to the underlying `PageDiscoveryService`. **At most 100 characters** *(since v1.167)*: longer is a `400` before the handler runs (`rest_invalid_param`, from WordPress's validator), and the handler re-checks (`bcc_invalid_request`). **A request carrying `q` is rate limited** *(since v1.167)*: 10 per 5 s per account, or per /24 subnet (IPv6 /48) when anonymous, the same numbers as `GET /search`. Over the limit → `429 bcc_rate_limited`. Requests without `q` are not limited.
   - `good_standing_only` (`1`|`true`|`on`|`yes` → true; anything else → false) — optional; default false. When true, restricts results to operators in good standing per §E1 (`reputation_tier ∈ {neutral, trusted, elite}`). Composes with `tier` via AND server-side, so `tier=common&good_standing_only=1` is a vacuously empty intersection rather than an error.
   - `chain` (chain slug, e.g. `cosmos`) — optional; **validator-only**. Unknown slugs → `bcc_invalid_request` 400 (rejected at the boundary so a typo never silently returns empty).
@@ -10822,6 +10822,17 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.290 — 2026-12-15 — behaviour change — Explore's validator list leads with validators that have something behind them
+
+Ships with bcc-trust #1011. Named means the validator has a real moniker, not an empty one or a shortened address (the existing named-first rule); every other list keeps named validators first. No shape change and no new parameter: only the order of `GET /bcc/v1/cards?kind=validator` changes, and only under the default ranking (`sort` absent or `trust`).
+
+- **Order:** four groups, in this order: (1) active validators with a name, (2) active validators without a name, (3) quiet validators with a name, (4) quiet validators without a name. Inside each group, by the ranking score, then the newest id. Active comes before named: an unnamed validator that is active is listed ahead of every quiet one, named or not. A validator is *active* when it is **scored**, **claimed** or **watched**:
+  - **scored** is the card's `score_state` of `scored`: its trust score is off the neutral baseline, or one of its vote, voter, endorsement, positive, negative, attestation or on-chain counters is non-zero;
+  - **claimed** is the card's `is_claimed`: a verified operator or creator claim on the page (a pending claim and a team role do not count);
+  - **watched** means at least one member follows it. A follow moves no score, so a watched validator can read `score_state: "unscored"` and still lead.
+- **Unchanged:** the filters, `pagination.total` (the list is reordered, never filtered), every chosen `sort` (`newest`, `endorsements`, `followers`, `self_stake`), the other kinds, `GET /onboarding/suggestions`, and the legacy posts-table fallback (used only before the read model is populated).
+- **Clients:** no change required. The server decides; a client does not re-sort.
 
 ### v1.289 — 2026-12-15 — additive — bell `bcc_validator_team_invited`: a member invited to a validator team is told
 
