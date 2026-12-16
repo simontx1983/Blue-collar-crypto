@@ -2747,7 +2747,12 @@ Single-activity permalink read (v1.33 backfill — shipped with the post-detail 
 
 - **Auth:** Anonymous OR Bearer
 - **Path:** `id` (int act_id **or** 8-letter shortcode — see above)
-- **Response 200:** a single §3.3 `FeedItem` (bare object in the §1.4 envelope — NOT a `CursorEnvelope`), same hydration pipeline as `/feed`
+- **Response 200:** a single §3.3 `FeedItem` (bare object in the §1.4 envelope — NOT a `CursorEnvelope`), same hydration pipeline as `/feed`, plus `indexable` (below)
+- **`indexable`** *(v1.NEXT, F-518)*: `bool`, on this route only (both patterns); no list feed carries it. `true` when a search engine may index this post's page.
+  - The post's author must pass the rule a profile's `indexable` follows (§4.4): so a member who opted out of search engines, or whose profile is not listed for any other reason by that rule, has their posts kept out too.
+  - A quote or repost also needs the author of the original it embeds (`repost_of`). When no original is shown, only the post's author counts. A signed-out reader, which is what a search engine is, gets every original anyone signed out may see.
+  - `false` whenever a read behind it fails, or the item names no member author.
+  - Clients set the post page's robots tag and structured data from it and never derive it. A server older than this entry omits the field.
 - **Rooms that lift the shadow-limit** *(v1.211, F-451)*: a post in a room that shows a caution- or risky-tier member's posts (NFT holder rooms, see `GET /groups/{id}/feed`) opens by link for that room's **active** members, as in the room and in `scope=groups`.
   - Active means status `member*`: a ban wins over a stale member row, and pending or invited rows don't count.
   - A post tagged into several rooms opens through any such room the viewer is in.
@@ -10823,6 +10828,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-16 — additive — `indexable` on the single-post read (F-518)
+
+Ships with bcc-trust #1021. No route, status or header change.
+
+- **`GET /feed/:id`** (numeric and shortcode), new key `indexable`: `bool`. `true` when the post's author, and for a quote or repost the embedded original's author, may be indexed by the rule a member profile uses. `false` on a failed read.
+- Not on any list feed.
 
 ### v1.291 — 2026-12-16 — additive — `can_repost` and `can_quote` on feed items (F-346 read side)
 
