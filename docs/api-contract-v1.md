@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.287 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.290 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -4641,7 +4641,7 @@ Paginated list of Cards filtered + sorted server-side. Backs `/directory`.
 - **Query:**
   - `kind` ∈ {`validator`, `project`, `creator`} — optional; omitted = all kinds (member excluded — members aren't browsed here)
   - `tier` ∈ {`elite`, `trusted`, `neutral`, `caution`, `risky`} — optional; reputation-tier slugs accepted verbatim (v1.57 retired the rarity vocabulary and its translation; doc corrected v1.70 — `risky` is selectable).
-  - `sort` ∈ {`trust`, `newest`, `endorsements`, `followers`, `self_stake`} — optional; default `trust`. `self_stake` (bonded self-stake, DESC) is **validator-only** — see the validator-axis note below. *(v1.275, F-635)* A validator whose row the status projection hides (a stale chain, or an `active` row the chain's last two clean index runs did not return) sorts as having no stake reading, with the others that have none.
+  - `sort` ∈ {`trust`, `newest`, `endorsements`, `followers`, `self_stake`} — optional; default `trust`. `self_stake` (bonded self-stake, DESC) is **validator-only** — see the validator-axis note below. *(v1.275, F-635)* A validator whose row the status projection hides (a stale chain, or an `active` row the chain's last two clean index runs did not return) sorts as having no stake reading, with the others that have none. **`kind=validator` under the default `sort=trust` *(v1.290)*:** the list leads with validators that have something behind them, then the quiet ones. Validators with a score, a claim or a follower come first, named ones before unnamed ones; then the quiet ones, named before unnamed; then the ranking score, then the newest id, inside each of those four groups. Every other `kind`, every chosen `sort` and `GET /onboarding/suggestions` keep their order. There is no new parameter and the response shape is unchanged.
   - `q` (search string) — optional; passed verbatim to the underlying `PageDiscoveryService`. **At most 100 characters** *(since v1.167)*: longer is a `400` before the handler runs (`rest_invalid_param`, from WordPress's validator), and the handler re-checks (`bcc_invalid_request`). **A request carrying `q` is rate limited** *(since v1.167)*: 10 per 5 s per account, or per /24 subnet (IPv6 /48) when anonymous, the same numbers as `GET /search`. Over the limit → `429 bcc_rate_limited`. Requests without `q` are not limited.
   - `good_standing_only` (`1`|`true`|`on`|`yes` → true; anything else → false) — optional; default false. When true, restricts results to operators in good standing per §E1 (`reputation_tier ∈ {neutral, trusted, elite}`). Composes with `tier` via AND server-side, so `tier=common&good_standing_only=1` is a vacuously empty intersection rather than an error.
   - `chain` (chain slug, e.g. `cosmos`) — optional; **validator-only**. Unknown slugs → `bcc_invalid_request` 400 (rejected at the boundary so a typo never silently returns empty).
@@ -5091,6 +5091,7 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
   - creator reason (`no_longer_owner`, v1.155, F-14 PR C): *"A different wallet now owns the {name} contract, so the creator badge was removed. Claim again from the wallet that owns it."* Sent when the collection contract's `owner()` now names a different, non-zero address. A renounced (zero-address) or unreadable owner never revokes. A creator claim whose wallet link is gone gets the wallet message.
   - owner-key reason (`owner_key_changed`, v1.267, S2): *"A different wallet now holds the owner key of {name}, so the verified badge was removed. Claim again from the wallet that holds it."* Sent when both chain endpoints agree that the Solana validator's vote account now names a different withdraw authority than the claim's wallet. An answer they cannot settle never revokes. A claim whose wallet link is gone gets the wallet message.
   - **Empty name:** the wallet and validator-gone messages drop the name (*"…behind your claim…"*); the holder message uses *"this collection"*; the creator message uses *"this collection's contract"*; *(v1.267)* the owner-key message uses *"this validator"*. These are exactly `NotificationDispatcher::claimBadgeRemovedMessage()`.
+- **v1.289:** new bell key `bcc_validator_team_invited` (default on; the bell has no push variant and is excluded from the email digest). **The preference controls the bell only: the invitation email described in the changelog entry is sent regardless of it** (throttled, with no opt-out). To a member invited to a validator page's team, by a team member or by staff; `actor` = the inviter (for a staff add, the system sender; no staff member is named); `external_id` = the page. `link` is `/me/validator-pages`. Message, verbatim: *"{inviter} invited you to join the team of {page} as a representative."* or *"... as an administrator."* ({inviter} is the name the invitee may see, honouring "Hide my real name"; *"BCC staff"* for a staff add; {page} is cut to 80 characters). One bell per invitation, including a re-invite after a decline, removal or expiry. Sent for the invite only: accepting, declining, removal and leaving send no new notification.
 - **v1.279 (F-648):** the admin bell `bcc_validator_owner_revoked` is now also sent when the scheduled re-verify ends a validator owner claim for a chain-side reason. One bell per ended claim to each administrator, with no cap; an administrator who is the claimant gets only the member notice. `external_id` is the validator page. Messages, verbatim, `{title}` being the page title (at most 80 characters):
   - `owner_key_changed`: *"The chain re-check ended the verified owner of {title}: a different wallet now holds its owner key."*
   - `validator_row_gone`: *"The chain re-check ended the verified owner of {title}: the validator is no longer in our records."*
@@ -6800,19 +6801,40 @@ Returns the enabled-chain catalog. Public; consumed by the wallet-link selector.
 
 ### 4.25 Social connections & trust actions (GitHub / X / endorsements / device signal)
 
-> **Envelope note (applies to every endpoint in §4.25):** these routes live in the `bcc-trust/v1` namespace, which returns the **legacy** `{ "success": true, "data": {...} }` envelope — **not** the standard `bcc/v1` `{ data, _meta }` envelope of §1.4. Errors are `WP_Error` (HTTP status from the error's `status`, `error.code` = the stable code, `error.message` = the message; soft-gate data like `unlock_hint` rides `error.data`). The frontend talks to these via the dedicated `bccTrustFetch` helper, which understands the older shape. All routes are bearer-JWT authed via the bcc-trust `BearerAuth` filter. The browser-redirect `GET /github/callback` + `GET /x/callback` routes are **internal** (server-to-browser OAuth round-trip) and intentionally undocumented.
+> **Envelope note (applies to every endpoint in §4.25):** these routes live in the `bcc-trust/v1` namespace, which returns the **legacy** `{ "success": true, "data": {...} }` envelope — **not** the standard `bcc/v1` `{ data, _meta }` envelope of §1.4. Errors are `WP_Error` (HTTP status from the error's `status`, `error.code` = the stable code, `error.message` = the message; soft-gate data like `unlock_hint` rides `error.data`). The frontend talks to these via the dedicated `bccTrustFetch` helper, which understands the older shape. All routes are bearer-JWT authed via the bcc-trust `BearerAuth` filter. The browser-redirect `GET /github/callback` + `GET /x/callback` routes are **internal** (server-to-browser OAuth round-trip, no bearer: the provider's redirect carries none) and are not endpoints a client calls; what they do is described under *Link flow* below, because the frontend return page depends on it.
 
 #### `GET /bcc-trust/v1/github/auth`
 
 Mint a GitHub OAuth authorize URL for the current user to redirect to. The caller is responsible for `window.location.href = data.auth_url`.
 
 - **Auth:** Bearer **required** (`Permissions::restCallback`). Anonymous → auth failure.
-- **Query:** `return_to` (optional) — a fully-qualified URL on the `BCC_FRONTEND_ORIGIN` allowlist (validated via `FrontendRedirect::validateReturnTo`; persisted to user meta `_bcc_github_return_to` for the callback). Off-allowlist input is silently rejected (callback falls back to `/settings/identity`).
+- **Query:** `return_to` (optional) — a fully-qualified URL on the `BCC_FRONTEND_ORIGIN` allowlist (validated via `FrontendRedirect::validateReturnTo`). **v1.288:** only its **origin** is kept (inside the single-use state record); the path is ignored, because the callback always lands on the fixed return page `/connect/return` (see *Link flow*). The origin is emitted as configured, scheme included. Off-allowlist input is silently rejected (the callback then uses the first configured frontend origin).
 - **Response 200:** `{ "success": true, "data": { "auth_url": string } }`
 - **Errors:** `github_not_configured` (500) · `bcc_internal` (500)
-- **Rate limit:** none (the rate-limited surface is the unauthenticated `/github/callback`, 10/min/IP)
+- **Rate limit:** none (the rate-limited surfaces are the unauthenticated `/github/callback`, 30/min per client subnet, and `/github/complete`, 10/min per member)
 - **Cache:** none (per-user, side-effecting via user-meta write)
 - **Mapping:** `GitHubController::getAuthUrl` (route `GitHubController.php:36`) → `GitHubVerificationService::getAuthUrl`. FE `oauth-endpoints.ts:getGitHubAuthUrl`.
+
+#### `POST /bcc-trust/v1/github/complete` *(v1.288)*
+
+Finish a GitHub link after the provider redirect. The callback (below) parks the exchanged result behind a one-time ticket; this call binds it to the member who is signed in **and** holds the ticket. Both are required: the ticket alone binds nothing, and the bearer alone has nothing to claim.
+
+- **Auth:** Bearer **required**. A signed-out caller is turned away by the route's permission check before the handler runs: `rest_forbidden` (401 signed out; 403 for a signed-in suspended member). The return page reads this by **status**, not by code.
+- **Body:** `{ "ticket": string }` — exactly 64 lowercase hex characters, the value the return page read from the URL **fragment**. Never put it in a query string.
+- **Response 200:** `{ "success": true, "data": { "connected": true, "username": string } }`
+- **Errors** (the return page maps these by code and status):
+  - `rest_forbidden` (401 / 403) — no signed-in member, or a suspended one (see Auth).
+  - `rest_missing_callback_param` (400) — the `ticket` argument is absent (WordPress argument validation, before the handler).
+  - `bcc_invalid_ticket` (400) — the ticket is malformed or wrong while a result is parked for this member. Nothing is consumed.
+  - `bcc_no_pending_link` (400) — nothing is parked for this member, it expired (5 minutes) or it was already used.
+  - `bcc_conflict` (409) — that GitHub account is already linked to another member. The parked result is spent.
+  - `bcc_rate_limited` (429) — 10 attempts per minute per member.
+  - `bcc_unavailable` (503) — the parked token could not be read back (encryption unavailable).
+  - `bcc_internal` (500)
+- **Single use:** the claim is one conditional delete; a second call with the same ticket gets `bcc_no_pending_link`.
+- **Side effects:** the same as a completed connect: stores the connection, applies the trust boost / fraud reduction to owned pages, fires the `verify_github` quest signal.
+- **Cache:** none; responses are per-member and side-effecting.
+- **Mapping:** `GitHubController::complete` → `OAuthLinkCallback::complete` → `GitHubVerificationService::bind`. FE `oauth-endpoints.ts:completeGitHub` (`GitHubCompleteResponse`).
 
 #### `GET /bcc-trust/v1/github/status`
 
@@ -6823,6 +6845,17 @@ Per-user GitHub connection status.
 - **Errors:** `bcc_internal` (500)
 - **Cache:** none (per-user identity state; treat as private/no-store)
 - **Mapping:** `GitHubController::getStatus` (route `GitHubController.php:48`) → `GitHubVerificationService::getStatus`. FE `oauth-endpoints.ts:getGitHubStatus`.
+
+#### Link flow: what the callback does *(v1.288)*
+
+`GET /github/callback` and `GET /x/callback` are not client endpoints, but the frontend return page reads their result, so the outcome is part of the contract. The provider's redirect carries no bearer, so these routes never identify a member from the request: the single-use `state` (minted by `/auth`, stored hashed with a 10-minute expiry, consumed once) names the member who started.
+
+- **Success:** the callback exchanges the code at once, parks the encrypted result for 5 minutes and redirects (302) to `{frontend origin}/connect/return?{provider}_link=ready#bcc_link={ticket}`. The ticket is 64 lowercase hex characters and travels **only in the URL fragment** (never sent to a server, never in a query string); the page posts it to `/{provider}/complete`.
+- **Failure:** redirect to `{frontend origin}/connect/return?{provider}_link=error&reason={code}` with `reason` one of `invalid_state` (unknown, used, expired or mismatched state), `no_account` (the provider returned no usable account: X without a numeric id and a username, GitHub without an id and a login), `rate_limited`, `error`. Provider error text is never forwarded.
+- **Headers on every callback redirect:** `Cache-Control: no-store, max-age=0` and `Referrer-Policy: no-referrer`.
+- **Landing page:** always the fixed path `/connect/return`; the client does not choose it. The origin is the one recorded at `/auth`, emitted exactly as configured in `BCC_FRONTEND_ORIGIN` (its scheme, never the one the client sent), for a success and for an exchange failure. When the state is not known (a provider denial, a missing `code` or `state`, an unknown, used or expired state) there is no recorded origin, and the redirect goes to the first configured frontend origin.
+- **Rate limit:** 30 per minute per client subnet (a shared subnet is not locked out).
+- **Cleanup:** an abandoned state or parked result is removed on the next status read for that member and by the daily purge.
 
 #### `POST /bcc-trust/v1/github/disconnect`
 
@@ -6851,11 +6884,21 @@ Re-fetch the current user's GitHub stats, persist them, and recompute the trust-
 Mint an X (Twitter) OAuth authorize URL for the current user. Caller redirects via `data.auth_url`.
 
 - **Auth:** Bearer **required**
-- **Query:** `return_to` (optional) — allowlisted fully-qualified URL, validated + persisted to `_bcc_x_return_to`; off-allowlist silently rejected.
+- **Query:** `return_to` (optional) — allowlisted fully-qualified URL, validated. **v1.288:** only its origin is kept, as for `/github/auth`; the path is ignored. Off-allowlist silently rejected.
 - **Response 200:** `{ "success": true, "data": { "auth_url": string } }`
 - **Errors:** `x_not_configured` (500) · `bcc_internal` (500)
-- **Cache:** none (side-effecting — clears stale OAuth state meta, then writes `_bcc_x_return_to`)
+- **Cache:** none (side-effecting — writes the single-use state record, replacing any earlier one)
 - **Mapping:** `XController::getAuthUrl` (route `XController.php:36`) → `XVerificationService::getAuthUrl`. FE `oauth-endpoints.ts:getXAuthUrl`.
+
+#### `POST /bcc-trust/v1/x/complete` *(v1.288)*
+
+Finish an X link after the provider redirect. Identical to `POST /github/complete` in auth, body, errors, single use and rate limit, with `GitHub` read as `X`.
+
+- **Response 200:** `{ "success": true, "data": { "connected": true, "username": string } }`
+- **Quest signal:** `verify_x` (not `verify_github`).
+- **Additional rule:** the X result must carry a numeric account id and a username. A result without them is never stored; the callback redirects with `reason=no_account` instead of parking anything.
+- **Stored:** the access token, and the refresh token and expiry when X returned them, so a later stored-token call (the share-X quest check) can refresh.
+- **Mapping:** `XController::complete` → `OAuthLinkCallback::complete` → `XVerificationService::bind`. FE `oauth-endpoints.ts:completeX` (`XCompleteResponse`).
 
 #### `GET /bcc-trust/v1/x/status`
 
@@ -10780,6 +10823,37 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.290 — 2026-12-15 — behaviour change — Explore's validator list leads with validators that have something behind them
+
+Ships with bcc-trust #1011. Named means the validator has a real moniker, not an empty one or a shortened address (the existing named-first rule); every other list keeps named validators first. No shape change and no new parameter: only the order of `GET /bcc/v1/cards?kind=validator` changes, and only under the default ranking (`sort` absent or `trust`).
+
+- **Order:** four groups, in this order: (1) active validators with a name, (2) active validators without a name, (3) quiet validators with a name, (4) quiet validators without a name. Inside each group, by the ranking score, then the newest id. Active comes before named: an unnamed validator that is active is listed ahead of every quiet one, named or not. A validator is *active* when it is **scored**, **claimed** or **watched**:
+  - **scored** is the card's `score_state` of `scored`: its trust score is off the neutral baseline, or one of its vote, voter, endorsement, positive, negative, attestation or on-chain counters is non-zero;
+  - **claimed** is the card's `is_claimed`: a verified operator or creator claim on the page (a pending claim and a team role do not count);
+  - **watched** means at least one member follows it. A follow moves no score, so a watched validator can read `score_state: "unscored"` and still lead.
+- **Unchanged:** the filters, `pagination.total` (the list is reordered, never filtered), every chosen `sort` (`newest`, `endorsements`, `followers`, `self_stake`), the other kinds, `GET /onboarding/suggestions`, and the legacy posts-table fallback (used only before the read model is populated).
+- **Clients:** no change required. The server decides; a client does not re-sort.
+
+### v1.289 — 2026-12-15 — additive — bell `bcc_validator_team_invited`: a member invited to a validator team is told
+
+A new notification type and preference key; no route or response shape changes.
+
+- **Bell `bcc_validator_team_invited`** (Notification preferences, `GET /me/notifications`): to the invited member when a team member or staff invites them to a validator page's team. The bell is in-app, default on (`bell.bcc_validator_team_invited`), and toggleable like the other bell keys; **that preference turns the bell off and nothing else, it does not stop the invitation email below.** `link` is `/me/validator-pages` until an invitations page exists.
+- **Email:** the invited member also receives one email (plain text, a link to the same page; no deadline). It is throttled to one per member and page per 7 days and three per member per 24 hours; a throttled invitation still exists and still rings the bell. There is **no email opt-out**: the bell preference does not gate this email, and it is sent whenever the throttle allows.
+- **Not notified:** accepting, declining, removal and leaving send no new notification.
+- **Clients:** add `bcc_validator_team_invited` to the notification `type` union and the bell preferences list. An unknown type already renders its server-built `message` and `link`.
+
+### v1.288 — 2026-12-15 — new routes — `POST /github/complete` and `POST /x/complete`; the account-link callback no longer needs a session
+
+Ships with the bcc-trust account-link change and bcc-frontend's `/connect/return` page. The frontend ships first or together: a backend-only release leaves the old return handling in place and the connect fails silently.
+
+- **Why:** the provider's redirect to `/github/callback` and `/x/callback` carries no bearer, and the old callback required a signed-in member, so a link could not complete. The callback now needs no session. It consumes a single-use state, exchanges the code and parks the result behind a one-time ticket; the member finishes it with `POST /{github,x}/complete`, which needs both their bearer and the ticket. See §4.25 *Link flow*.
+- **New routes:** `POST /bcc-trust/v1/github/complete`, `POST /bcc-trust/v1/x/complete`. Body `{ ticket }`; response `{ success: true, data: { connected: true, username } }`; errors `rest_forbidden` 401/403, `rest_missing_callback_param` 400, `bcc_invalid_ticket` 400, `bcc_no_pending_link` 400, `bcc_conflict` 409, `bcc_rate_limited` 429, `bcc_unavailable` 503, `bcc_internal` 500.
+- **Changed:** `GET /github/auth` and `GET /x/auth` keep only the origin of `return_to`; the landing path is fixed at `/connect/return`. The callback's success redirect is `?{provider}_link=ready` with the ticket in the fragment, its failure redirect is `?{provider}_link=error&reason=…`; the old `{provider}_verified` query parameters are gone. Every callback redirect is `no-store` with `Referrer-Policy: no-referrer`.
+- **Stricter:** a connection with no provider account id is refused, and an X result without a numeric id and a username is never stored (the old placeholder identities are gone).
+- **Rate limits:** the callback is limited per client subnet (30/min); `complete` per member (10/min). The stale "10/min/IP" line is removed.
+- **Frontend:** `bcc-frontend/src/lib/api/types.ts` gains `XCompleteResponse` and `GitHubCompleteResponse`.
 
 ### v1.287 — 2026-12-15 — additive — reposts and quotes on feed items (F-346 read side)
 
