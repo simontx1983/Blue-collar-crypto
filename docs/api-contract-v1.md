@@ -4454,6 +4454,9 @@ dashboard (2026-11-04); team-member rows, `signals` and `team` are
   a pending invite is not a role), on a page the viewer may see (the page
   privacy gate) that resolves to a validator. A page the member owns is one
   `owner` row even when they also hold a team role on it.
+  *(v1.NEXT)* A team page that resolves to several validators gives one
+  `team_member` row per validator, each with the same `page_id`, `team_role`
+  and `team` block.
 - **`ValidatorPageRow`:**
   - *(v1.NEXT)* `relationship` `"owner"` | `"team_member"` — **clients label
     a row from this field and never from `claim_role`.**
@@ -4481,7 +4484,7 @@ dashboard (2026-11-04); team-member rows, `signals` and `team` are
     `voting_power_rank`, `delegator_count`, `jailed_count`. **Units:**
     `uptime_30d` and `commission_rate` are **0..1 ratios** (`0.9873` is
     98.73 %), the same as the card (the Halls chain preview sends percent
-    strings instead — do not mix them). Each figure is `null` when unknown.
+    strings instead — do not mix them). Each figure except `status` is `null` when unknown; `status` is never null (it reads `"unknown"`).
     **`signals.status` is the projected status:** it reads `"unknown"`
     while the chain has stopped answering or once its recent clean index
     runs no longer list the validator, and then `voting_power_rank` and
@@ -4494,8 +4497,11 @@ dashboard (2026-11-04); team-member rows, `signals` and `team` are
     and is **`null` for a representative**, who cannot see pending invites on
     the team screen. Administrators and owners get both numbers.
 - **Errors:** `bcc_unauthorized` 401; *(v1.NEXT)* `bcc_unavailable` 503 when
-  the member's team memberships could not be read (the list is never answered
-  without the pages they manage).
+  the member's team memberships (or the team pages they point to) could not
+  be read. A later check that cannot complete (the account's eligibility, the
+  page-privacy gate, or the page's resolution to a validator) leaves that
+  page's row out of a normal 200: a row is never shown on a failed check, but
+  a transient failure can leave one missing.
 - **Cache:** `Cache-Control: private, no-store`
 - **Mapping:** `MeValidatorPagesEndpoint::handle` →
   `ValidatorFleetReadService::forViewer` →
@@ -10534,7 +10540,7 @@ For **remove and reconfirm**, action scope is checked before target lookup or pa
 
 - **Query:** optional `cursor` and `limit` (rules below).
 - **Response 200:** `{ items: MyValidatorTeam[], pagination: TeamPagination }`.
-- Only the viewer's active administrator/representative memberships. This is the team discovery source; it does not widen `GET /me/validator-pages` to include team memberships.
+- Only the viewer's active administrator/representative memberships. This is the team discovery source; it is not the dashboard list. *(v1.NEXT)* `GET /me/validator-pages` also lists the validator pages the member manages, as `team_member` rows.
 
 #### `GET /bcc/v1/me/team-invites`
 
@@ -11108,7 +11114,8 @@ Every key below is additive; no key changes meaning for an existing `owner` row 
 - **New rows:** pages the member helps manage as an active administrator or representative, after the owned rows, within the same 100-row bound, with `relationship: "team_member"` and `team_role`. An owner row now also has `relationship: "owner"` and `team_role: null`.
 - **`claim_role` / `claim_status` on a team row** are the member's own team claim (`administrator` | `representative`, `active`). A client that shows "Owner" from `claim_role === "operator"` stays correct; one that assumed every row is an owner row must key off `relationship`.
 - **`signals`** (always present) and **`team`** (counts only; `pending` withheld from a representative) as described under the route. Ratios, not percents. No stake, no fetched date.
-- **Errors:** `bcc_unavailable` 503 when the member's team memberships cannot be read.
+- **Errors:** `bcc_unavailable` 503 when the member's team memberships cannot be read. A failed eligibility, privacy or resolution read leaves that team page out of a normal 200 rather than failing the list.
+- **Several validators on one page:** one `team_member` row per validator, each with the same `page_id`, `team_role` and `team` block.
 - **Clients:** update the local `ValidatorPageRow` type in `me-validator-pages-endpoints.ts` with `relationship`, `team_role`, `signals` and `team` as **optional** (the frontend can deploy before or after the server; treat an absent key as "no figures"), and label rows from `relationship`.
 
 ### v1.NEXT — 2026-12-08 — behaviour change — the owner-key validator limit counts chain reads
