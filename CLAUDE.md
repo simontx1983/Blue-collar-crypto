@@ -75,6 +75,12 @@ until the duplicate scan is complete.
 - Branch per change off fresh `origin/main`, in a worktree under the
   umbrella's `.claude/worktrees/` — for every repo, never `%TEMP%`;
   never commit to `main`; never switch branches in the shared checkouts.
+- Delete the worktrees you opened as the last step of every job, only
+  with `python scripts/agent/retire-worktree.py "<worktree>"` (dry run, then
+  `--apply`). Never a plain `git worktree remove`: on Windows it can
+  delete the main checkouts ([CONVENTIONS.md §8](docs/ai/CONVENTIONS.md#8-worktrees-and-shared-checkouts)).
+- One pass per page: scan the whole page, list every fix, then one PR
+  and one review round. No strings of one-line PRs.
 - Every PR gets an independent review by an agent that did not write
   it (two for bcc-frontend), recorded as a PR comment in the standard
   format; the coordinator merges. Claude and Codex are peers — either
