@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.296 · 2026-12-16 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.297 · 2026-12-16 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1216,7 +1216,7 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
 
 **Field rules:**
 
-- `operator_profile` is always present. It is non-null only on a validator page with exactly one verified operator and a saved profile; other card kinds, unclaimed/ambiguous validator pages, and operators without saved profile data return `null`. Shape: `{ brand_name, bio, website_url, socials: { x, discord, telegram }, logo_url }`. Values include the page override, if any. The crest uses the shared logo after a page-specific uploaded avatar and before the chain-imported validator logo.
+- `operator_profile` is always present. It is non-null only on a validator page with exactly one verified operator and a saved profile; other card kinds, unclaimed/ambiguous validator pages, and operators without saved profile data return `null`. Shape: `{ brand_name, bio, website_url, socials: { x, discord, telegram }, logo_url }`. Values include the page override, if any. The crest uses the shared logo after a page-specific uploaded avatar and before the chain-imported validator logo. *(v1.297)* It is also `null`, on every page the operator runs, while staff have their profile hidden, while the operator is suspended, and when BCC cannot read either fact; the crest then has no shared logo. The validator's chain name, figures, reviews and posts are unaffected.
 - **`bio` (v1.250) — at most 25 WORDS, and at most 120 characters.**
   Server-cut per §A2, so the frontend renders it verbatim; `""` when the
   source text is empty. One rule for all five kinds — a page's excerpt, a
@@ -4568,8 +4568,10 @@ overrides for their verified operator pages. One account profile is shared
 across chains; page overrides change only the selected validator page.
 
 - **Auth:** An authenticated WordPress account is required. Anonymous → `bcc_unauthorized` 401.
-- **Response 200:** `{ profile: OperatorProfile|null, pages: OperatorProfilePage[], total: int, limit: 100 }` under the standard `data` envelope. The read is user-scoped and bounded at 100 claimed pages.
-- **`OperatorProfile`:** `brand_name`, `bio`, `website_url`, `x_url`, `discord_url`, `telegram_url`, `logo_url`, `updated_at`. `profile` is `null` until the operator saves profile text or uploads a logo.
+- **Response 200:** `{ profile: OperatorProfile|null, pages: OperatorProfilePage[], total: int, limit: 100, hidden_at: string|null, permissions: { can_edit: CardPermissionEntry } }` under the standard `data` envelope. The read is user-scoped and bounded at 100 claimed pages.
+- **`hidden_at`** *(v1.297)*: ISO 8601 UTC while staff have this operator's profile hidden from the public pages, else `null`. `profile` and `pages` still carry the operator's own saved values, and the writes below are still accepted: **no write clears it**, only staff do. A suspension does not set it.
+- **`permissions.can_edit`** *(v1.297)*: whether a write would be accepted. `allowed: false` with `reason_code` `"suspended"` (`unlock_hint` `"Your account is suspended."`) or `"not_operator"` (no verified validator operator claim); otherwise `allowed: true` with both `null`. It stays `true` while the profile is hidden.
+- **`OperatorProfile`:** `brand_name`, `bio`, `website_url`, `x_url`, `discord_url`, `telegram_url`, `logo_url`, `updated_at`. `profile` is `null` while the account has no saved text and no logo *(v1.297: including after every field has been cleared, which returned empty strings before)*.
 - **`OperatorProfilePage`:** `page_id`, `page_slug`, `chain`, `validator`, `overrides`, and `effective`. `page_id` may be `null` when a verified claim has no published page. Each override value is `string|null`; `null` means inherit the shared value, and `""` explicitly clears it for that page. `effective` contains the values after inheritance plus the shared `logo_url`.
 - **Errors:** `bcc_unauthorized` (401)
 - **Cache:** `Cache-Control: private, no-store`
@@ -4622,8 +4624,8 @@ page-specific visual override and takes precedence on that page.
 
 #### `DELETE /bcc/v1/me/operator-profile/logo`
 
-Clear the shared logo reference. This does not delete the WordPress media
-attachment; it only stops using it as operator branding.
+Clear the shared logo reference. The operator's own uploaded image is then
+deleted from the media library.
 
 - **Auth:** An authenticated WordPress account and at least one verified validator operator claim are required.
 - **Response 200:** `{ logo_url: null }` under the standard `data` envelope.
@@ -10894,6 +10896,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.297 — 2026-12-16 — behaviour change + additive — an operator's profile can be taken off the public pages
+
+Ships with bcc-trust (the operator-profile take-down). No route change.
+
+- **Card `operator_profile` (§3.2):** `null` while staff have the operator's profile hidden, while the operator is suspended, or when either cannot be read. Before, a suspended operator's profile stayed public.
+- **`GET` and `PATCH /me/operator-profile` data:** new top-level `hidden_at` (`string|null`) and `permissions.can_edit` (`{ allowed, unlock_hint, reason_code }`).
+- **A saved profile with no text and no logo** now reads as none: `profile: null`, and a card's `operator_profile` is `null` unless that page has its own overrides. Before, both carried empty strings.
+- **Staff:** hide and show are wp-admin actions on the user moderation screen, each written to the admin action log. There is no REST route for them.
+- **Clients:** render nothing for a `null` `operator_profile`, as today. The operator's own screen should say that the profile is hidden, that it can still be edited, and that staff decide when it shows again.
 
 ### v1.296 — 2026-12-16 — behaviour change — no stake rank for a validator that is not in the active set
 
