@@ -2599,6 +2599,9 @@ Validator registry + enrichment (Cosmos/etc.).
 - delegator_count · int unsigned · YES
 - delegator_count_at · datetime · YES — when `delegator_count` was last READ successfully from the chain (UTC). Moved only by `ValidatorRepository::enrichByOperator()` / `upsert()` when the Cosmos fetcher reports a successful read; never by the index sweep, never by a skipped or failed read. NULL means due. `CosmosFetcher::enrich_validator()` ages the count from this, not from `fetched_at`, which every enrichment and the index sweep re-stamp.
 - uptime_30d · decimal(5,2) · YES — there is no `governance_participation` column, and no CREATE TABLE in bcc-trust's history has ever declared one. Two display paths used to read it as an always-absent property; bcc-trust `8221d3c` (M1.5) removed them, and nothing references it now
+- uptime_at · datetime · YES — when the Cosmos signing figure was last measured (UTC). Moved only when the window and the signing record were both read; NULL means due, and no Cosmos figure is served. `CosmosFetcher::enrich_validator()` ages the figure from this, not from `fetched_at`.
+- uptime_window_blocks · int unsigned · YES — Cosmos only: the number of blocks `uptime_30d` covers (the chain's `signed_blocks_window`, or fewer while the counter has not covered one).
+- uptime_missed_blocks · int unsigned · YES — Cosmos only: blocks missed among them.
 - jailed_count · int unsigned · YES
 - voting_power_rank · int unsigned · YES · K
 - fetched_at · datetime · NO; expires_at · datetime · NO
