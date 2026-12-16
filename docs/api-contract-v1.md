@@ -1286,7 +1286,7 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
   - **Purpose, and the only supported use:** reserving the bar’s height before the client fetch resolves. The bar renders at the very top of the page, above the heading, so inserting it late displaces the entire page. Clients MUST treat an absent or `false` value as "reserve nothing" — that is correct for the grid, correct for an older backend, and the right failure mode in general, since most validator pages have no announcements and a reserved strip on all of them would be worse than a shift on the few that do.
   - ⚠ **It is NOT a count and MUST NOT be read as presence of announcements for any other purpose** — it is false for a page whose only announcements are archived or unpublished. The surfaces that need those read §4.32’s lists.
   - ⚠ **Absent on the list read by design, not by omission.** `getPageCardForList()` runs once per card, and the directory grid never renders the bar, so computing it there would add a query per validator card and buy nothing.
-- `rank_label` — **populated on ranked `member` cards** (the earned Rank label — Apprentice/Journeyman/Veteran — via `UserViewService::getSummary`'s member-state resolution, §4.8). **`null` for New Members (v1.59** — a New Member card carries no rank chip; the pre-v1.59 `""` empty-string case is gone**)** and `null` on page kinds (`validator`/`project`/`creator`) — Rank is member-only. The field is always present (the union is `string | null`). `current_rank_label` mirrors it (own/profile surfaces). Card view-models do not carry `member_state`; the member summary / `member_dossier` resolution path does (§3.1).
+- `rank_label` — **populated on ranked `member` cards** (the earned Rank label — Apprentice/Journeyman/Veteran — via `UserViewService::getSummary`'s member-state resolution, §4.8). **`null` for New Members (v1.59** — a New Member card carries no rank chip; the pre-v1.59 `""` empty-string case is gone**)** and `null` on page kinds (`validator`/`project`/`creator`) — Rank is member-only. The field is always present (the union is `string | null`). `current_rank_label` mirrors it (own/profile surfaces). `member` cards carry `member_state` *(v1.NEXT)* — `"new_member" | "ranked"`, always present, the same field and vocabulary as §3.1 — so a client can style the New Member chip apart from a ranked rung without reading it off the label. Entity cards (`validator`/`project`/`creator`) and `community` cards do not carry it.
 - `reputation_tier_label` — trust-tier name (Risky/Caution/Neutral/Trusted/Elite). Populated on `member` AND entity cards as of v1.57 (it was member-only while entity cards carried rarity words instead). `null` only on `community` cards.
 - `handle_is_machine_made` *(v1.NEXT)* — `bool`. Did a **person** choose this page's `handle`, or did the indexer generate it when it minted the page? `true` means generated. Present on entity cards (`validator`, `project`, `creator`); **absent** on `member` and `community` cards, which have no mint concept and whose handles are always chosen.
   - **What a generated handle looks like:** `{moniker-slug}-{chain-slug}-{addr-tail-6}`, or `{chain-slug}-validator-{addr-tail-6}` when the chain reports no moniker (some return none for a jailed validator). The address tail is what keeps it unique when two validators on one chain share a moniker.
@@ -10760,6 +10760,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-15 — correction — `member` cards carry `member_state`; §3.2 said they did not
+
+No code change and no shape change: the server already sends this field on every `member` card, and no client needs a code change. What was wrong is one sentence in §3.2.
+
+- **§3.2, the `rank_label` row:** it said card view-models do not carry `member_state`. They do, on `member` cards: the member card builder returns `member_state` next to `rank_label` and `current_rank_label`, from the same member-state resolution that fills the member summary (§3.1). The row now says so, and says entity and `community` cards do not carry it.
+- **Clients:** nothing to change. A client that read the old sentence and ignored the field is unaffected; a client that already reads it was reading a real field.
 
 ### v1.283 — 2026-12-15 — headers only — Vary on six per-user responses that answered `private, max-age` or `public, max-age` without it
 
