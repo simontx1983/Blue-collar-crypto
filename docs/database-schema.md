@@ -2597,6 +2597,7 @@ Validator registry + enrichment (Cosmos/etc.).
 - commission_rate · decimal(5,2) · YES
 - total_stake / self_stake · decimal(30,8) · YES
 - delegator_count · int unsigned · YES
+- delegator_count_at · datetime · YES — when `delegator_count` was last READ successfully from the chain (UTC). Moved only by `ValidatorRepository::enrichByOperator()` / `upsert()` when the Cosmos fetcher reports a successful read; never by the index sweep, never by a skipped or failed read. NULL means due. `CosmosFetcher::enrich_validator()` ages the count from this, not from `fetched_at`, which every enrichment and the index sweep re-stamp.
 - uptime_30d · decimal(5,2) · YES — there is no `governance_participation` column, and no CREATE TABLE in bcc-trust's history has ever declared one. Two display paths used to read it as an always-absent property; bcc-trust `8221d3c` (M1.5) removed them, and nothing references it now
 - jailed_count · int unsigned · YES
 - voting_power_rank · int unsigned · YES · K
