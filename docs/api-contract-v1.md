@@ -4568,7 +4568,7 @@ across chains; page overrides change only the selected validator page.
 - **Response 200:** `{ profile: OperatorProfile|null, pages: OperatorProfilePage[], total: int, limit: 100, hidden_at: string|null, permissions: { can_edit: CardPermissionEntry } }` under the standard `data` envelope. The read is user-scoped and bounded at 100 claimed pages.
 - **`hidden_at`** *(v1.NEXT)*: ISO 8601 UTC while staff have this operator's profile hidden from the public pages, else `null`. `profile` and `pages` still carry the operator's own saved values, and the writes below are still accepted: **no write clears it**, only staff do. A suspension does not set it.
 - **`permissions.can_edit`** *(v1.NEXT)*: whether a write would be accepted. `allowed: false` with `reason_code` `"suspended"` (`unlock_hint` `"Your account is suspended."`) or `"not_operator"` (no verified validator operator claim); otherwise `allowed: true` with both `null`. It stays `true` while the profile is hidden.
-- **`OperatorProfile`:** `brand_name`, `bio`, `website_url`, `x_url`, `discord_url`, `telegram_url`, `logo_url`, `updated_at`. `profile` is `null` until the operator saves profile text or uploads a logo.
+- **`OperatorProfile`:** `brand_name`, `bio`, `website_url`, `x_url`, `discord_url`, `telegram_url`, `logo_url`, `updated_at`. `profile` is `null` while the account has no saved text and no logo *(v1.NEXT: including after every field has been cleared, which returned empty strings before)*.
 - **`OperatorProfilePage`:** `page_id`, `page_slug`, `chain`, `validator`, `overrides`, and `effective`. `page_id` may be `null` when a verified claim has no published page. Each override value is `string|null`; `null` means inherit the shared value, and `""` explicitly clears it for that page. `effective` contains the values after inheritance plus the shared `logo_url`.
 - **Errors:** `bcc_unauthorized` (401)
 - **Cache:** `Cache-Control: private, no-store`
@@ -10900,6 +10900,7 @@ Ships with bcc-trust (the operator-profile take-down). No route change.
 
 - **Card `operator_profile` (§3.2):** `null` while staff have the operator's profile hidden, while the operator is suspended, or when either cannot be read. Before, a suspended operator's profile stayed public.
 - **`GET` and `PATCH /me/operator-profile` data:** new top-level `hidden_at` (`string|null`) and `permissions.can_edit` (`{ allowed, unlock_hint, reason_code }`).
+- **A saved profile with no text and no logo** now reads as none: `profile: null`, and a card's `operator_profile` is `null` unless that page has its own overrides. Before, both carried empty strings.
 - **Staff:** hide and show are wp-admin actions on the user moderation screen, each written to the admin action log. There is no REST route for them.
 - **Clients:** render nothing for a `null` `operator_profile`, as today. The operator's own screen should say that the profile is hidden, that it can still be edited, and that staff decide when it shows again.
 
