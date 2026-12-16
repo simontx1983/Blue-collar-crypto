@@ -1288,6 +1288,13 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
   - **Purpose, and the only supported use:** reserving the bar’s height before the client fetch resolves. The bar renders at the very top of the page, above the heading, so inserting it late displaces the entire page. Clients MUST treat an absent or `false` value as "reserve nothing" — that is correct for the grid, correct for an older backend, and the right failure mode in general, since most validator pages have no announcements and a reserved strip on all of them would be worse than a shift on the few that do.
   - ⚠ **It is NOT a count and MUST NOT be read as presence of announcements for any other purpose** — it is false for a page whose only announcements are archived or unpublished. The surfaces that need those read §4.32’s lists.
   - ⚠ **Absent on the list read by design, not by omission.** `getPageCardForList()` runs once per card, and the directory grid never renders the bar, so computing it there would add a query per validator card and buy nothing.
+- **Validator page facts** *(v1.294)*: `chain`, `chain_context`, `neighbours`, `also_listed` and `indexable`. ⚠ **On the single-card read only** (`GET /cards/:type/:id`). Every list item (`GET /cards` and the other list reads) leaves all five keys **absent**. A backend before this version omits them too, so clients treat an absent key as "not told".
+  - `chain` — validator cards: `{ slug, name }` | `null`, the validator's chain, on claimed pages too. For a page backed by several chains it is the first by chain name (`chains` lists them all). `null` when there is no chain record or the read failed.
+  - `chain_context` — validator cards: `{ active_count, median_commission, median_delegators }` | `null`, over the validators of that chain that are **active and shown** (a row whose status reads `unknown` because the chain stopped answering or stopped listing it is left out). `active_count` int. `median_commission` `float|null` on the same 0..1 scale as `onchain_signals.commission_rate`; an even count takes the mean of the two middle values. `median_delegators` `int|null`, **always `null` for now** (the stored delegator counts are not current on every chain). `chain_context` is `null` when the chain has no such validator, or the read failed: a figure over nothing is never `0`. The figures may be up to an hour old.
+  - `neighbours` — validator cards: `[{ name, rank, url }]`, up to 2 just above and 2 just below this validator by stake rank on the same chain, ascending by `rank`. Only active, shown validators with a page a signed-out visitor can open. `[]` when the page has no rank, when the chain is Polkadot, or when the read failed.
+  - `also_listed` — validator cards: `[{ chain: { slug, name }, name, rank, url }]`, the same operator's pages on other chains, at most 12, ordered by chain name; `rank` is `int|null`, always `null` for a validator that is not active (only an active one has a stake rank). A match needs the **same name** (case aside) **and the same non-empty identity code** from the chain: a name alone never matches. The code is never sent. ⚠ Both the name and the identity code are typed in by the operator: a match is **not proof** that the pages belong to the same operator, and a client must not say it is (the page reads "Also listed under this name"). `[]` when there is none or the read failed. Rows need not be active.
+  - `url` in both lists is the app path (`/v/{slug}`), as `links.self`.
+  - `indexable` — validator **and project** cards, `true` | `false` | `null`: whether a search engine may index the page, by the same rule `GET /bcc/v1/sitemap/pages` lists it by (§4.33). `false` too for a page the sitemap cannot list at all (not published, or secret: its author and members are still served the card). `null` when the read behind it failed; a client treats `null` as "no instruction", never as `false`. Absent on creator, member and community cards.
 - `rank_label` — **populated on ranked `member` cards** (the earned Rank label — Apprentice/Journeyman/Veteran — via `UserViewService::getSummary`'s member-state resolution, §4.8). **`null` for New Members (v1.59** — a New Member card carries no rank chip; the pre-v1.59 `""` empty-string case is gone**)** and `null` on page kinds (`validator`/`project`/`creator`) — Rank is member-only. The field is always present (the union is `string | null`). `current_rank_label` mirrors it (own/profile surfaces). `member` cards carry `member_state` *(v1.284)* — `"new_member" | "ranked"`, always present, the same field and vocabulary as §3.1 — so a client can style the New Member chip apart from a ranked rung without reading it off the label. Entity cards (`validator`/`project`/`creator`) and `community` cards do not carry it.
 - `reputation_tier_label` — trust-tier name (Risky/Caution/Neutral/Trusted/Elite). Populated on `member` AND entity cards as of v1.57 (it was member-only while entity cards carried rarity words instead). `null` only on `community` cards.
 - `handle_is_machine_made` *(v1.NEXT)* — `bool`. Did a **person** choose this page's `handle`, or did the indexer generate it when it minted the page? `true` means generated. Present on entity cards (`validator`, `project`, `creator`); **absent** on `member` and `community` cards, which have no mint concept and whose handles are always chosen.
@@ -10047,6 +10054,13 @@ The same rule sets `indexable` on `GET /users/:handle`.
 
 Validator, project and creator pages, as `/v/`, `/p/` or `/c/{slug}`: published, not secret, with a slug and a page type that has a card kind (a page with no type is a project). Closed pages are listed: anyone may read them.
 
+*(v1.294)* A page with nothing on it yet is left out. The same rule sets `indexable` on the single card (§3.2), so the two cannot disagree. Left out:
+
+- a **validator** page on which nothing has happened (its trust score has never moved, no review, vouch or watcher, and no verified owner) **and** whose validator either has no real name or has no chain record;
+- a **project** page with no review and no description of at least 40 characters of plain text (the excerpt when there is one, else the body; markup does not count).
+
+Creator pages are never judged this way. A validator's **status never matters**: a chain that stops answering does not drop its pages from search. A page left out stays up, and is listed again as soon as the rule no longer applies.
+
 #### `GET /bcc/v1/sitemap/groups`
 
 Open communities and Halls, as `/communities/{slug}` *(Halls too since v1.248, F-594; they were `/halls/{slug}`)*: published, with a slug, and **explicitly** open (a privacy row reads open and none reads closed or secret). Closed and secret groups are never listed. A group the app cannot place, one with disagreeing kind rows for example, is left out, so every listed URL is one the app serves.
@@ -10889,6 +10903,12 @@ Ships with bcc-trust (the Cosmos signing-window change). No route or status chan
 - **Hall preview:** same `null` rule on `validators[].uptime_30d`; no new keys.
 - **Operator dashboard (`GET /me/validator-pages`):** `signals.uptime_30d` follows the same rule; the two block counts are not in `signals`.
 - **Other chains:** unchanged.
+
+### v1.294 — 2026-12-16 — additive and behaviour change — validator page facts, `Card.indexable`, and a shorter page sitemap
+
+- **New on the single card** (`GET /cards/:type/:id`), validator cards: `chain`, `chain_context`, `neighbours`, `also_listed`. Validator and project cards: `indexable` (`true` | `false` | `null`). List reads are unchanged and do not carry the keys. See §3.2.
+- **Behaviour change:** `GET /bcc/v1/sitemap/pages` now leaves out validator and project pages that have nothing on them yet (§4.33). The pages stay up and return to the list by themselves.
+- **Clients:** additive on the card. Send `noindex` only when `indexable` is exactly `false`. Add the new keys to the frontend `Card` type, all optional.
 
 ### v1.293 — 2026-12-16 — additive — `indexable` on the single-post read (F-518)
 
