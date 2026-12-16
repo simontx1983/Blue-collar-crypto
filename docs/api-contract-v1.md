@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.297 · 2026-12-16 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.298 · 2026-12-16 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1276,6 +1276,7 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
 - `onchain_signals.voting_power_rank` *(v1.296)* (validator cards) — `int|null`, the rank by stake on the validator's chain. **`null` for a validator that is `inactive` or `jailed`**: only an active validator is shown with a rank. Also `null` on a hidden row (see `status`). A stored `unknown` keeps its rank.
 - `onchain_signals.uptime_30d` *(v1.286; Cosmos meaning v1.295)* (validator cards) — a ratio in [0, 1], or `null` when BCC has no measured figure. **It is not a 30-day figure**; the name is kept for compatibility. **Cosmos chains:** the share of recent blocks the validator signed, measured over the chain's own `signed_blocks_window` (or over fewer blocks while its counter has not yet covered a whole window), rounded down to two decimals of a percent, so it reads 1 only when nothing was missed. A read that fails (the window or the signing record cannot be read) keeps the last measured figure. It is `null` when there has been no successful read in 72 hours, while the validator's counter covers no block yet, when the validator is not `active` (a jailed or unbonded validator has no current figure), on a row whose status reads `unknown`, and until a row's first read after v1.295. It is never clamped. **NEAR:** the current epoch (blocks produced over blocks expected). **Solana:** `null`: the chain reports whether a validator is voting, not how much of its time it was up, and an estimate is not shown (use `onchain_signals.status`). Clients render `null` as no figure.
 - `onchain_signals.uptime_window_blocks` and `onchain_signals.uptime_missed_blocks` *(v1.295)* (validator cards) — integers, or `null`. On a Cosmos chain, the number of blocks `uptime_30d` covers and how many of them were missed. Both are non-null exactly when a Cosmos `uptime_30d` is non-null, and both are `null` on every other chain. A client that shows the figure says what it measures: it is a window of recent blocks, not a period of days.
+- `onchain_signals.chain` *(v1.298)* (validator cards, **single and list**, claimed pages too) — `{ slug, name }` | `null`: the chain the figures in this block belong to. On a page backed by several chains it names the one they were read from (`chains` lists them all). `null` when the stored chain has no slug. A backend before this version omits the key, so clients treat an absent key as "not told". Two figures mean different things by chain, so a client names them from this field: on THORChain `jailed_count` is the node's **slash points** and `delegator_count` its bond providers; on a Cosmos-type chain `jailed_count` is `1` while the validator is locked out (the same flag that stores its status as `jailed`), else `0`. On Solana, NEAR and Polkadot `jailed_count` is always `0` and is not measured, so it is not shown as a figure.
 - `messaging` (v1.53) — **server-owned destination state** for entity-addressed messages. Always present. Shape: `{ destination: "queue" | "operator" | "unavailable" | "none", operator: { handle, name } | null }`.
   - `operator` — exactly one verified operator; `POST /me/conversations {page_id}` opens an ordinary DM with them. `operator` is non-null ONLY in this state.
   - `queue` — validator has **never** been claimed; a message is durably queued for its first verified operator (see §4.19 First-claim backlog release).
@@ -10896,6 +10897,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.298 — 2026-12-16 — additive — `onchain_signals.chain`: every validator card names the chain its figures belong to
+
+Ships with bcc-trust #1029. No route or status change.
+
+- **New key on the card's `onchain_signals` (§3.2):** `chain`, `{ slug, name }` | `null`, on single and list reads, claimed pages included. Before, a claimed page's card in a list named no chain.
+- **Written down (§3.2), no change:** what `jailed_count` holds on each kind of chain. On Solana, NEAR and Polkadot it is always `0` and is not measured.
+- **Unchanged:** the single card's own `chain` (v1.294), `chains`, and `signals` in `GET /me/validator-pages`, whose rows already carry their chain.
+- **Clients:** add the key to the frontend `OnchainSignals` type, optional.
 
 ### v1.297 — 2026-12-16 — behaviour change + additive — an operator's profile can be taken off the public pages
 
