@@ -10897,7 +10897,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ### v1.NEXT — 2026-12-16 — behaviour change — NEAR commissions, and no signing figure on a hidden row
 
-- **NEAR:** `commission_rate` is now filled from each staking pool's reward fee (it was always `null`). It fills in over a day or two, so a NEAR chain's `median_commission` covers only the validators that have one. `uptime_30d` is rounded down, so a validator that missed a block no longer reads 1.
+- **NEAR:** `commission_rate` is now filled from each staking pool's reward fee (it was always `null`). A pool whose fee was never read stays `null`, never 0; a fee read before is kept until a later read succeeds. It fills in over a day or two, so a NEAR chain's `median_commission` covers only the validators that have one. `uptime_30d` is rounded down, so a validator that missed a block no longer reads 1.
 - **Every chain:** on a row whose status reads `unknown` because the chain stopped answering or stopped listing it, `uptime_30d` is now `null` (§3.2), on the card and in `GET /me/validator-pages`. Before, only Cosmos rows did this.
 - **Clients:** no shape change; both fields were already nullable.
 
