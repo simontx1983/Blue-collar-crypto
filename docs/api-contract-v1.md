@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.292 · 2026-12-16 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.294 · 2026-12-16 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1287,7 +1287,7 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
   - **Purpose, and the only supported use:** reserving the bar’s height before the client fetch resolves. The bar renders at the very top of the page, above the heading, so inserting it late displaces the entire page. Clients MUST treat an absent or `false` value as "reserve nothing" — that is correct for the grid, correct for an older backend, and the right failure mode in general, since most validator pages have no announcements and a reserved strip on all of them would be worse than a shift on the few that do.
   - ⚠ **It is NOT a count and MUST NOT be read as presence of announcements for any other purpose** — it is false for a page whose only announcements are archived or unpublished. The surfaces that need those read §4.32’s lists.
   - ⚠ **Absent on the list read by design, not by omission.** `getPageCardForList()` runs once per card, and the directory grid never renders the bar, so computing it there would add a query per validator card and buy nothing.
-- **Validator page facts** *(v1.NEXT)*: `chain`, `chain_context`, `neighbours`, `also_listed` and `indexable`. ⚠ **On the single-card read only** (`GET /cards/:type/:id`). Every list item (`GET /cards` and the other list reads) leaves all five keys **absent**. A backend before this version omits them too, so clients treat an absent key as "not told".
+- **Validator page facts** *(v1.294)*: `chain`, `chain_context`, `neighbours`, `also_listed` and `indexable`. ⚠ **On the single-card read only** (`GET /cards/:type/:id`). Every list item (`GET /cards` and the other list reads) leaves all five keys **absent**. A backend before this version omits them too, so clients treat an absent key as "not told".
   - `chain` — validator cards: `{ slug, name }` | `null`, the validator's chain, on claimed pages too. For a page backed by several chains it is the first by chain name (`chains` lists them all). `null` when there is no chain record or the read failed.
   - `chain_context` — validator cards: `{ active_count, median_commission, median_delegators }` | `null`, over the validators of that chain that are **active and shown** (a row whose status reads `unknown` because the chain stopped answering or stopped listing it is left out). `active_count` int. `median_commission` `float|null` on the same 0..1 scale as `onchain_signals.commission_rate`; an even count takes the mean of the two middle values. `median_delegators` `int|null`, **always `null` for now** (the stored delegator counts are not current on every chain). `chain_context` is `null` when the chain has no such validator, or the read failed: a figure over nothing is never `0`. The figures may be up to an hour old.
   - `neighbours` — validator cards: `[{ name, rank, url }]`, up to 2 just above and 2 just below this validator by stake rank on the same chain, ascending by `rank`. Only active, shown validators with a page a signed-out visitor can open. `[]` when the page has no rank, when the chain is Polkadot, or when the read failed.
@@ -2754,7 +2754,12 @@ Single-activity permalink read (v1.33 backfill — shipped with the post-detail 
 
 - **Auth:** Anonymous OR Bearer
 - **Path:** `id` (int act_id **or** 8-letter shortcode — see above)
-- **Response 200:** a single §3.3 `FeedItem` (bare object in the §1.4 envelope — NOT a `CursorEnvelope`), same hydration pipeline as `/feed`
+- **Response 200:** a single §3.3 `FeedItem` (bare object in the §1.4 envelope — NOT a `CursorEnvelope`), same hydration pipeline as `/feed`, plus `indexable` (below)
+- **`indexable`** *(v1.293, F-518)*: `bool`, on this route only (both patterns); no list feed carries it. `true` when a search engine may index this post's page.
+  - The post's author must pass the rule a profile's `indexable` follows (§4.4): so a member who opted out of search engines, or whose profile is not listed for any other reason by that rule, has their posts kept out too.
+  - A quote or repost also needs the author of the original it embeds (`repost_of`). When no original is shown, only the post's author counts. A signed-out reader, which is what a search engine is, gets every original anyone signed out may see.
+  - `false` whenever a read behind it fails, or the item names no member author.
+  - Clients set the post page's robots tag and structured data from it and never derive it. A server older than this entry omits the field.
 - **Rooms that lift the shadow-limit** *(v1.211, F-451)*: a post in a room that shows a caution- or risky-tier member's posts (NFT holder rooms, see `GET /groups/{id}/feed`) opens by link for that room's **active** members, as in the room and in `scope=groups`.
   - Active means status `member*`: a ban wins over a stale member row, and pending or invited rows don't count.
   - A post tagged into several rooms opens through any such room the viewer is in.
@@ -10046,7 +10051,7 @@ The same rule sets `indexable` on `GET /users/:handle`.
 
 Validator, project and creator pages, as `/v/`, `/p/` or `/c/{slug}`: published, not secret, with a slug and a page type that has a card kind (a page with no type is a project). Closed pages are listed: anyone may read them.
 
-*(v1.NEXT)* A page with nothing on it yet is left out. The same rule sets `indexable` on the single card (§3.2), so the two cannot disagree. Left out:
+*(v1.294)* A page with nothing on it yet is left out. The same rule sets `indexable` on the single card (§3.2), so the two cannot disagree. Left out:
 
 - a **validator** page on which nothing has happened (its trust score has never moved, no review, vouch or watcher, and no verified owner) **and** whose validator either has no real name or has no chain record;
 - a **project** page with no review and no description of at least 40 characters of plain text (the excerpt when there is one, else the body; markup does not count).
@@ -10884,11 +10889,18 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-16 — additive and behaviour change — validator page facts, `Card.indexable`, and a shorter page sitemap
+### v1.294 — 2026-12-16 — additive and behaviour change — validator page facts, `Card.indexable`, and a shorter page sitemap
 
 - **New on the single card** (`GET /cards/:type/:id`), validator cards: `chain`, `chain_context`, `neighbours`, `also_listed`. Validator and project cards: `indexable` (`true` | `false` | `null`). List reads are unchanged and do not carry the keys. See §3.2.
 - **Behaviour change:** `GET /bcc/v1/sitemap/pages` now leaves out validator and project pages that have nothing on them yet (§4.33). The pages stay up and return to the list by themselves.
 - **Clients:** additive on the card. Send `noindex` only when `indexable` is exactly `false`. Add the new keys to the frontend `Card` type, all optional.
+
+### v1.293 — 2026-12-16 — additive — `indexable` on the single-post read (F-518)
+
+Ships with bcc-trust #1021. No route, status or header change.
+
+- **`GET /feed/:id`** (numeric and shortcode), new key `indexable`: `bool`. `true` when the post's author, and for a quote or repost the embedded original's author, may be indexed by the rule a member profile uses. `false` on a failed read.
+- Not on any list feed.
 
 ### v1.292 — 2026-12-16 — additive — `GET /me/validator-pages` carries team-member pages, `signals` and `team`
 
