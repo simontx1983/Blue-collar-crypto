@@ -2608,7 +2608,7 @@ Validator registry + enrichment (Cosmos/etc.).
 - logo_url / logo_source_ref · varchar(2048) · YES
 - logo_checked_at · datetime · YES
 - last_indexed_at · datetime · YES — the start of the last CLEAN validator-index run that returned this row (`ChainRefreshService` → `ValidatorRepository::markIndexed`, which runs only after a fetch passes partial-fetch detection). NULL until a clean run returns the row. Each chain's last three clean-run instants live in the option `bcc_onchain_validator_clean_runs`; a row stored as `active` whose `last_indexed_at` is older than its chain's second most recent clean run reads status `unknown` to members (`ValidatorStatusProjection`; a stored `jailed` or `inactive` is never judged this way, and reads `unknown` only when the chain's data is stale). Nothing is written to `status`, and the next clean run that returns the row restores it
-- Indexes: PRIMARY (id) [uq]; uq_chain_operator (chain_id,operator_address) [uq]; wallet_link_id; operator_address; chain_id; status; voting_power_rank; expires_at; idx_enrichment_schedule (next_enrichment_at,retry_after); idx_chain_last_indexed (chain_id,last_indexed_at)
+- Indexes: PRIMARY (id) [uq]; uq_chain_operator (chain_id,operator_address) [uq]; wallet_link_id; operator_address; chain_id; status; voting_power_rank; expires_at; identity (the same-operator lookup on a validator page); idx_enrichment_schedule (next_enrichment_at,retry_after); idx_chain_last_indexed (chain_id,last_indexed_at)
 
 #### wp_bcc_onchain_delegations
 Per-wallet validator delegations (TTL).
