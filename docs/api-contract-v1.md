@@ -7292,6 +7292,7 @@ Remove the viewer's own review on a page.
 
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
 - **Path:** `id` — the target **page id** (`\d+`, `absint`); this is the page whose review by the viewer is removed, not a review-row id. **v1.49:** member self-page ids are valid here — this is the member-review removal path. The frontend sources the id from the member card's `review_target_id` field (it never derives `ID_BASE` itself).
+- **Erasure** *(v1.NEXT)*: the review's written text is erased in the same transaction as the removal, so it is not kept after the review is removed. The grade is removed from the page's score as before, and the removal is still audit-logged.
 - **Response 200:** `{ "data": { "ok": true, "page_id": 4471 } }`
 - **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (`page_id` ≤ 0) · `bcc_unavailable` 503 (vote-removal failure)
 - **Cache:** `Cache-Control: no-store`
@@ -10760,6 +10761,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-15 — behaviour change — removing your own review erases the text you wrote
+
+Ships with bcc-trust #1012. **No shape change**: the request, the 200 response and the error codes are exactly as before, and no client needs a code change.
+
+- **`DELETE /me/reviews/:id` (§4):** the review's written text is erased in the same transaction as the removal. Before this, the text was hidden from every read but stayed in storage after the removal. The score reversal, the removal of the grade and the audit entry are unchanged.
+- **Reads:** a removed review was never returned by any list or feed, and still is not. The review lists are sent with a short public or private cache lifetime (`max-age=30`), so a client or an edge cache may still show a removed review for up to that long.
+- **Writing a review again:** a member who removes a review and later writes one on the same page starts with an empty review. Nothing from the earlier text comes back.
+- **Not changed:** removals by staff, by an accepted dispute and by deleting a page are different operations and are not covered by this entry.
+- **Clients:** nothing to change.
 
 ### v1.284 — 2026-12-15 — correction — `member` cards carry `member_state`; §3.2 said they did not
 
