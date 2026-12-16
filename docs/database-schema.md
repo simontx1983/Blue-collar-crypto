@@ -2692,6 +2692,7 @@ One shared public branding record per validator-operator account: brand name, bi
 - bio · text · NO
 - website_url / x_url / discord_url / telegram_url · varchar(255) · NO — default `''`
 - logo_attachment_id · bigint unsigned · YES — the logo's WP attachment id. Not overridable per page
+- hidden_at · datetime · YES — when staff took this operator's profile off the public pages (UTC); NULL while it shows. No operator write changes it
 - created_at · datetime · NO
 - updated_at · datetime · NO · K
 - Indexes: PRIMARY (user_id) [uq]; idx_updated_at (updated_at)
