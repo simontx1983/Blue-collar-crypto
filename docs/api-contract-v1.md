@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.287 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.288 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -6806,14 +6806,14 @@ Returns the enabled-chain catalog. Public; consumed by the wallet-link selector.
 Mint a GitHub OAuth authorize URL for the current user to redirect to. The caller is responsible for `window.location.href = data.auth_url`.
 
 - **Auth:** Bearer **required** (`Permissions::restCallback`). Anonymous → auth failure.
-- **Query:** `return_to` (optional) — a fully-qualified URL on the `BCC_FRONTEND_ORIGIN` allowlist (validated via `FrontendRedirect::validateReturnTo`). **v1.NEXT:** only its **origin** is kept (inside the single-use state record); the path is ignored, because the callback always lands on the fixed return page `/connect/return` (see *Link flow*). The origin is emitted as configured, scheme included. Off-allowlist input is silently rejected (the callback then uses the first configured frontend origin).
+- **Query:** `return_to` (optional) — a fully-qualified URL on the `BCC_FRONTEND_ORIGIN` allowlist (validated via `FrontendRedirect::validateReturnTo`). **v1.288:** only its **origin** is kept (inside the single-use state record); the path is ignored, because the callback always lands on the fixed return page `/connect/return` (see *Link flow*). The origin is emitted as configured, scheme included. Off-allowlist input is silently rejected (the callback then uses the first configured frontend origin).
 - **Response 200:** `{ "success": true, "data": { "auth_url": string } }`
 - **Errors:** `github_not_configured` (500) · `bcc_internal` (500)
 - **Rate limit:** none (the rate-limited surfaces are the unauthenticated `/github/callback`, 30/min per client subnet, and `/github/complete`, 10/min per member)
 - **Cache:** none (per-user, side-effecting via user-meta write)
 - **Mapping:** `GitHubController::getAuthUrl` (route `GitHubController.php:36`) → `GitHubVerificationService::getAuthUrl`. FE `oauth-endpoints.ts:getGitHubAuthUrl`.
 
-#### `POST /bcc-trust/v1/github/complete` *(v1.NEXT)*
+#### `POST /bcc-trust/v1/github/complete` *(v1.288)*
 
 Finish a GitHub link after the provider redirect. The callback (below) parks the exchanged result behind a one-time ticket; this call binds it to the member who is signed in **and** holds the ticket. Both are required: the ticket alone binds nothing, and the bearer alone has nothing to claim.
 
@@ -6844,7 +6844,7 @@ Per-user GitHub connection status.
 - **Cache:** none (per-user identity state; treat as private/no-store)
 - **Mapping:** `GitHubController::getStatus` (route `GitHubController.php:48`) → `GitHubVerificationService::getStatus`. FE `oauth-endpoints.ts:getGitHubStatus`.
 
-#### Link flow: what the callback does *(v1.NEXT)*
+#### Link flow: what the callback does *(v1.288)*
 
 `GET /github/callback` and `GET /x/callback` are not client endpoints, but the frontend return page reads their result, so the outcome is part of the contract. The provider's redirect carries no bearer, so these routes never identify a member from the request: the single-use `state` (minted by `/auth`, stored hashed with a 10-minute expiry, consumed once) names the member who started.
 
@@ -6882,13 +6882,13 @@ Re-fetch the current user's GitHub stats, persist them, and recompute the trust-
 Mint an X (Twitter) OAuth authorize URL for the current user. Caller redirects via `data.auth_url`.
 
 - **Auth:** Bearer **required**
-- **Query:** `return_to` (optional) — allowlisted fully-qualified URL, validated. **v1.NEXT:** only its origin is kept, as for `/github/auth`; the path is ignored. Off-allowlist silently rejected.
+- **Query:** `return_to` (optional) — allowlisted fully-qualified URL, validated. **v1.288:** only its origin is kept, as for `/github/auth`; the path is ignored. Off-allowlist silently rejected.
 - **Response 200:** `{ "success": true, "data": { "auth_url": string } }`
 - **Errors:** `x_not_configured` (500) · `bcc_internal` (500)
 - **Cache:** none (side-effecting — writes the single-use state record, replacing any earlier one)
 - **Mapping:** `XController::getAuthUrl` (route `XController.php:36`) → `XVerificationService::getAuthUrl`. FE `oauth-endpoints.ts:getXAuthUrl`.
 
-#### `POST /bcc-trust/v1/x/complete` *(v1.NEXT)*
+#### `POST /bcc-trust/v1/x/complete` *(v1.288)*
 
 Finish an X link after the provider redirect. Identical to `POST /github/complete` in auth, body, errors, single use and rate limit, with `GitHub` read as `X`.
 
@@ -10822,6 +10822,17 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
+### v1.288 — 2026-12-15 — new routes — `POST /github/complete` and `POST /x/complete`; the account-link callback no longer needs a session
+
+Ships with the bcc-trust account-link change and bcc-frontend's `/connect/return` page. The frontend ships first or together: a backend-only release leaves the old return handling in place and the connect fails silently.
+
+- **Why:** the provider's redirect to `/github/callback` and `/x/callback` carries no bearer, and the old callback required a signed-in member, so a link could not complete. The callback now needs no session. It consumes a single-use state, exchanges the code and parks the result behind a one-time ticket; the member finishes it with `POST /{github,x}/complete`, which needs both their bearer and the ticket. See §4.25 *Link flow*.
+- **New routes:** `POST /bcc-trust/v1/github/complete`, `POST /bcc-trust/v1/x/complete`. Body `{ ticket }`; response `{ success: true, data: { connected: true, username } }`; errors `rest_forbidden` 401/403, `rest_missing_callback_param` 400, `bcc_invalid_ticket` 400, `bcc_no_pending_link` 400, `bcc_conflict` 409, `bcc_rate_limited` 429, `bcc_unavailable` 503, `bcc_internal` 500.
+- **Changed:** `GET /github/auth` and `GET /x/auth` keep only the origin of `return_to`; the landing path is fixed at `/connect/return`. The callback's success redirect is `?{provider}_link=ready` with the ticket in the fragment, its failure redirect is `?{provider}_link=error&reason=…`; the old `{provider}_verified` query parameters are gone. Every callback redirect is `no-store` with `Referrer-Policy: no-referrer`.
+- **Stricter:** a connection with no provider account id is refused, and an X result without a numeric id and a username is never stored (the old placeholder identities are gone).
+- **Rate limits:** the callback is limited per client subnet (30/min); `complete` per member (10/min). The stale "10/min/IP" line is removed.
+- **Frontend:** `bcc-frontend/src/lib/api/types.ts` gains `XCompleteResponse` and `GitHubCompleteResponse`.
+
 ### v1.287 — 2026-12-15 — additive — reposts and quotes on feed items (F-346 read side)
 
 Ships with bcc-trust #1006. No route, status or header change.
@@ -11039,17 +11050,6 @@ Ships with bcc-trust #962 and bcc-core #206, which registers its metric events. 
 - **`GET /me/watching/summary`:** adds `reputation_distribution`, a server-labelled breakdown of recorded reputation tiers across both watch sources. Unknown history remains explicit, and a failed summary read answers 503.
 - **Compatibility:** legacy `total`, `tier_distribution` and monthly activity remain unchanged. New clients tolerate an older server by showing the tier breakdown as unavailable, rather than inferring reputation from rarity labels.
 - **Clients:** update `WatchingSummaryResponse` and render the new buckets with canonical colour tokens, positive-count visibility and summary recovery.
-
-### v1.NEXT — 2026-12-15 — new routes — `POST /github/complete` and `POST /x/complete`; the account-link callback no longer needs a session
-
-Ships with the bcc-trust account-link change and bcc-frontend's `/connect/return` page. The frontend ships first or together: a backend-only release leaves the old return handling in place and the connect fails silently.
-
-- **Why:** the provider's redirect to `/github/callback` and `/x/callback` carries no bearer, and the old callback required a signed-in member, so a link could not complete. The callback now needs no session. It consumes a single-use state, exchanges the code and parks the result behind a one-time ticket; the member finishes it with `POST /{github,x}/complete`, which needs both their bearer and the ticket. See §4.25 *Link flow*.
-- **New routes:** `POST /bcc-trust/v1/github/complete`, `POST /bcc-trust/v1/x/complete`. Body `{ ticket }`; response `{ success: true, data: { connected: true, username } }`; errors `rest_forbidden` 401/403, `rest_missing_callback_param` 400, `bcc_invalid_ticket` 400, `bcc_no_pending_link` 400, `bcc_conflict` 409, `bcc_rate_limited` 429, `bcc_unavailable` 503, `bcc_internal` 500.
-- **Changed:** `GET /github/auth` and `GET /x/auth` keep only the origin of `return_to`; the landing path is fixed at `/connect/return`. The callback's success redirect is `?{provider}_link=ready` with the ticket in the fragment, its failure redirect is `?{provider}_link=error&reason=…`; the old `{provider}_verified` query parameters are gone. Every callback redirect is `no-store` with `Referrer-Policy: no-referrer`.
-- **Stricter:** a connection with no provider account id is refused, and an X result without a numeric id and a username is never stored (the old placeholder identities are gone).
-- **Rate limits:** the callback is limited per client subnet (30/min); `complete` per member (10/min). The stale "10/min/IP" line is removed.
-- **Frontend:** `bcc-frontend/src/lib/api/types.ts` gains `XCompleteResponse` and `GitHubCompleteResponse`.
 
 ### v1.NEXT — 2026-12-08 — behaviour change — the owner-key validator limit counts chain reads
 
