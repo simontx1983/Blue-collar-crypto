@@ -2595,6 +2595,7 @@ Validator registry + enrichment (Cosmos/etc.).
 - moniker · varchar(200) · YES
 - status · varchar(20) · NO · K
 - commission_rate · decimal(5,2) · YES
+- commission_read_at · datetime · YES — NEAR only: when the staking pool last answered the fee read (UTC), whether or not its answer could be read. Moved only by `ValidatorRepository::enrichByOperator()` when `NearFetcher` reports an answer; a rate limit, server error or timeout leaves it. It orders the next fee reads, NULL first.
 - total_stake / self_stake · decimal(30,8) · YES
 - delegator_count · int unsigned · YES
 - delegator_count_at · datetime · YES — when `delegator_count` was last READ successfully from the chain (UTC). Moved only by `ValidatorRepository::enrichByOperator()` / `upsert()` when the Cosmos fetcher reports a successful read; never by the index sweep, never by a skipped or failed read. NULL means due. `CosmosFetcher::enrich_validator()` ages the count from this, not from `fetched_at`, which every enrichment and the index sweep re-stamp.
