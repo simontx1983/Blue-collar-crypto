@@ -3432,7 +3432,9 @@ columns→`*_at_watch`) via a data-preserving migration. Canonical celebration c
 - **Response 200:** the same `{ items: FeedItem[], pagination: { next_cursor, has_more } }` as `GET /groups/:id/feed`.
 - **Scope:** only posts carrying the page marker. Filtered by the marker alone, **never by current operator**: a post stays on the page, with its label, after its author loses operator status.
 - **Exclusions:** same as the author wall: the §O4.1 reputation shadow list (a caution or risky author's posts read as empty here too), §K1 mutual blocks, and moderation-hidden rows.
-- **Errors:** `bcc_not_found` 404 unless `id` is a published validator page, and *(since v1.192)*
+- **Errors:** `bcc_not_found` 404 unless `id` is a published validator page (a published page a validator
+  is bound to; *v1.NEXT*: also when that validator's chain record is gone, as on a removed network, so
+  its posts stay readable, while posting and review replies there are unchanged), and *(since v1.192)*
   for a SECRET page (`peepso_page_privacy = 2`) the viewer may not see (its author, site admins, and its
   members and invitees may; see `GET /cards/:type/:id`), anonymous included: the body is exactly the
   missing page's · `bcc_unavailable` **503** *(v1.188)* when the feed could not be read: see
@@ -10906,6 +10908,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 - **New on the single validator card:** `chain_stopped` (`{ reason, year }` | `null`). See §3.2.
 - **Behaviour change:** a validator of a stopped network sends no figures (`onchain_signals` status `unknown`, the rest `null`) and no `claim_target`, its page is `indexable: false` and is left out of `GET /bcc/v1/sitemap/pages`, and its chain's Hall sends `validator_count: null` with no validator preview (§4.7, §4.33).
+- **`GET /bcc/v1/pages/:id/feed` (§4.6):** a validator page whose chain record is gone answers its posts (or an empty list) instead of 404.
 - **Clients:** `validator_count` on a Hall becomes `number | null`; add `chain_stopped`, optional, to the `Card` type.
 
 ### v1.296 — 2026-12-16 — behaviour change — no stake rank for a validator that is not in the active set
