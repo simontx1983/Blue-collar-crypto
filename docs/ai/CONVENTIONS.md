@@ -279,7 +279,9 @@ bcc-trust's `arch-guardrails.sh <name>` scans the directory `<name>` next to the
   - **Never put worktrees under `%TEMP%`.** Windows' automatic temp cleanup deletes files untouched for 7 days, worktrees included.
   - Before committing in an old worktree, check `git status` for unexpected ` D` lines.
 - **Delete the worktrees you opened, as the last step of every job** (R15). Once your PR is merged or closed, from the umbrella root: `python scripts/agent/retire-worktree.py "<worktree>"` (a dry run), then the same with `--apply`. Review worktrees too.
-  - It unlinks every junction itself before removing, and refuses uncommitted or unpushed work, ignored notes, an open PR, a worktree that others link into, and one a program is using.
+  - It unlinks every junction itself before removing, and refuses uncommitted, hidden or unpushed work, ignored notes, a branch with an open PR, a worktree that others link into, and one a program is using.
+  - Commits that only the worktree's own history knows (amended or detached ones) are kept in the main checkout under `refs/retired/<worktree>/`, and the tool names them. They stay local; look at them with `git log refs/retired/<worktree>/<sha>`.
+  - Give it several paths in one run when you retire more than one: it searches for links once.
   - If it refuses, fix the cause or report it. Don't work around it with `git worktree remove`, `--force` or a recursive delete.
   - Never remove a worktree another agent opened, and never delete a branch, without the owner's approval ([HANDOFF.md](HANDOFF.md) "Approval gates").
 - **`node_modules` junctions** (what the tool handles for you): frontend worktrees may junction `node_modules` to a shared copy. **Never remove a worktree containing a junction before unlinking the junction itself**: recursive removal can follow it and delete the shared target. Keep Windows filesystem operations in one PowerShell session; do not pass enumerated paths to another shell for removal.

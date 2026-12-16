@@ -113,7 +113,7 @@ This page is a decision log assembled on 2026-11-25. It draws on:
 | W13 | New validator conversations use a separate validator inbox for the owner and authorized team members. Existing personal direct messages stay private and are not migrated into that inbox | 2026-12-12 | The owner selected a separate validator inbox when completing delegated messaging | owner ruling; validator-team completion. [PLANNED] |
 | W14 | Authorized team members may edit the default delegator notice setting for validator announcements. Default is off; each announcement has an explicit choice, recipient preferences are respected, and security emails remain enabled | 2026-12-12 | The owner selected page-level announcement settings when completing delegated tools | owner ruling; validator-team completion. [PLANNED] |
 | W17 | Everything public about a validator's failures is shown, in the same way for every validator. Accuracy is the only limit: an unknown or unreadable figure is shown as unknown, never as a failure and never as a clean record | 2026-12-16 | The site informs members; it doesn't protect validators | owner ruling |
-| W18 | Wherever members can read it, "Locked out" replaces "Jailed". Wire names stay the same (P11). Only an active validator shows a rank | 2026-12-16 | Plain words; a rank means nothing for a validator outside the active set | owner ruling; rank: contract v1.296 |
+| W18 | Wherever members can read it, "Locked out" replaces "Jailed". Wire names stay the same (P11). An inactive or locked-out validator shows no rank | 2026-12-16 | Plain words; a rank means nothing for a validator outside the active set | owner ruling; rank: contract v1.296 |
 
 ## Process
 

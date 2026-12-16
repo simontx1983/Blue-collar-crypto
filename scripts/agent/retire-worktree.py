@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Retire ONE finished git worktree safely. Dry run by default.
+"""Retire finished git worktrees safely. Dry run by default.
 
-    python scripts/agent/retire-worktree.py "<worktree path>"           # check only
-    python scripts/agent/retire-worktree.py "<worktree path>" --apply   # remove it
+    python scripts/agent/retire-worktree.py "<worktree>" ["<worktree>" ...]   # check only
+    python scripts/agent/retire-worktree.py --apply "<worktree>" [...]        # remove them
 
 Run it from the shared umbrella checkout; any worktree under the umbrella's
 .claude/worktrees/ works, whichever of the five repos it belongs to.
@@ -10,9 +10,12 @@ Run it from the shared umbrella checkout; any worktree under the umbrella's
 Why not plain `git worktree remove`: on Windows it follows every folder link
 (junction) inside the worktree and deletes the TARGET (docs/ai/CONVENTIONS.md §8).
 This unlinks each junction itself first, and refuses whenever something could be
-lost. It never deletes a branch and never uses --force.
+lost. Commits that only the worktree's own history knows are kept in the main
+checkout under refs/retired/ (local, never pushed). It never deletes a branch and
+never uses --force.
 
-Exit codes: 0 = OK to retire, or removed; 1 = refused, with the reason printed.
+Exit codes: 0 = every worktree is OK to retire, or removed; 1 = at least one was
+refused, with the reason printed.
 """
 import json
 import os
@@ -40,9 +43,16 @@ MAINS = [ROOT, os.path.join(ROOT, "bcc-frontend")] + [
     os.path.join(PLUGINS, p) for p in ("bcc-core", "bcc-trust", "bcc-search")
 ]
 BULK = {"node_modules", "vendor", ".next"}  # may hold their own .git or many files
+IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply")
+
+
+class Refused(Exception):
+    pass
+
+
 OK_IGNORED = re.compile(
     r"(^|/)(node_modules|\.next|vendor|\.turbo|coverage|\.phpunit[^/]*|\.phpstan[^/]*|test-results|"
-    r"playwright-report|next-env\.d\.ts|[^/]*\.tsbuildinfo|\.vercel|\.env\.local|__pycache__)(/|$)"
+    r"playwright-report|next-env\.d\.ts|[^/]*\.tsbuildinfo|\.vercel|__pycache__)(/|$)"
 )
 
 
@@ -60,16 +70,15 @@ def plain(p):
     return p.replace("\\\\?\\", "")
 
 
-def run(args, cwd=None, ok=False):
-    r = subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+def run(args, ok=False, feed=None):
+    r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", input=feed)
     if r.returncode and not ok:
         stop(f"{' '.join(args[:4])} failed: {(r.stderr or r.stdout).strip()[:300]}")
     return r.stdout.strip() if not r.returncode else ""
 
 
 def stop(why):
-    print(f"REFUSED: {why}")
-    sys.exit(1)
+    raise Refused(why)
 
 
 def is_link(path):
@@ -96,6 +105,17 @@ def walk(top):
     return links, nested
 
 
+def same_env(home, wt, rel):
+    """An .env.local that is just a copy of the main checkout's."""
+    if os.path.basename(rel) != ".env.local":
+        return False
+    try:
+        with open(os.path.join(home, rel), "rb") as a, open(os.path.join(wt, rel), "rb") as b:
+            return a.read() == b.read()
+    except OSError:
+        return False
+
+
 def holds_files(path):
     """False for a link, an empty folder, or a folder that only holds those
     (git reports a whole ignored `app/` when just a plugin link sits in it)."""
@@ -117,35 +137,78 @@ def mains_ok():
     return ""
 
 
-def linked_from_elsewhere(wt):
-    """Another worktree or checkout whose link points into this one, such as a
-    shared node_modules. Looks where our links live: the top of every registered
-    worktree, its plugins folder, and the folders that hold worktrees."""
-    me, hits, places = norm(wt) + os.sep, [], {WT_ROOT, PLUGINS}
+def registered():
+    """Every worktree path the five repositories list."""
+    out = set()
     for m in MAINS:
         for line in run(["git", "-C", m, "worktree", "list", "--porcelain"]).splitlines():
             if line.startswith("worktree "):
-                w = os.path.abspath(line[9:])
-                places |= {w, os.path.dirname(w), os.path.join(w, "app", "public", "wp-content", "plugins")}
-    for d in places:
-        if (norm(d) + os.sep).startswith(me) or not os.path.isdir(d):
-            continue
-        with os.scandir(lp(d)) as it:
+                out.add(os.path.abspath(line[9:]))
+    return out
+
+
+def all_links():
+    """[(link, {first hop, final target})] for every folder link that could lead into
+    a worktree: all of .claude/worktrees/, worktrees registered elsewhere, and the
+    top and plugins folders of the main checkouts. Never enters a link, a .git, or
+    the inside of a real node_modules, vendor or .next."""
+    found = []
+
+    def add(path):
+        hop = plain(os.readlink(path))
+        hop = os.path.join(os.path.dirname(plain(path)), hop)  # a relative link
+        found.append((plain(path), {norm(hop), norm(plain(os.path.realpath(path)))}))
+
+    trees = {WT_ROOT} | {w for w in registered() if not (norm(w) + os.sep).startswith(norm(WT_ROOT) + os.sep)}
+    stack = [lp(t) for t in trees - set(MAINS) if os.path.isdir(t)]
+    while stack:
+        with os.scandir(stack.pop()) as it:
             for e in it:
                 if is_link(e.path):
-                    t = plain(os.path.realpath(e.path))
-                    if (norm(t) + os.sep).startswith(me):
-                        hits.append(plain(e.path))
-    return hits
+                    add(e.path)
+                elif e.name != ".git" and e.name not in BULK and e.is_dir(follow_symlinks=False):
+                    stack.append(e.path)
+    for d in MAINS + [PLUGINS]:
+        if os.path.isdir(d):
+            with os.scandir(lp(d)) as it:
+                for e in it:
+                    if is_link(e.path):
+                        add(e.path)
+    return found
 
 
-def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    flags = [a for a in sys.argv[1:] if a.startswith("--")]
-    apply = "--apply" in flags
-    if len(args) != 1 or set(flags) - {"--apply"}:
-        stop("usage: retire-worktree.py <worktree path> [--apply]")
-    wt = os.path.abspath(args[0])
+def on_server(home):
+    """What GitHub lists now: every branch and pull request head. A tracking ref
+    proves nothing, because it outlives a branch deleted there."""
+    out = run(["git", "-C", home, "ls-remote", "origin", "refs/heads/*", "refs/pull/*/head"])
+    shas = [l.split("\t")[0] for l in out.splitlines()]
+    if not shas:
+        stop("GitHub listed no branch; cannot tell what is saved there")
+    return shas
+
+
+def missing_from(home, sha, kept):
+    """True when `sha` is not reachable from any commit in `kept`."""
+    feed = "\n".join([sha] + ["^" + k for k in kept]) + "\n"
+    return bool(run(["git", "-C", home, "rev-list", "--ignore-missing", "--max-count=1", "--stdin"], feed=feed))
+
+
+def only_here(home, wt, server):
+    """Commits that nothing but this worktree's own history names, newest first."""
+    own = run(["git", "-C", wt, "log", "-g", "--format=%H", "HEAD"], ok=True).splitlines()
+    own.append(run(["git", "-C", wt, "rev-parse", "-q", "--verify", "ORIG_HEAD^{commit}"], ok=True))
+    kept = server + run(["git", "-C", home, "for-each-ref", "--format=%(objectname)",
+                         "refs/heads", "refs/tags", "refs/retired"]).splitlines()
+    out = []
+    for sha in dict.fromkeys(x for x in own if x):
+        if missing_from(home, sha, kept):
+            out.append(sha)
+            kept.append(sha)
+    return out
+
+
+def retire(path, apply, links_everywhere):
+    wt = os.path.abspath(path)
     if not norm(wt).startswith(norm(WT_ROOT) + os.sep):
         stop(f"only worktrees under {WT_ROOT}")
     if not os.path.isdir(wt):
@@ -176,11 +239,19 @@ def main():
     if any(l.startswith("locked") for l in block.splitlines()):
         stop("it is locked")
 
-    dirty = run(["git", "-C", wt, "status", "--porcelain"])
+    gitdir = run(["git", "-C", wt, "rev-parse", "--path-format=absolute", "--git-dir"])
+    busy = [n for n in IN_PROGRESS if os.path.exists(os.path.join(gitdir, n))]
+    if busy:
+        stop(f"a merge, rebase or similar is unfinished ({busy[0]})")
+    hidden = [l[2:] for l in run(["git", "-C", wt, "ls-files", "-v"]).splitlines() if l[:1] == "S" or l[:1].islower()]
+    if hidden:
+        stop("git is told not to report changes in:\n  " + "\n  ".join(hidden[:15]))
+    status = ["git", "-C", wt, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"]
+    dirty = run(status)
     if dirty:
         stop("uncommitted or untracked files:\n  " + "\n  ".join(dirty.splitlines()[:15]))
-    ignored = [l[3:].strip('"') for l in run(["git", "-C", wt, "status", "--porcelain", "--ignored"]).splitlines() if l[:2] == "!!"]
-    odd = [i for i in ignored if not OK_IGNORED.search(i)]
+    ignored = [l[3:].strip('"') for l in run(status + ["--ignored"]).splitlines() if l[:2] == "!!"]
+    odd = [i for i in ignored if not OK_IGNORED.search(i) and not same_env(home, wt, i)]
     real_odd = [i for i in odd if holds_files(lp(os.path.join(wt, i.rstrip("/").replace("/", os.sep))))]
     if real_odd:
         stop("ignored files that may be notes or work; move them first:\n  " + "\n  ".join(real_odd[:15]))
@@ -188,8 +259,10 @@ def main():
     run(["git", "-C", home, "fetch", "-q", "origin"])
     head = run(["git", "-C", wt, "rev-parse", "HEAD"])
     branch = run(["git", "-C", wt, "branch", "--show-current"])
-    if not run(["git", "-C", wt, "branch", "-r", "--contains", head], ok=True):
+    server = on_server(home)
+    if missing_from(home, head, server):
         stop(f"HEAD {head[:8]} is not on GitHub; push it or say why it can go")
+    own = only_here(home, wt, server)
     if branch:
         url = run(["git", "-C", home, "remote", "get-url", "origin"])
         slug = re.sub(r"(\.git)?/?$", "", re.split(r"github\.com[:/]", url)[-1])
@@ -203,16 +276,24 @@ def main():
         stop(f"could not read every folder ({e}); a failed scan is not an empty scan")
     if nested:
         stop("another repository or worktree lives inside it:\n  " + "\n  ".join(nested[:10]))
-    users = linked_from_elsewhere(wt)
+    me = norm(wt) + os.sep
+    users = [l for l, to in links_everywhere
+             if not (norm(l) + os.sep).startswith(me) and os.path.lexists(l) and any((t + os.sep).startswith(me) for t in to)]
     if users:
         stop("other folders link into it:\n  " + "\n  ".join(users[:10]))
 
     print(f"OK to retire: {wt}\n  branch {branch or '(detached)'} at {head[:8]}, links inside: {len(links)}")
     for l in links:
         print(f"  link {plain(l)} -> {plain(os.path.realpath(l))}")
+    for sha in own:
+        print("  only here: " + run(["git", "-C", home, "log", "-1", "--format=%h %cs %s", sha])[:120])
     if not apply:
         print("Dry run. Nothing changed. Add --apply to remove it.")
         return
+    for sha in own:
+        ref = f"refs/retired/{re.sub(r'[^A-Za-z0-9-]+', '-', os.path.relpath(wt, WT_ROOT)).strip('-')}/{sha[:12]}"
+        run(["git", "-C", home, "update-ref", ref, sha])
+        print(f"  kept as {ref}")
 
     probe = wt + ".retiring"
     try:
@@ -239,5 +320,28 @@ def main():
     print("REMOVED. Main checkouts checked. The branch was not deleted.")
 
 
+def main():
+    flags = [a for a in sys.argv[1:] if a.startswith("--")]
+    paths = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if not paths or set(flags) - {"--apply"}:
+        print("REFUSED: usage: retire-worktree.py [--apply] <worktree path> [<worktree path> ...]")
+        return 1
+    refused = 0
+    try:
+        links = all_links()
+    except (OSError, Refused) as e:
+        print(f"REFUSED: could not look for links into these worktrees ({e}); a failed search is not an empty one")
+        return 1
+    for p in paths:
+        try:
+            retire(p, "--apply" in flags, links)
+        except (OSError, Refused) as e:
+            refused += 1
+            print(f"REFUSED: {e}" if len(paths) == 1 else f"REFUSED {p}: {e}")
+    if len(paths) > 1:
+        print(f"{len(paths) - refused} of {len(paths)} {'removed' if '--apply' in flags else 'OK to retire'}, {refused} refused")
+    return 1 if refused else 0
+
+
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
