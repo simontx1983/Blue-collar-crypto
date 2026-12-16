@@ -1036,7 +1036,11 @@ Moderator-hidden activity ids.
 Vote disputes (status, adjudication, reopen) — decided by open community
 polls since Rank Phase 6 (D-7). The panel-era denormalised tally columns
 (`panel_accepts` / `panel_rejects` / `panel_size`) were dropped by the
-`cleanup_dispute_panel_v1` migration.
+`cleanup_dispute_panel_v1` migration. For the reporter-result email,
+`resolved_notified_at` is the claim marker (set before the send) and
+`resolved_emailed_at` is the settled marker (set once the email is
+delivered, or when there is nobody to send to); the stuck-claim reset
+releases only claims that were never settled.
 - id · bigint unsigned · NO · PK auto
 - vote_id · bigint unsigned · NO · K
 - page_id · bigint unsigned · NO · K
@@ -1049,6 +1053,7 @@ polls since Rank Phase 6 (D-7). The panel-era denormalised tally columns
 - adjudication_status · varchar(20) · NO · K
 - reopen_count · tinyint unsigned · NO
 - resolved_notified_at · datetime · YES
+- resolved_emailed_at · datetime · YES
 - active_vote_lock · bigint unsigned · YES · UQ (STORED GENERATED)
 - resolution_enqueued_at · datetime · YES
 - Indexes: PRIMARY (id) [uq]; uq_active_vote (active_vote_lock) [uq]; idx_vote; idx_page; idx_reporter; idx_reporter_created; idx_status; idx_status_created; idx_adjudication; idx_reconcile (status,adjudication_status,resolved_at)

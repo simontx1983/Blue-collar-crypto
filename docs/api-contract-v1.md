@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.281 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.286 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1273,6 +1273,7 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
 - `claim_target` (per §N8) — non-null only when the page is unclaimed AND a claim target resolves. Drives the four-step claim modal.
   - **v1.221 (F-515), additive:** `claim_target` is `{ entity_type, entity_id, chain_slug, claimable, unclaimable_reason_code, unclaimable_hint }`. `claimable` (bool) says whether BCC can prove an operator on this validator's chain from the data it stores. When it is `false`, the block is still present (so the card can say why), `unclaimable_reason_code` is one of `operator_address_missing` (the validator has no operator address on record), `vote_account_missing` *(v1.267, S2; it replaces `solana_unsupported`, which no server sends any more)* (a Solana validator whose vote account is not on record: its owner key is read from that vote account, so it cannot be checked yet; the hint says to check back after the next chain refresh), `evm_no_validator_pages` (an EVM chain) and `operator_unprovable` (any other chain, or one whose stored operator address no wallet can match, such as THORChain's node address), and `unclaimable_hint` is server copy naming the chain by its display name, never its slug. Both are `null` when `claimable` is `true`. `POST /pages/:id/claim` refuses an unclaimable validator with the same code and hint, so the card and the write agree. Clients decide claimability from these fields, never from a chain allowlist of their own.
 - `onchain_signals.status` (validator cards; `onchain_signals` is `null` for other kinds) ∈ {`active`, `jailed`, `inactive`, `unknown`}: the status the validator's chain last reported. **v1.233 (F-584):** it reads `unknown` when BCC has had no successful call to the validator's chain in 72 hours (whatever the chain last reported; it shows again once the chain answers). **v1.NEXT:** it also reads `unknown` for a validator stored as `active` that the last two clean index runs of its chain did not return (one that left the set, or a row the chain's current endpoint no longer lists), once the chain has two recorded clean runs; it shows again once a clean run returns it. This rule never applies to a stored `jailed` or `inactive` (on chains whose index lists only the active set, those rows are kept current one by one): they show as stored unless the chain's data is stale (v1.233 above). `last_fetched_at` is unchanged. **v1.275 (F-635):** whenever either rule above makes the status read `unknown` (the chain is stale, or an `active` row the last two clean runs did not return), `voting_power_rank`, `total_stake`, `self_stake` and `delegator_count` are `null` too: the index writes those figures only on the rows a run returns, so they are as old as that status, and a validator that left the set could otherwise keep a rank another validator now holds. `uptime_30d`, `commission_rate`, `jailed_count` and `last_fetched_at` are unchanged, and so is every figure on a row the rules do not touch, a stored `unknown` on a current chain included (it is what the last fetch saw). All four fields were already nullable: no shape change.
+- `onchain_signals.uptime_30d` *(v1.286)* (validator cards) — a ratio in [0, 1], or `null` when BCC has no measured figure. **Solana validators send `null`**: the chain reports whether a validator is voting, not how much of its time it was up, and an estimate is not shown (use `onchain_signals.status`). On the other chains it is a **recent-window** figure, not 30 days: on Cosmos chains a recent window of about 10,000 blocks (hours to about a day, depending on the chain's block time; missed blocks divided by a fixed 10,000-block assumption, not the chain's own window), and on NEAR the current epoch. The field name stays `uptime_30d`; the name is kept for compatibility and does not describe the window. Clients render `null` as no figure.
 - `messaging` (v1.53) — **server-owned destination state** for entity-addressed messages. Always present. Shape: `{ destination: "queue" | "operator" | "unavailable" | "none", operator: { handle, name } | null }`.
   - `operator` — exactly one verified operator; `POST /me/conversations {page_id}` opens an ordinary DM with them. `operator` is non-null ONLY in this state.
   - `queue` — validator has **never** been claimed; a message is durably queued for its first verified operator (see §4.19 First-claim backlog release).
@@ -1286,7 +1287,7 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
   - **Purpose, and the only supported use:** reserving the bar’s height before the client fetch resolves. The bar renders at the very top of the page, above the heading, so inserting it late displaces the entire page. Clients MUST treat an absent or `false` value as "reserve nothing" — that is correct for the grid, correct for an older backend, and the right failure mode in general, since most validator pages have no announcements and a reserved strip on all of them would be worse than a shift on the few that do.
   - ⚠ **It is NOT a count and MUST NOT be read as presence of announcements for any other purpose** — it is false for a page whose only announcements are archived or unpublished. The surfaces that need those read §4.32’s lists.
   - ⚠ **Absent on the list read by design, not by omission.** `getPageCardForList()` runs once per card, and the directory grid never renders the bar, so computing it there would add a query per validator card and buy nothing.
-- `rank_label` — **populated on ranked `member` cards** (the earned Rank label — Apprentice/Journeyman/Veteran — via `UserViewService::getSummary`'s member-state resolution, §4.8). **`null` for New Members (v1.59** — a New Member card carries no rank chip; the pre-v1.59 `""` empty-string case is gone**)** and `null` on page kinds (`validator`/`project`/`creator`) — Rank is member-only. The field is always present (the union is `string | null`). `current_rank_label` mirrors it (own/profile surfaces). Card view-models do not carry `member_state`; the member summary / `member_dossier` resolution path does (§3.1).
+- `rank_label` — **populated on ranked `member` cards** (the earned Rank label — Apprentice/Journeyman/Veteran — via `UserViewService::getSummary`'s member-state resolution, §4.8). **`null` for New Members (v1.59** — a New Member card carries no rank chip; the pre-v1.59 `""` empty-string case is gone**)** and `null` on page kinds (`validator`/`project`/`creator`) — Rank is member-only. The field is always present (the union is `string | null`). `current_rank_label` mirrors it (own/profile surfaces). `member` cards carry `member_state` *(v1.284)* — `"new_member" | "ranked"`, always present, the same field and vocabulary as §3.1 — so a client can style the New Member chip apart from a ranked rung without reading it off the label. Entity cards (`validator`/`project`/`creator`) and `community` cards do not carry it.
 - `reputation_tier_label` — trust-tier name (Risky/Caution/Neutral/Trusted/Elite). Populated on `member` AND entity cards as of v1.57 (it was member-only while entity cards carried rarity words instead). `null` only on `community` cards.
 - `handle_is_machine_made` *(v1.NEXT)* — `bool`. Did a **person** choose this page's `handle`, or did the indexer generate it when it minted the page? `true` means generated. Present on entity cards (`validator`, `project`, `creator`); **absent** on `member` and `community` cards, which have no mint concept and whose handles are always chosen.
   - **What a generated handle looks like:** `{moniker-slug}-{chain-slug}-{addr-tail-6}`, or `{chain-slug}-validator-{addr-tail-6}` when the chain reports no moniker (some return none for a jailed validator). The address tail is what keeps it unique when two validators on one chain share a moniker.
@@ -3750,6 +3751,8 @@ Both are capped at **6** and ordered by stake (validators) / holder count
 rather than paginating here. A Hall with no chain, or a chain with nothing indexed,
 returns `[]` for both (never `null`).
 
+*(v1.286)* `validators[].uptime_30d` follows the §3.2 rule: `null` for a Solana validator, a recent-window figure on the other chains.
+
 *(v1.275, F-635)* **`validators` lists only validators the chain still lists**, by the
 same rules as the card's `onchain_signals.status` (§3.2, F-584): a chain BCC has had no
 successful call to in 72 hours previews no validators (its `collections` still preview);
@@ -4392,6 +4395,10 @@ so a runtime label override would desync the two surfaces.
   explicit `"new_member"` account state.
 - **Cache:** `Cache-Control: public, max-age=300` anonymous ·
   `private, max-age=60` authenticated (the viewer block is personal).
+  `Vary: Authorization, Cookie` is sent on BOTH variants *(v1.283)*: `private` keeps the
+  authenticated response out of a shared cache, but says nothing about an anonymous response
+  already cached under the same URL being replayed to a signed-in viewer; `Vary` is what keys
+  those apart.
 - **Mapping:** catalog from `RankCatalog::all()` (the three earned
   rungs only); `viewer` from `RankStateService::memberState` (the
   Phase 5 read facade over `rank_state`).
@@ -4731,7 +4738,7 @@ Top-N search suggestions for the §G1 nav-bar autocomplete. Smaller per-item sha
   - `trust_score` is `int | null` on ALL rows (nullable since the field's introduction — a page row whose enrichment is missing ships `null`; previously undocumented).
 - **`is_verified` vs `is_claim_verified` (verified-wins slice, 2026-06-30):** `is_verified` = the owner's **email** verification (weak; not an authenticity signal). `is_claim_verified` = the page has a **verified on-chain operator/creator claim** (`onchain_claims.status='verified' AND claim_role IN ('operator','creator')`) — i.e. the real entity proved key control. The FE renders the "✓ Verified Operator" badge from `is_claim_verified`, NOT `is_verified`. Claim-verified pages also receive a dominant ranking bonus (`bcc_rank_claim_verified_bonus`), and bcc-search demotes any unverified same-name look-alike strictly below the verified canonical page.
 - **Errors:** `bcc_invalid_request` (bad `kind`). A vertical that could not be read is never an error here: see `incomplete`.
-- **Cache:** `Cache-Control: private, max-age=15`; **`private, no-store` when `incomplete` is `true`** *(v1.199)*, so a browser cannot replay a degraded answer for the same query after the vertical recovers. Underlying bcc-search caches results for 60s (never its errors).
+- **Cache:** `Cache-Control: private, max-age=15`; **`private, no-store` when `incomplete` is `true`** *(v1.199)*, so a browser cannot replay a degraded answer for the same query after the vertical recovers. `Vary: Authorization, Cookie` is sent on both *(v1.283)*. Underlying bcc-search caches results for 60s (never its errors).
 - **Mapping:**
   - Internally calls `GET /bcc/v1/search` (pages) and — in All scope, v1.70 — additionally `GET /bcc/v1/search/groups` + `GET /bcc/v1/search/users`, all via `rest_do_request`; matching, enrichment, per-vertical caches, and rate limiting live in bcc-search
   - Server maps the flat result shapes into `SearchSuggestion`: reputation_tier passes through verbatim for pages (v1.57 — no rarity translation), card_kind from the page's stored type per `PageTypeMap`, no stored type = `project` *(v1.245, F-592: bcc-search's `category_slug` is a PeepSo category and is not read)*, route prefix per kind (`/v/`, `/p/`, `/c/`); community/member rows (v1.70) normalize from the groups/users verticals, `href` taken from the vertical's relative URL after internal-path validation
@@ -4800,7 +4807,7 @@ Users vertical — separate cache + rate-limit bucket from project search so the
 - **Query:**
   - `q` (string) — 2..100 chars (`QueryQualityGate` shared with project search). Over 100 chars → `rest_invalid_param` 400 (v1.47).
   - `limit` (int, optional) — default 20, capped at 50
-- **Matching (since v1.128, F-302):** a member is returned when `q` matches their **display name or current @handle only** (bcc-trust's shared member matcher, also used by `/members` and the @-mention picker). Never the login, the email or a first/last name, and a hidden real name matches by handle only; the query is never passed to PeepSo's own search. Every candidate still passes PeepSo's privacy filter set (bans, profile level, blocks, hidden-from-listing). Retired handles are not searchable. Without bcc-trust active the endpoint returns no results.
+- **Matching (since v1.128, F-302):** a member is returned when `q` matches their **display name or current @handle only** (bcc-trust's shared member matcher, also used by `/members` and the @-mention picker). Never the login, the email or a first/last name, and a hidden real name matches by handle only; the query is never passed to PeepSo's own search. Every candidate still passes PeepSo's privacy filter set (bans, profile level, blocks, hidden-from-listing). Retired handles are not searchable. A leading `@` in `q` is ignored and matching ignores case and Latin accents, so `@alice` finds `alice` and `jose` finds `José` *(v1.282)*. Without bcc-trust active, or without PeepSo, the search cannot run and the route answers `bcc_upstream_unavailable` 503 (see Inner error codes) *(v1.282; before, it answered 200 with no results and cached that)*.
 - **Response 200:**
   ```json
   {
@@ -4817,10 +4824,10 @@ Users vertical — separate cache + rate-limit bucket from project search so the
   }
   ```
 - **Inner error codes:**
-  - `bcc_rate_limited` (HTTP 429)
-  - `bcc_upstream_unavailable` (HTTP 503; `Retry-After: 5`): the search could not run. Retryable. *(v1.202, F-432)* This now includes a member-matching read or PeepSo's privacy read that did not run. Before, those answered **200 with no results**, the same as a search that matched nobody.
+  - `bcc_rate_limited` (HTTP 429): never on an answer served from the cache (see Cache) *(v1.282)*
+  - `bcc_upstream_unavailable` (HTTP 503; `Retry-After: 5`): the search could not run. Retryable. *(v1.202, F-432)* This now includes a member-matching read or PeepSo's privacy read that did not run. Before, those answered **200 with no results**, the same as a search that matched nobody. *(v1.282)* It also covers PeepSo or bcc-trust's member matcher not being loaded.
   *(doc corrected 2026-08-05: the previously listed `rate_limit_exceeded` / `user_search_unavailable` codes never existed in code)*
-- **Cache:** server-side `45s` per-query. A 503 is never cached.
+- **Cache:** server-side `45s` per query and viewer. *(v1.282)* `limit` is not part of the cache key: the entry is the full answer (up to 50) and each request takes its own first `limit` rows, so changing `limit` for the same query does not rerun the search. A cache hit is answered before the rate limit is checked, so it never answers 429; a miss, and a query the quality gate refuses, still spend the caller's budget. A 503 is never cached.
 - **Envelope note:** the response shape above is the inner payload; the wire uses the standard envelope described above.
 
 #### `GET /bcc/v1/search/groups`
@@ -5461,7 +5468,7 @@ Returns the Giphy integration config the composer's GIF picker needs.
   - `api_key` — Giphy public/browser key. Designed for client-side use, rate-limited per-IP. Authed-only access limits scrape surface but is not strictly secret.
   - `rating` — Giphy content rating: `g`, `pg`, `pg-13`, or `r`. Default `pg-13`. Picker passes this verbatim to Giphy's API.
   - `display_limit` — max GIFs per page in the picker grid. Default 25; bounds the picker visual weight per Phase 1c UX call.
-- **Cache:** `private, max-age=300`. Config doesn't change mid-session; 5-minute window lets the frontend skip refetching across navigations.
+- **Cache:** `private, max-age=300` · `Vary: Authorization, Cookie` *(v1.283)*. Config doesn't change mid-session; 5-minute window lets the frontend skip refetching across navigations.
 - **Errors:**
   - `bcc_unauthorized 401` — anonymous.
 - **Behavior when PeepSo isn't installed:** returns the disabled config (`enabled: false`, empty `api_key`, default rating + display_limit). The frontend never errors; the GIF button just doesn't render.
@@ -6272,7 +6279,7 @@ Returns the signed-in operator's own reliability surface. Mirror, not stigma —
 - **`stand_behind_allocation.slots_total`** — the operator's *current effective* slot count = tier baseline + graduated slots (§J.1; graduation needs sustained reliability — `highly_reliable` / `consistent` standing — and is capped at +3 above baseline).
 - **`divergence_state`** — the operator's own divergence-state classification per §J.8. The same value flows to the public §J.6 `negative_signals.divergence_state` for entity-card targets **and, as of the member-disputes slice (2026-06-30), for `user_profile`/member targets too** — members get the full public 5-state surface, same as entities (people are first-class trust subjects). PR-8a ships this as a read-time `DivergenceStateClassifier` output.
 - **`explainer`** — server-pinned copy block explaining the current state in plain language. Per the §J.5 critical-risk-mitigation item #7 ("self-only 'why am I in this state' view"), the operator's self-mirror is the only surface that carries this — never on third-party endpoints. The `headline` + `body` strings are server-rendered per §A2; the FE renders them verbatim.
-- **Cache:** `private, max-age=60`.
+- **Cache:** `private, max-age=60` · `Vary: Authorization, Cookie` *(v1.283)*.
 - **`slots_recyclable_count`:** number of currently-allocated Backing slots whose decayed_weight has crossed the 50% threshold and are eligible to auto-free on the next write. FE renders this as a soft "you have N slots about to recycle" hint.
 
 #### §J.6 Entity view-model extensions
@@ -7087,7 +7094,7 @@ Coalesced per-viewer badge payload. Replaces three previously-uncached polling e
   *(v1.237, structure A row 18)* `disputes_open` (`int | null`): the number of disputes the viewer filed that are still open (status `reviewing`), the same cases `/disputes` lists; `null` when the count couldn't be read (never `0` on a failure, and not cached), and the frontend then shows no dot and no number. Fresh after the viewer files a dispute or one changes status.
   `open_thread_hints` lets an open conversation refetch only when `latest_message_id` advances. `polled_at` refreshes even on a cache hit (counts may be up to 15s older than `polled_at`).
 - **Errors:** `bcc_unauthorized` 401
-- **Cache:** `Cache-Control: private, max-age=10`. Server-side: 15s payload cache via the §5 generation-counter pattern (group `bcc_badges`), bumped on bell-row create, mark-read, DM send, DM view.
+- **Cache:** `Cache-Control: private, max-age=10` · `Vary: Authorization, Cookie` *(v1.283)*. Server-side: 15s payload cache via the §5 generation-counter pattern (group `bcc_badges`), bumped on bell-row create, mark-read, DM send, DM view.
 - **Mapping:** `MeBadgesEndpoint::get` (route `MeBadgesEndpoint.php:50`) → `BadgesService::getBadges` (← `MessagesService` + `NotificationRepository` + `PeepSoMessageRepository`). Relates to §4.19.
 
 #### `POST /bcc/v1/me/reports`
@@ -7253,7 +7260,7 @@ Admin-curated first-pull follow candidates for the post-signup wizard (§B4). **
   - **`applied_to` is `[]`** when no validator on that chain made the bucket, or when discovery is on its fallback path. The fallback is used while the page read model is empty, and it cannot filter by chain. The bucket is then exactly the unbiased one.
   - **Clients label the bias from `applied_to`, never from the request.**
 - **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (`chain` not in the allowlist; nothing is queried)
-- **Cache:** `Cache-Control: private, max-age=60`. `chain` is part of the URL, so each chain caches separately.
+- **Cache:** `Cache-Control: private, max-age=60` · `Vary: Authorization, Cookie` *(v1.283)*. `chain` is part of the URL, so each chain caches separately.
 - **SECRET pages are never suggested** *(since v1.178)*: the candidates come from the same discovery query as `GET /cards`, which lists no secret page.
 - **Mapping:** `OnboardingEndpoint::suggestions` (route `OnboardingEndpoint.php:132`) → `PageDiscoveryService::query` (§F1 ranker) re-hydrated through `CardViewService::getCard`. The chain bias is `OnboardingEndpoint::chainFirstPageIds`, which uses `query()`'s `chain_slug` filter and reads its `chain_applied` result flag. FE `onboarding-endpoints.ts`.
 
@@ -7297,6 +7304,7 @@ Remove the viewer's own review on a page.
 
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
 - **Path:** `id` — the target **page id** (`\d+`, `absint`); this is the page whose review by the viewer is removed, not a review-row id. **v1.49:** member self-page ids are valid here — this is the member-review removal path. The frontend sources the id from the member card's `review_target_id` field (it never derives `ID_BASE` itself).
+- **Erasure** *(v1.285)*: the review's written text is erased in the same transaction as the removal, so it is not kept after the review is removed. The grade is removed from the page's score as before, and the removal is still audit-logged.
 - **Response 200:** `{ "data": { "ok": true, "page_id": 4471 } }`
 - **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (`page_id` ≤ 0) · `bcc_unavailable` 503 (vote-removal failure)
 - **Cache:** `Cache-Control: no-store`
@@ -10771,6 +10779,49 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.286 — 2026-12-15 — behaviour change — Solana validators send no uptime figure; `uptime_30d` is a recent-window figure elsewhere
+
+Ships with bcc-trust #1013. **No shape change**: `uptime_30d` stays in every payload it was in, and it was already nullable. What changes is which values it takes.
+
+- **Solana:** `uptime_30d` is `null`. It used to read 99.0 for a validator with recent credits and 0.0 for a delinquent one, a guess that the chain data does not support (it says whether a validator is voting, not for how long). `status` still says active or not. This applies to the card's `onchain_signals.uptime_30d` (§3.2) and to the Hall preview's `validators[].uptime_30d`.
+- **Other chains:** unchanged values, now described accurately. The figure covers a recent window, not 30 days: on Cosmos chains a recent window of about 10,000 blocks (hours to about a day, depending on the chain's block time), on NEAR the current epoch. The field name stays `uptime_30d`.
+- **Rows stored before this change** keep their old value until it is cleared; a Solana validator may still show the old figure until then. Clearing it is a separate data change.
+- **Clients:** nothing to change. Clients already render `null` as no figure (`CardOnchainSignals`, `EntityProfile`).
+
+### v1.285 — 2026-12-15 — behaviour change — removing your own review erases the text you wrote
+
+Ships with bcc-trust #1012. **No shape change**: the request, the 200 response and the error codes are exactly as before, and no client needs a code change.
+
+- **`DELETE /me/reviews/:id` (§4):** the review's written text is erased in the same transaction as the removal. Before this, the text was hidden from every read but stayed in storage after the removal. The score reversal, the removal of the grade and the audit entry are unchanged.
+- **Reads:** a removed review was never returned by any list or feed, and still is not. The card review list is sent `public, max-age=30` (signed out) or `private, max-age=30` (signed in), and the member review list `private, max-age=15`, so a client or an edge cache may still show a removed review for up to 30 seconds.
+- **Writing a review again:** a member who removes a review and later writes one on the same page starts with an empty review. Nothing from the earlier text comes back.
+- **Not changed:** removals by staff, by an accepted dispute and by deleting a page are different operations and are not covered by this entry.
+- **Clients:** nothing to change.
+
+### v1.284 — 2026-12-15 — correction — `member` cards carry `member_state`; §3.2 said they did not
+
+No code change and no shape change: the server already sends this field on every `member` card, and no client needs a code change. What was wrong is one sentence in §3.2.
+
+- **§3.2, the `rank_label` row:** it said card view-models do not carry `member_state`. They do, on `member` cards: the member card builder returns `member_state` next to `rank_label` and `current_rank_label`, from the same member-state resolution that fills the member summary (§3.1). The row now says so, and says entity and `community` cards do not carry it.
+- **Clients:** nothing to change. A client that read the old sentence and ignored the field is unaffected; a client that already reads it was reading a real field.
+
+### v1.283 — 2026-12-15 — headers only — Vary on six per-user responses that answered `private, max-age` or `public, max-age` without it
+
+Ships with bcc-trust #1001 and bcc-trust #1002. No shape or status change.
+
+- **`GET /onboarding/suggestions`**, **`GET /me/badges`**, **`GET /me/reliability`**, **`GET /integrations/giphy`** and **`GET /cards/search`** *(#1001)*, and **`GET /ranks`** *(#1002)*: every success response now carries `Vary: Authorization, Cookie`, as the sibling per-user routes already do and as v1.280 did for the Hall detail and Groups discovery routes. `GET /ranks` sends it on BOTH its anonymous and its signed-in response; `GET /cards/search` on both its complete and its `incomplete` (`private, no-store`) response. `private` keeps a signed-in response out of a shared cache, and does not stop a browser shared by two members from reusing the first member's stored copy for the TTL; `Vary` keys the stored copies on the credential. The `Cache-Control` values are unchanged: onboarding 60 s, me/badges 10 s, me/reliability 60 s, integrations 300 s, cards/search 15 s (or `no-store` when `incomplete`), ranks anonymous `public, max-age=300` and signed-in `private, max-age=60`.
+- **Clients:** no change needed.
+
+### v1.282 — 2026-12-15 — behaviour change — member search answers 503 when it cannot run, finds `@handle` and accented names, and cached answers never answer 429
+
+Ships with bcc-search #59 (page search) and #60 (member and group search). No response shape changes and no new field or error code.
+
+- **`GET /search/users`:** when PeepSo or bcc-trust's member matcher is not loaded, the route answers `bcc_upstream_unavailable` **503** (`Retry-After: 5`, never cached). Before, it answered **200 with no results** and cached that for 45 seconds, the same as a search that matched nobody. This is the same code and status the route already used when member matching or PeepSo's privacy read failed (v1.202).
+- **`GET /search/users` matching:** a leading `@` in `q` is ignored, and case and Latin accents do not matter, so `@alice` finds `alice` and `jose` finds `José`. Before, the final filter dropped members the matcher had found for those queries. Only public fields are compared, as before.
+- **Cache and rate limit (`GET /search`, `/search/users`, `/search/groups`):** an answer served from the cache is returned before the rate limit is checked, so it never answers 429, as section 1.4.4 already says. A request that needs work, and a query the quality gate refuses, still spend the caller's budget. `GET /search/users` keeps one cache entry per query and viewer instead of one per `limit`.
+- **`GET /search` and `?trending=1`:** a 503 caused by a failed rebuild no longer says "rate-limited"; the code (`bcc_upstream_unavailable`) is unchanged. When a rebuild fails and a slightly stale answer is in hand, that answer is served instead of the older last-known-good copy or a 503.
+- **Clients:** no change. `bcc-frontend` already shows a failed `/search/users` as "unavailable" with a retry, not as "no matches", and `GET /cards/search` already marks the member vertical `incomplete` on that 503.
 
 ### v1.281 — 2026-12-15 — behaviour change — a Hall's owner gets a 403 with a reason code on leave, and Hall leaves are rate limited (F-667, F-668)
 
