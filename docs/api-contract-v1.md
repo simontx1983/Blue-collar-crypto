@@ -10870,6 +10870,17 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
+### v1.292 — 2026-12-16 — additive — `GET /me/validator-pages` carries team-member pages, `signals` and `team`
+
+Every key below is additive; no key changes meaning for an existing `owner` row except as noted. Older clients keep working: they read `claim_role` / `claim_status` as before (but see the note on team rows).
+
+- **New rows:** pages the member helps manage as an active administrator or representative, after the owned rows, within the same 100-row bound, with `relationship: "team_member"` and `team_role`. An owner row now also has `relationship: "owner"` and `team_role: null`.
+- **`claim_role` / `claim_status` on a team row** are the member's own team claim (`administrator` | `representative`, `active`). A client that shows "Owner" from `claim_role === "operator"` stays correct; one that assumed every row is an owner row must key off `relationship`.
+- **`signals`** (always present) and **`team`** (counts only; `pending` withheld from a representative) as described under the route. Ratios, not percents. No stake, no fetched date.
+- **Errors:** `bcc_unavailable` 503 when the member's team memberships cannot be read. A failed eligibility, privacy or resolution read leaves that team page out of a normal 200 rather than failing the list.
+- **Several validators on one page:** one `team_member` row per validator, each with the same `page_id`, `team_role` and `team` block.
+- **Clients:** update the local `ValidatorPageRow` type in `me-validator-pages-endpoints.ts` with `relationship`, `team_role`, `signals` and `team` as **optional** (the frontend can deploy before or after the server; treat an absent key as "no figures"), and label rows from `relationship`.
+
 ### v1.291 — 2026-12-16 — additive — `can_repost` and `can_quote` on feed items (F-346 read side)
 
 Ships with bcc-trust #1015 (follows #1006). No route, status or header change.
@@ -11131,17 +11142,6 @@ Ships with bcc-trust #962 and bcc-core #206, which registers its metric events. 
 - **`GET /me/watching/summary`:** adds `reputation_distribution`, a server-labelled breakdown of recorded reputation tiers across both watch sources. Unknown history remains explicit, and a failed summary read answers 503.
 - **Compatibility:** legacy `total`, `tier_distribution` and monthly activity remain unchanged. New clients tolerate an older server by showing the tier breakdown as unavailable, rather than inferring reputation from rarity labels.
 - **Clients:** update `WatchingSummaryResponse` and render the new buckets with canonical colour tokens, positive-count visibility and summary recovery.
-
-### v1.292 — 2026-12-15 — additive — `GET /me/validator-pages` carries team-member pages, `signals` and `team`
-
-Every key below is additive; no key changes meaning for an existing `owner` row except as noted. Older clients keep working: they read `claim_role` / `claim_status` as before (but see the note on team rows).
-
-- **New rows:** pages the member helps manage as an active administrator or representative, after the owned rows, within the same 100-row bound, with `relationship: "team_member"` and `team_role`. An owner row now also has `relationship: "owner"` and `team_role: null`.
-- **`claim_role` / `claim_status` on a team row** are the member's own team claim (`administrator` | `representative`, `active`). A client that shows "Owner" from `claim_role === "operator"` stays correct; one that assumed every row is an owner row must key off `relationship`.
-- **`signals`** (always present) and **`team`** (counts only; `pending` withheld from a representative) as described under the route. Ratios, not percents. No stake, no fetched date.
-- **Errors:** `bcc_unavailable` 503 when the member's team memberships cannot be read. A failed eligibility, privacy or resolution read leaves that team page out of a normal 200 rather than failing the list.
-- **Several validators on one page:** one `team_member` row per validator, each with the same `page_id`, `team_role` and `team` block.
-- **Clients:** update the local `ValidatorPageRow` type in `me-validator-pages-endpoints.ts` with `relationship`, `team_role`, `signals` and `team` as **optional** (the frontend can deploy before or after the server; treat an absent key as "no figures"), and label rows from `relationship`.
 
 ### v1.NEXT — 2026-12-08 — behaviour change — the owner-key validator limit counts chain reads
 
