@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.288 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.289 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -5090,6 +5090,7 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
   - creator reason (`no_longer_owner`, v1.155, F-14 PR C): *"A different wallet now owns the {name} contract, so the creator badge was removed. Claim again from the wallet that owns it."* Sent when the collection contract's `owner()` now names a different, non-zero address. A renounced (zero-address) or unreadable owner never revokes. A creator claim whose wallet link is gone gets the wallet message.
   - owner-key reason (`owner_key_changed`, v1.267, S2): *"A different wallet now holds the owner key of {name}, so the verified badge was removed. Claim again from the wallet that holds it."* Sent when both chain endpoints agree that the Solana validator's vote account now names a different withdraw authority than the claim's wallet. An answer they cannot settle never revokes. A claim whose wallet link is gone gets the wallet message.
   - **Empty name:** the wallet and validator-gone messages drop the name (*"…behind your claim…"*); the holder message uses *"this collection"*; the creator message uses *"this collection's contract"*; *(v1.267)* the owner-key message uses *"this validator"*. These are exactly `NotificationDispatcher::claimBadgeRemovedMessage()`.
+- **v1.289:** new bell key `bcc_validator_team_invited` (default on; the bell has no push variant and is excluded from the email digest). **The preference controls the bell only: the invitation email described in the changelog entry is sent regardless of it** (throttled, with no opt-out). To a member invited to a validator page's team, by a team member or by staff; `actor` = the inviter (for a staff add, the system sender; no staff member is named); `external_id` = the page. `link` is `/me/validator-pages`. Message, verbatim: *"{inviter} invited you to join the team of {page} as a representative."* or *"... as an administrator."* ({inviter} is the name the invitee may see, honouring "Hide my real name"; *"BCC staff"* for a staff add; {page} is cut to 80 characters). One bell per invitation, including a re-invite after a decline, removal or expiry. Sent for the invite only: accepting, declining, removal and leaving send no new notification.
 - **v1.279 (F-648):** the admin bell `bcc_validator_owner_revoked` is now also sent when the scheduled re-verify ends a validator owner claim for a chain-side reason. One bell per ended claim to each administrator, with no cap; an administrator who is the claimant gets only the member notice. `external_id` is the validator page. Messages, verbatim, `{title}` being the page title (at most 80 characters):
   - `owner_key_changed`: *"The chain re-check ended the verified owner of {title}: a different wallet now holds its owner key."*
   - `validator_row_gone`: *"The chain re-check ended the verified owner of {title}: the validator is no longer in our records."*
@@ -10821,6 +10822,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.289 — 2026-12-15 — additive — bell `bcc_validator_team_invited`: a member invited to a validator team is told
+
+A new notification type and preference key; no route or response shape changes.
+
+- **Bell `bcc_validator_team_invited`** (Notification preferences, `GET /me/notifications`): to the invited member when a team member or staff invites them to a validator page's team. The bell is in-app, default on (`bell.bcc_validator_team_invited`), and toggleable like the other bell keys; **that preference turns the bell off and nothing else, it does not stop the invitation email below.** `link` is `/me/validator-pages` until an invitations page exists.
+- **Email:** the invited member also receives one email (plain text, a link to the same page; no deadline). It is throttled to one per member and page per 7 days and three per member per 24 hours; a throttled invitation still exists and still rings the bell. There is **no email opt-out**: the bell preference does not gate this email, and it is sent whenever the throttle allows.
+- **Not notified:** accepting, declining, removal and leaving send no new notification.
+- **Clients:** add `bcc_validator_team_invited` to the notification `type` union and the bell preferences list. An unknown type already renders its server-built `message` and `link`.
 
 ### v1.288 — 2026-12-15 — new routes — `POST /github/complete` and `POST /x/complete`; the account-link callback no longer needs a session
 
