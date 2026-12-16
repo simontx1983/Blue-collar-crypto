@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.291 · 2026-12-15 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.292 · 2026-12-16 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1272,8 +1272,8 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
 - `is_claim_verified` (verified-wins slice, 2026-06-30) — `true` when the page has a **verified on-chain operator/creator claim** (`onchain_claims.status='verified' AND claim_role IN ('operator','creator')`), i.e. the real entity proved key control. Distinct from `is_claimed` (ANY claim exists) and from `is_verified`/the member email flag. Drives the "✓ Verified Operator" badge + the dominant search-ranking bonus + same-name look-alike demotion. `false` on `member`/`community` cards (not on-chain-claimed). Projected from the read model (`has_verified_claim`), refreshed whenever a claim verify/revoke re-syncs the page.
 - `claim_target` (per §N8) — non-null only when the page is unclaimed AND a claim target resolves. Drives the four-step claim modal.
   - **v1.221 (F-515), additive:** `claim_target` is `{ entity_type, entity_id, chain_slug, claimable, unclaimable_reason_code, unclaimable_hint }`. `claimable` (bool) says whether BCC can prove an operator on this validator's chain from the data it stores. When it is `false`, the block is still present (so the card can say why), `unclaimable_reason_code` is one of `operator_address_missing` (the validator has no operator address on record), `vote_account_missing` *(v1.267, S2; it replaces `solana_unsupported`, which no server sends any more)* (a Solana validator whose vote account is not on record: its owner key is read from that vote account, so it cannot be checked yet; the hint says to check back after the next chain refresh), `evm_no_validator_pages` (an EVM chain) and `operator_unprovable` (any other chain, or one whose stored operator address no wallet can match, such as THORChain's node address), and `unclaimable_hint` is server copy naming the chain by its display name, never its slug. Both are `null` when `claimable` is `true`. `POST /pages/:id/claim` refuses an unclaimable validator with the same code and hint, so the card and the write agree. Clients decide claimability from these fields, never from a chain allowlist of their own.
-- `onchain_signals.status` (validator cards; `onchain_signals` is `null` for other kinds) ∈ {`active`, `jailed`, `inactive`, `unknown`}: the status the validator's chain last reported. **v1.233 (F-584):** it reads `unknown` when BCC has had no successful call to the validator's chain in 72 hours (whatever the chain last reported; it shows again once the chain answers). **v1.NEXT:** it also reads `unknown` for a validator stored as `active` that the last two clean index runs of its chain did not return (one that left the set, or a row the chain's current endpoint no longer lists), once the chain has two recorded clean runs; it shows again once a clean run returns it. This rule never applies to a stored `jailed` or `inactive` (on chains whose index lists only the active set, those rows are kept current one by one): they show as stored unless the chain's data is stale (v1.233 above). `last_fetched_at` is unchanged. **v1.275 (F-635):** whenever either rule above makes the status read `unknown` (the chain is stale, or an `active` row the last two clean runs did not return), `voting_power_rank`, `total_stake`, `self_stake` and `delegator_count` are `null` too: the index writes those figures only on the rows a run returns, so they are as old as that status, and a validator that left the set could otherwise keep a rank another validator now holds. `uptime_30d`, `commission_rate`, `jailed_count` and `last_fetched_at` are unchanged, and so is every figure on a row the rules do not touch, a stored `unknown` on a current chain included (it is what the last fetch saw). All four fields were already nullable: no shape change.
-- `onchain_signals.uptime_30d` *(v1.286; Cosmos meaning v1.NEXT)* (validator cards) — a ratio in [0, 1], or `null` when BCC has no measured figure. **It is not a 30-day figure**; the name is kept for compatibility. **Cosmos chains:** the share of recent blocks the validator signed, measured over the chain's own `signed_blocks_window` (or over fewer blocks while its counter has not yet covered a whole window), rounded down to two decimals of a percent, so it reads 1 only when nothing was missed. It is `null` when the window or the signing record could not be read, when the last successful read is older than 72 hours, when the validator is not `active` (a jailed or unbonded validator has no current figure), and until a row's first read after v1.NEXT. It is never clamped. **NEAR:** the current epoch (blocks produced over blocks expected). **Solana:** `null`: the chain reports whether a validator is voting, not how much of its time it was up, and an estimate is not shown (use `onchain_signals.status`). Clients render `null` as no figure.
+- `onchain_signals.status` (validator cards; `onchain_signals` is `null` for other kinds) ∈ {`active`, `jailed`, `inactive`, `unknown`}: the status the validator's chain last reported. **v1.233 (F-584):** it reads `unknown` when BCC has had no successful call to the validator's chain in 72 hours (whatever the chain last reported; it shows again once the chain answers). **v1.NEXT:** it also reads `unknown` for a validator stored as `active` that the last two clean index runs of its chain did not return (one that left the set, or a row the chain's current endpoint no longer lists), once the chain has two recorded clean runs; it shows again once a clean run returns it. This rule never applies to a stored `jailed` or `inactive` (on chains whose index lists only the active set, those rows are kept current one by one): they show as stored unless the chain's data is stale (v1.233 above). `last_fetched_at` is unchanged. **v1.275 (F-635):** whenever either rule above makes the status read `unknown` (the chain is stale, or an `active` row the last two clean runs did not return), `voting_power_rank`, `total_stake`, `self_stake` and `delegator_count` are `null` too: the index writes those figures only on the rows a run returns, so they are as old as that status, and a validator that left the set could otherwise keep a rank another validator now holds. `commission_rate`, `jailed_count` and `last_fetched_at` are unchanged. So is `uptime_30d`, except on a Cosmos chain, where it and the two block counts are `null` on such a row too *(v1.NEXT)*. Every figure is also unchanged on a row the rules do not touch, a stored `unknown` on a current chain included (it is what the last fetch saw). All four fields were already nullable: no shape change.
+- `onchain_signals.uptime_30d` *(v1.286; Cosmos meaning v1.NEXT)* (validator cards) — a ratio in [0, 1], or `null` when BCC has no measured figure. **It is not a 30-day figure**; the name is kept for compatibility. **Cosmos chains:** the share of recent blocks the validator signed, measured over the chain's own `signed_blocks_window` (or over fewer blocks while its counter has not yet covered a whole window), rounded down to two decimals of a percent, so it reads 1 only when nothing was missed. A read that fails (the window or the signing record cannot be read) keeps the last measured figure. It is `null` when there has been no successful read in 72 hours, while the validator's counter covers no block yet, when the validator is not `active` (a jailed or unbonded validator has no current figure), on a row whose status reads `unknown`, and until a row's first read after v1.NEXT. It is never clamped. **NEAR:** the current epoch (blocks produced over blocks expected). **Solana:** `null`: the chain reports whether a validator is voting, not how much of its time it was up, and an estimate is not shown (use `onchain_signals.status`). Clients render `null` as no figure.
 - `onchain_signals.uptime_window_blocks` and `onchain_signals.uptime_missed_blocks` *(v1.NEXT)* (validator cards) — integers, or `null`. On a Cosmos chain, the number of blocks `uptime_30d` covers and how many of them were missed. Both are non-null exactly when a Cosmos `uptime_30d` is non-null, and both are `null` on every other chain. A client that shows the figure says what it measures: it is a window of recent blocks, not a period of days.
 - `messaging` (v1.53) — **server-owned destination state** for entity-addressed messages. Always present. Shape: `{ destination: "queue" | "operator" | "unavailable" | "none", operator: { handle, name } | null }`.
   - `operator` — exactly one verified operator; `POST /me/conversations {page_id}` opens an ordinary DM with them. `operator` is non-null ONLY in this state.
@@ -4439,18 +4439,36 @@ surfaces can refresh without re-fetching the full profile.
 
 The operator dashboard's only data source: every validator page the
 signed-in member holds a **verified operator claim** on, across every
-chain. Added for the multi-chain operator dashboard (2026-11-04).
+chain, followed by every page the member helps manage as an **active**
+administrator or representative. Added for the multi-chain operator
+dashboard (2026-11-04); team-member rows, `signals` and `team` are
+`v1.292`.
 
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
-  Each member sees ONLY their own claims — the repository read is
-  user-scoped and the route takes no parameter that could widen it.
+  Each member sees ONLY their own relationships — the reads are
+  user-scoped and the route takes no parameter that could widen them.
   There is no third-party variant of this route.
 - **Response 200:** `{ items: ValidatorPageRow[], total: int }` under the
   standard `data` envelope. `total` is the length of `items`, not a
-  database-wide count; the read is bounded at 100 rows.
+  database-wide count; the list is bounded at 100 rows in total, owned
+  rows first. *(v1.292)* A team-member row appears only for an account the
+  team screen would serve (an eligible member with an **active** team row;
+  a pending invite is not a role), on a page the viewer may see (the page
+  privacy gate) that resolves to a validator. A page the member owns is one
+  `owner` row even when they also hold a team role on it.
+  *(v1.292)* A team page that resolves to several validators gives one
+  `team_member` row per validator, each with the same `page_id`, `team_role`
+  and `team` block.
 - **`ValidatorPageRow`:**
-  - `claim_role` string — always `"operator"` for this route.
-  - `claim_status` string — always `"verified"` for this route.
+  - *(v1.292)* `relationship` `"owner"` | `"team_member"` — **clients label
+    a row from this field and never from `claim_role`.**
+  - *(v1.292)* `team_role` `"administrator"` | `"representative"` | null —
+    the member's role on the page for a `team_member` row; null for `owner`.
+  - `claim_role` string — the viewer's own claim on this row: `"operator"`
+    for an `owner` row; for a `team_member` row *(v1.292)* the member's team
+    role. It is never an ownership claim on a team row.
+  - `claim_status` string — `"verified"` for an `owner` row; `"active"` for a
+    `team_member` row *(v1.292)*.
   - `page_id` int|null — the public page. **null** means the member holds
     the claim but the page is missing; the row is still returned so the
     discrepancy is visible rather than silently dropped.
@@ -4459,12 +4477,42 @@ chain. Added for the multi-chain operator dashboard (2026-11-04).
   - `chain` `{ slug, name, type }` — each claimed page keeps its own
     chain. Values may be null for a validator row whose chain row is
     absent.
-  - `validator` `{ id, moniker, operator_address }`.
+  - `validator` `{ id, moniker, operator_address }`. `operator_address` is
+    public chain data, as on the card.
   - `chain_reported_status` string — see the warning below.
-- **Errors:** `bcc_unauthorized` 401
+  - *(v1.292)* `signals` object, always present — the validator's public
+    figures from the same builder as the card's `onchain_signals`, reduced
+    to a closed key set: `status`, `uptime_30d`, `commission_rate`,
+    `voting_power_rank`, `delegator_count`, `jailed_count`. **Units:**
+    `uptime_30d` and `commission_rate` are **0..1 ratios** (`0.9873` is
+    98.73 %), the same as the card (the Halls chain preview sends percent
+    strings instead — do not mix them). Each figure except `status` is `null` when unknown; `status` is never null (it reads `"unknown"`).
+    **`signals.status` is the projected status:** it reads `"unknown"`
+    while the chain has stopped answering or once its recent clean index
+    runs no longer list the validator, and then `voting_power_rank` and
+    `delegator_count` are `null`, and so is a Cosmos `uptime_30d` *(v1.NEXT)*.
+    It is the one a client may call "status". A Cosmos `uptime_30d` here
+    follows the whole §3.2 rule; the two block counts are not in `signals`.
+    No stake figure and no fetched date are in `signals`.
+  - *(v1.292)* `team` `{ active: int, pending: int|null }` | null — counts
+    only, never a member identity. `null` when `page_id` is null or the count
+    could not be read (show no figures, not zero). `active` is the active
+    administrators and representatives. `pending` is the unexpired invites,
+    and is **`null` for a representative**, who cannot see pending invites on
+    the team screen. Administrators and owners get both numbers.
+- **Errors:** `bcc_unauthorized` 401; *(v1.292)* `bcc_unavailable` 503 when
+  the member's team memberships (or the team pages they point to) could not
+  be read. A later check that cannot complete (the account's eligibility, the
+  page-privacy gate, or the page's resolution to a validator) leaves that
+  page's row out of a normal 200: a row is never shown on a failed check, but
+  a transient failure can leave one missing.
 - **Cache:** `Cache-Control: private, no-store`
 - **Mapping:** `MeValidatorPagesEndpoint::handle` →
-  `ClaimRepository::listVerifiedValidatorPagesForUser`.
+  `ValidatorFleetReadService::forViewer` →
+  `ClaimRepository::listVerifiedValidatorPagesForUser` (owner rows),
+  `ValidatorTeamReadRepository::activeTeams` / `countsByPage` and
+  `ValidatorRepository::findCardRowsByPageIds` (team rows),
+  `ValidatorSignalsComposer::compose` (`signals`).
 
 ⭐ **Multi-chain by construction.** One account holds as many operator
 claims as it can prove. `bcc_onchain_claims`'s only uniqueness is
@@ -10496,7 +10544,7 @@ For **remove and reconfirm**, action scope is checked before target lookup or pa
 
 - **Query:** optional `cursor` and `limit` (rules below).
 - **Response 200:** `{ items: MyValidatorTeam[], pagination: TeamPagination }`.
-- Only the viewer's active administrator/representative memberships. This is the team discovery source; it does not widen `GET /me/validator-pages` to include team memberships.
+- Only the viewer's active administrator/representative memberships. This is the team discovery source; it is not the dashboard list. *(v1.292)* `GET /me/validator-pages` also lists the validator pages the member manages, as `team_member` rows.
 
 #### `GET /bcc/v1/me/team-invites`
 
@@ -10834,7 +10882,19 @@ Ships with bcc-trust (the Cosmos signing-window change). No route or status chan
 - **Card `onchain_signals` (§3.2), new keys** `uptime_window_blocks` and `uptime_missed_blocks` (int or `null`).
 - **After deploy:** a Cosmos validator's figure is `null` until its row is next read, then fills in over about a day and a half.
 - **Hall preview:** same `null` rule on `validators[].uptime_30d`; no new keys.
+- **Operator dashboard (`GET /me/validator-pages`):** `signals.uptime_30d` follows the same rule; the two block counts are not in `signals`.
 - **Other chains:** unchanged.
+
+### v1.292 — 2026-12-16 — additive — `GET /me/validator-pages` carries team-member pages, `signals` and `team`
+
+Every key below is additive; no key changes meaning for an existing `owner` row except as noted. Older clients keep working: they read `claim_role` / `claim_status` as before (but see the note on team rows).
+
+- **New rows:** pages the member helps manage as an active administrator or representative, after the owned rows, within the same 100-row bound, with `relationship: "team_member"` and `team_role`. An owner row now also has `relationship: "owner"` and `team_role: null`.
+- **`claim_role` / `claim_status` on a team row** are the member's own team claim (`administrator` | `representative`, `active`). A client that shows "Owner" from `claim_role === "operator"` stays correct; one that assumed every row is an owner row must key off `relationship`.
+- **`signals`** (always present) and **`team`** (counts only; `pending` withheld from a representative) as described under the route. Ratios, not percents. No stake, no fetched date.
+- **Errors:** `bcc_unavailable` 503 when the member's team memberships cannot be read. A failed eligibility, privacy or resolution read leaves that team page out of a normal 200 rather than failing the list.
+- **Several validators on one page:** one `team_member` row per validator, each with the same `page_id`, `team_role` and `team` block.
+- **Clients:** update the local `ValidatorPageRow` type in `me-validator-pages-endpoints.ts` with `relationship`, `team_role`, `signals` and `team` as **optional** (the frontend can deploy before or after the server; treat an absent key as "no figures"), and label rows from `relationship`.
 
 ### v1.291 — 2026-12-16 — additive — `can_repost` and `can_quote` on feed items (F-346 read side)
 
