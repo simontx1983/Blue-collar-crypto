@@ -6794,7 +6794,7 @@ Returns the enabled-chain catalog. Public; consumed by the wallet-link selector.
 Mint a GitHub OAuth authorize URL for the current user to redirect to. The caller is responsible for `window.location.href = data.auth_url`.
 
 - **Auth:** Bearer **required** (`Permissions::restCallback`). Anonymous → auth failure.
-- **Query:** `return_to` (optional) — a fully-qualified URL on the `BCC_FRONTEND_ORIGIN` allowlist (validated via `FrontendRedirect::validateReturnTo`). **v1.NEXT:** only its **origin** is kept (inside the single-use state record); the path is ignored, because the callback always lands on the fixed return page `/connect/return` (see *Link flow*). Off-allowlist input is silently rejected (the callback then uses the first configured frontend origin).
+- **Query:** `return_to` (optional) — a fully-qualified URL on the `BCC_FRONTEND_ORIGIN` allowlist (validated via `FrontendRedirect::validateReturnTo`). **v1.NEXT:** only its **origin** is kept (inside the single-use state record); the path is ignored, because the callback always lands on the fixed return page `/connect/return` (see *Link flow*). The origin is emitted as configured, scheme included. Off-allowlist input is silently rejected (the callback then uses the first configured frontend origin).
 - **Response 200:** `{ "success": true, "data": { "auth_url": string } }`
 - **Errors:** `github_not_configured` (500) · `bcc_internal` (500)
 - **Rate limit:** none (the rate-limited surfaces are the unauthenticated `/github/callback`, 30/min per client subnet, and `/github/complete`, 10/min per member)
@@ -6805,12 +6805,13 @@ Mint a GitHub OAuth authorize URL for the current user to redirect to. The calle
 
 Finish a GitHub link after the provider redirect. The callback (below) parks the exchanged result behind a one-time ticket; this call binds it to the member who is signed in **and** holds the ticket. Both are required: the ticket alone binds nothing, and the bearer alone has nothing to claim.
 
-- **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` (401).
+- **Auth:** Bearer **required**. A signed-out caller is turned away by the route's permission check before the handler runs: `rest_forbidden` (401 signed out; 403 for a signed-in suspended member). The return page reads this by **status**, not by code.
 - **Body:** `{ "ticket": string }` — exactly 64 lowercase hex characters, the value the return page read from the URL **fragment**. Never put it in a query string.
 - **Response 200:** `{ "success": true, "data": { "connected": true, "username": string } }`
 - **Errors** (the return page maps these by code and status):
-  - `bcc_unauthorized` (401) — no signed-in member.
-  - `bcc_invalid_ticket` (400) — the ticket is missing, malformed or wrong while a result is parked for this member. Nothing is consumed.
+  - `rest_forbidden` (401 / 403) — no signed-in member, or a suspended one (see Auth).
+  - `rest_missing_callback_param` (400) — the `ticket` argument is absent (WordPress argument validation, before the handler).
+  - `bcc_invalid_ticket` (400) — the ticket is malformed or wrong while a result is parked for this member. Nothing is consumed.
   - `bcc_no_pending_link` (400) — nothing is parked for this member, it expired (5 minutes) or it was already used.
   - `bcc_conflict` (409) — that GitHub account is already linked to another member. The parked result is spent.
   - `bcc_rate_limited` (429) — 10 attempts per minute per member.
@@ -6836,9 +6837,9 @@ Per-user GitHub connection status.
 `GET /github/callback` and `GET /x/callback` are not client endpoints, but the frontend return page reads their result, so the outcome is part of the contract. The provider's redirect carries no bearer, so these routes never identify a member from the request: the single-use `state` (minted by `/auth`, stored hashed with a 10-minute expiry, consumed once) names the member who started.
 
 - **Success:** the callback exchanges the code at once, parks the encrypted result for 5 minutes and redirects (302) to `{frontend origin}/connect/return?{provider}_link=ready#bcc_link={ticket}`. The ticket is 64 lowercase hex characters and travels **only in the URL fragment** (never sent to a server, never in a query string); the page posts it to `/{provider}/complete`.
-- **Failure:** redirect to `{frontend origin}/connect/return?{provider}_link=error&reason={code}` with `reason` one of `invalid_state` (unknown, used, expired or mismatched state), `no_account` (X returned no real account), `rate_limited`, `error`. Provider error text is never forwarded.
+- **Failure:** redirect to `{frontend origin}/connect/return?{provider}_link=error&reason={code}` with `reason` one of `invalid_state` (unknown, used, expired or mismatched state), `no_account` (the provider returned no usable account: X without a numeric id and a username, GitHub without an id and a login), `rate_limited`, `error`. Provider error text is never forwarded.
 - **Headers on every callback redirect:** `Cache-Control: no-store, max-age=0` and `Referrer-Policy: no-referrer`.
-- **Landing page:** always the fixed path `/connect/return` on the origin recorded at `/auth`; the client does not choose it.
+- **Landing page:** always the fixed path `/connect/return`; the client does not choose it. The origin is the one recorded at `/auth`, emitted exactly as configured in `BCC_FRONTEND_ORIGIN` (its scheme, never the one the client sent), for a success and for an exchange failure. When the state is not known (a provider denial, a missing `code` or `state`, an unknown, used or expired state) there is no recorded origin, and the redirect goes to the first configured frontend origin.
 - **Rate limit:** 30 per minute per client subnet (a shared subnet is not locked out).
 - **Cleanup:** an abandoned state or parked result is removed on the next status read for that member and by the daily purge.
 
@@ -11006,7 +11007,7 @@ Ships with bcc-trust #962 and bcc-core #206, which registers its metric events. 
 Ships with the bcc-trust account-link change and bcc-frontend's `/connect/return` page. The frontend ships first or together: a backend-only release leaves the old return handling in place and the connect fails silently.
 
 - **Why:** the provider's redirect to `/github/callback` and `/x/callback` carries no bearer, and the old callback required a signed-in member, so a link could not complete. The callback now needs no session. It consumes a single-use state, exchanges the code and parks the result behind a one-time ticket; the member finishes it with `POST /{github,x}/complete`, which needs both their bearer and the ticket. See §4.25 *Link flow*.
-- **New routes:** `POST /bcc-trust/v1/github/complete`, `POST /bcc-trust/v1/x/complete`. Body `{ ticket }`; response `{ success: true, data: { connected: true, username } }`; errors `bcc_unauthorized` 401, `bcc_invalid_ticket` 400, `bcc_no_pending_link` 400, `bcc_conflict` 409, `bcc_rate_limited` 429, `bcc_unavailable` 503, `bcc_internal` 500.
+- **New routes:** `POST /bcc-trust/v1/github/complete`, `POST /bcc-trust/v1/x/complete`. Body `{ ticket }`; response `{ success: true, data: { connected: true, username } }`; errors `rest_forbidden` 401/403, `rest_missing_callback_param` 400, `bcc_invalid_ticket` 400, `bcc_no_pending_link` 400, `bcc_conflict` 409, `bcc_rate_limited` 429, `bcc_unavailable` 503, `bcc_internal` 500.
 - **Changed:** `GET /github/auth` and `GET /x/auth` keep only the origin of `return_to`; the landing path is fixed at `/connect/return`. The callback's success redirect is `?{provider}_link=ready` with the ticket in the fragment, its failure redirect is `?{provider}_link=error&reason=…`; the old `{provider}_verified` query parameters are gone. Every callback redirect is `no-store` with `Referrer-Policy: no-referrer`.
 - **Stricter:** a connection with no provider account id is refused, and an X result without a numeric id and a username is never stored (the old placeholder identities are gone).
 - **Rate limits:** the callback is limited per client subnet (30/min); `complete` per member (10/min). The stale "10/min/IP" line is removed.
