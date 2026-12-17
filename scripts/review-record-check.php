@@ -91,6 +91,17 @@ const FRONTEND_RISKY_PATHS = [
     '#^src/lib/api/(anon-read-cache|bcc-trust-client|cache-policy|client)\.ts$#',
     '#^(\.env[\w.]*|next\.config\.\w+|sentry\.[\w.]+|vercel\.json)$#',
     '#^\.github/#',
+    // Dependencies (the sign-in library among them).
+    '#^package(-lock)?\.json$#',
+    // The session provider and push subscriptions (tied to sign-in and device).
+    '#^src/app/providers\.tsx$#',
+    '#^src/lib/push/|push-?subscription|push-endpoints#i',
+    // Who may act for a validator page.
+    '#validator-?team|team-?invites|validator-pages/\[pageId\]/team/#i',
+    // Private messages and private profile data.
+    '#conversation|profile-?(fields|prefs)|about-?edit|/about/edit/|load-member-subpage|update-?handle#i',
+    // What keeps member text and redirects safe.
+    '#url-allowlist|BlogMarkdownRenderer|StructuredData|stored-text|return-?to#i',
     // By name, anywhere, so a new file is caught without editing this list.
     // "author" is not "auth"; "authorise"/"authorization" is.
     '#(admin|auth(?!or(?![i][sz]))|account|blocktoggle|blocks-endpoints|useblocks|(?<!un)claim|consent|fingerprint|login|messag|ownership|password|permission|privacy|recovery|security|session|settings|sign-?(in|up|out)(?![a-z])|step-?up|two-?factor|wallet)#i',

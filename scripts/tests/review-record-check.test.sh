@@ -244,7 +244,11 @@ for path in 'src/app/(auth)/login/page.tsx' src/lib/auth/safe-callback.ts src/co
   src/components/settings/WalletsSection.tsx src/components/settings/PrivacySettingsForm.tsx \
   src/components/profile/panels/settings/AccountSettingsPanel.tsx src/hooks/useMyPrivacy.ts \
   src/components/claim/ClaimFlow.tsx src/lib/security-headers.ts next.config.ts .github/workflows/ci.yml \
-  src/hooks/useAuthorization.ts src/hooks/useBlocks.ts src/components/groups/GroupTransferOwnership.tsx; do
+  src/hooks/useAuthorization.ts src/hooks/useBlocks.ts src/components/groups/GroupTransferOwnership.tsx \
+  src/hooks/useConversations.ts src/lib/api/validator-team-endpoints.ts 'src/app/(main)/(app)/me/team-invites/page.tsx' \
+  'src/app/(main)/(app)/u/[handle]/about/edit/page.tsx' src/lib/profile/load-member-subpage.ts \
+  src/lib/api/profile-prefs-endpoints.ts src/components/blog/markdown/url-allowlist.ts src/lib/format/stored-text.ts \
+  src/lib/onboarding/return-to.ts src/app/providers.tsx src/lib/push/revoke.ts package.json package-lock.json; do
   OPEN risky BCC-Frontend "$OKA"; withfiles risky src/lib/format.ts "$path"
   [[ $(run risky) -eq 1 ]] && ok || bad "a risky frontend PR passed with one review: $path"
 done

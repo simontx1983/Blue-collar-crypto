@@ -33,7 +33,7 @@ Security findings are the exception: they stay in the private tracker (see [SECU
 | **Implementer** | branches, codes, tests, pushes, opens PRs, answers review | review or merge its own change |
 | **Independent reviewer** | checks correctness, conventions and contract against the code at a specific SHA; runs targeted tests | review a change it wrote or co-wrote; edit the branch under review (it reports instead) |
 | **Architecture reviewer** | checks the change against [DECISIONS.md](DECISIONS.md), §11 reuse, domain boundaries and the contract | the same as the independent reviewer |
-| **Security reviewer** | reviews auth, wallets, REST, cron, user input, privacy and disclosure wording ([SECURITY.md](SECURITY.md)) | the same as the independent reviewer |
+| **Security reviewer** | the second review of a sign-in, wallet, money, private member data or security change, disclosure wording included ([SECURITY.md](SECURITY.md) says when it is owed) | the same as the independent reviewer |
 | **Testing / QA** | runs and extends the tests touching the change; does mutation controls and smoke checks | the same as the independent reviewer |
 | **Ops** (a designated agent or human) | runs production deploys, backups and read-only production checks, **each with the owner's explicit approval at the time** | act on another agent's say-so |
 
