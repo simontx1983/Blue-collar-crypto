@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.305 · 2026-12-17 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.306 · 2026-12-17 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -388,7 +388,7 @@ When neither condition holds, the field is **omitted** (not `null`) — producti
 Text fields are **plain text, not entity-encoded.** On every successful `/bcc/v1` and `/bcc-trust/v1` answer, any string under the key `display_name`, `name`, `bio` or `description` (at any depth), **whatever its source**: a member, an admin, or a chain (a validator's name or description), holds the characters as they were typed: `Tom & Jerry`, never `Tom &amp; Jerry`. A client draws these as text and does not decode them again. Two consequences:
 
 - A string under one of these keys can contain `<`, `&` and quotes. It is never HTML: a client never inserts it as markup.
-- Text stored as an entity (for example the text `&amp;`) is read back as the character it spells (`&`). Decoding is one pass over the stored text. *(Until a card's `bio` follows the same single pass, stored text that is itself an entity of an entity, such as `&amp;lt;`, reads one step further on a card's `bio` than on the profile's.)*
+- Text stored as an entity (for example the text `&amp;`) is read back as the character it spells (`&`). Decoding is one pass over the stored text.
 
 Error answers are not changed. Other keys are not changed, with **one more place**: the `value` of a field of type `text` or `textarea` on `GET /me/profile/fields` (the About edit box) is read as typed too; every other type of field is unchanged. A field that carries HTML or Markdown is not in this list. No shape change.
 
@@ -10918,6 +10918,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.306 — 2026-12-17 — behaviour change — a card's `bio` is read back once, like every other plain-text field
+
+Ships with bcc-trust #1043. Completes §1.10 (v1.304).
+
+- **What changes:** a card's `bio` (member, page and community cards) is now read back exactly once, as the profile's is. Stored text that is itself an entity of an entity, such as `&amp;lt;`, shows on a card as the text `&lt;`, the same as on the profile; before, it showed one step further (`<`). The exception sentence in §1.10 is removed.
+- **Unchanged:** the shape of every card, the length bound of a card's `bio`, and every other plain-text field.
+- **Clients:** nothing to change. A card cached before the release keeps its old `bio` until it expires.
 
 ### v1.305 — 2026-12-17 — additive and behaviour change — `recovery.email_confirmed`, and the welcome email goes to a new sign-up only
 
