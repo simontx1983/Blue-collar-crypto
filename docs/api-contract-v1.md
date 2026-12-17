@@ -383,6 +383,15 @@ When neither condition holds, the field is **omitted** (not `null`) — producti
 - `_debug` MUST NEVER contain user-identifying data the viewer wouldn't otherwise be allowed to see (e.g., other users' private fields, raw wallet addresses for non-self).
 - The leading underscore is intentional: signals "implementation detail, not API surface."
 
+### 1.10 Plain-text fields *(v1.NEXT)*
+
+Member-typed text fields are **plain text, not entity-encoded.** On every successful `/bcc/v1` and `/bcc-trust/v1` answer, a string under the key `display_name`, `name`, `bio` or `description` (at any depth) holds the characters as they were typed: `Tom & Jerry`, never `Tom &amp; Jerry`. A client draws these as text and does not decode them again. Two consequences:
+
+- A string under one of these keys can contain `<`, `&` and quotes. It is never HTML: a client never inserts it as markup.
+- Text typed as an entity (for example the text `&amp;`) is read back as the character it spells (`&`). Decoding happens once.
+
+Error answers are not changed. Other keys are not changed: a field that carries HTML or Markdown is not in this list. No shape change.
+
 ---
 
 ## 2. Shared embed types
