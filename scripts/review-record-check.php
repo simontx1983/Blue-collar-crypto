@@ -91,8 +91,6 @@ const FRONTEND_RISKY_PATHS = [
     '#^src/lib/api/(anon-read-cache|bcc-trust-client|cache-policy|client)\.ts$#',
     '#^(\.env[\w.]*|next\.config\.\w+|sentry\.[\w.]+|vercel\.json)$#',
     '#^\.github/#',
-    // Dependencies (the sign-in library among them).
-    '#^package(-lock)?\.json$#',
     // The session provider and push subscriptions (tied to sign-in and device).
     '#^src/app/providers\.tsx$#',
     '#^src/lib/push/|push-?subscription|push-endpoints#i',

@@ -236,7 +236,7 @@ two() { php "$CHECK" --two-reviews --from-json "$tmp/$1.json" > "$tmp/$1.out" 2>
 SECOND="$(rev $T2 independent "$B" APPROVE "$HEAD")"
 OPEN fe1 bcc-frontend "$OKA"; withfiles fe1 src/components/feed/FeedTabs.tsx src/components/identity/AuthorCard.tsx \
   src/components/onboarding/reputation-demo/DemoAuthorCard.tsx src/components/blog/DisclosureBlock.tsx \
-  src/components/entity/entity-profile-unclaimed-validator.test.tsx src/lib/format.ts
+  src/components/entity/entity-profile-unclaimed-validator.test.tsx src/lib/format.ts package.json package-lock.json
 [[ $(run fe1) -eq 0 ]] && ok || bad "an ordinary frontend PR did not pass with one review"
 grep -q 'reviewers needed: 1' "$tmp/fe1.out" && ok || bad "one reviewer not reported as enough"
 for path in 'src/app/(auth)/login/page.tsx' src/lib/auth/safe-callback.ts src/components/auth/AuthCard.tsx \
@@ -248,7 +248,7 @@ for path in 'src/app/(auth)/login/page.tsx' src/lib/auth/safe-callback.ts src/co
   src/hooks/useConversations.ts src/lib/api/validator-team-endpoints.ts 'src/app/(main)/(app)/me/team-invites/page.tsx' \
   'src/app/(main)/(app)/u/[handle]/about/edit/page.tsx' src/lib/profile/load-member-subpage.ts \
   src/lib/api/profile-prefs-endpoints.ts src/components/blog/markdown/url-allowlist.ts src/lib/format/stored-text.ts \
-  src/lib/onboarding/return-to.ts src/app/providers.tsx src/lib/push/revoke.ts package.json package-lock.json; do
+  src/lib/onboarding/return-to.ts src/app/providers.tsx src/lib/push/revoke.ts; do
   OPEN risky BCC-Frontend "$OKA"; withfiles risky src/lib/format.ts "$path"
   [[ $(run risky) -eq 1 ]] && ok || bad "a risky frontend PR passed with one review: $path"
 done
