@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.304 · 2026-12-17 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.305 · 2026-12-17 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -2618,6 +2618,7 @@ Confirms email ownership and completes signup via either an OTP code or a one-sh
   { "token": "<64-hex one-shot token>" }
   ```
   OTP `code` = 6-digit email code (15-min TTL); `token` = self-identifying single-use link token (24-h TTL). The handler requires either `token` or both `email` and `code`.
+- **The welcome email *(v1.305)*:** the code or link that finishes a **sign-up** (an account whose address has been waiting for its code since it was created) sends the welcome email, once. A member from before the verification flag, an address changed since, and a second confirmation get none. The verification itself is unchanged.
 - **Response 200:** identical shape to `/auth/login` (`{ user_id, handle, token, expires_in, token_type, in_good_standing }`) so the frontend treats both uniformly, **plus `linked_wallet_count: int` (since v1.90)** — how many wallets are linked to the account whose email was just proven. When it is `> 0` the client asks "this account has a wallet linked — is it yours?", listing them with `GET /wallets` (using the fresh `token`) and removing one with `DELETE /wallets/{id}`. A count only: no wallet detail rides this auth response. If the wallet read fails the count is `0` and verification still succeeds (the prompt is advisory; wallets stay reviewable in Settings) — so **`0` can mean "read failed"**: a client must never take a destructive or irreversible action on `linked_wallet_count: 0`.
 - **Errors:** `bcc_invalid_request` 422 (neither token nor email+code) · `bcc_invalid_verify_token` 400 (token expired/used, or *since v1.184 (H1)* mailed before the account's email was changed outside BCC, see `PATCH /me/account/email` → **An email changed outside BCC**, or not bound to the address being proven, see **Address binding** below) · `bcc_invalid_otp` 400 (email unknown — generic; or code wrong/expired; or *since v1.184 (H1)* a right code not bound to the address being proven, which is consumed) · `bcc_otp_exhausted` 400 *(since v1.175, F-294)* "Too many attempts. Request a new code." (the code was burned by the attempt cap below and no new one has been sent; or, for an address several wallet sign-ups hold, its shared attempt budget is spent *(since v1.198)*, see below) · `bcc_conflict` 409 *(since v1.182, F-294)* "An account with that email already exists." (a wallet sign-up's pending address was taken by another account before it was verified; nothing is verified and the pending address is dropped) · `bcc_already_verified` 409 (OTP path only) · `bcc_invalid_state` 409 (no handle; or *since v1.184 (H1)* a wallet sign-up's pending address can no longer be applied because `user_email` was changed outside BCC: never finalised, and the pending address is dropped) · `bcc_rate_limited` 429 · `bcc_internal_error` 500
 - **Rate limit:** *(since v1.152, F-290)* **30/hour per network** (was 10). Guessing is bounded by the per-code cap (5 wrong tries, then the code burns). *(since v1.157, F-290)* A refused request is not counted, so retrying while refused never extends the wait.
@@ -6793,12 +6794,14 @@ Returns the current user's linked wallets.
       "has_recovery_email": false,
       "verified_wallet_count": 1,
       "has_password": false,
+      "email_confirmed": null,
       "available_at": "2026-11-14T09:30:00Z",
       "available_reason": "wallet_age"
     }
   }
   ```
 - **`recovery`** (account-recovery posture for the settings UI): `has_recovery_email` is `true` when a real, non-placeholder email is set **and not pending its verification code** *(since v1.139, F-332: an email typed at wallet sign-up counts only after `POST /auth/verify-email` confirms it; a legacy account with no verification flag still counts)* (a `@noreply.bcc.local` wallet-signup placeholder reads as `false`); `verified_wallet_count` is the number of the user's verified wallets (wallets usable for wallet login). Together they drive the "set up a recovery method" banner and mirror the `DELETE /wallets/{id}` self-lockout guard (`bcc_last_recovery_method`): the account is at lockout risk when `has_recovery_email` is `false` and `verified_wallet_count <= 1`.
+- **`recovery.email_confirmed`** *(v1.305)*: has the member proved the address on their own account? `true` when the address is proven; `false` when it is a real address that is not proven yet: it is waiting for its code, or the account is from before the verification flag existed (it still signs in and counts as a recovery email, but no sign-in notices are mailed to it); **`null`** when there is nothing to confirm: the account has no usable address, or only a wallet sign-up placeholder (`@noreply.bcc.local`, no inbox). It always answers for the signed-in member's own account, carries no address, and is read fresh on every request (the response is `no-store`), so it turns `true` as soon as `POST /auth/verify-email` accepts a code, or `POST /me/account/email/verify` or `POST /me/account/recovery-email/verify` confirms an address. A client shows its "Confirm my email" row only on `false`, and never derives the state itself. Additive: no other field changes.
 - **`recovery.available_at`** / **`recovery.available_reason`** *(since v1.139, F-332)*: when **this session** can attach the account's first recovery email through `POST /me/account/recovery-email` — the same rules that route enforces. `available_at` is ISO-8601 UTC or `null`; `available_reason` is:
   - `"signup_wallet"` — the wallet the account was created with may do it now (within 48 hours of sign-up): `available_at` = now;
   - `"wallet_age"` — the earliest a verified wallet becomes established (verified 48h+ ago, before this sign-in): `available_at` = that time, or now if it has passed;
@@ -10923,6 +10926,16 @@ Ships with bcc-trust #1043. Completes §1.10 (v1.304).
 - **What changes:** a card's `bio` (member, page and community cards) is now read back exactly once, as the profile's is. Stored text that is itself an entity of an entity, such as `&amp;lt;`, shows on a card as the text `&lt;`, the same as on the profile; before, it showed one step further (`<`). The exception sentence in §1.10 is removed.
 - **Unchanged:** the shape of every card, the length bound of a card's `bio`, and every other plain-text field.
 - **Clients:** nothing to change. A card cached before the release keeps its old `bio` until it expires.
+
+### v1.305 — 2026-12-17 — additive and behaviour change — `recovery.email_confirmed`, and the welcome email goes to a new sign-up only
+
+Ships with bcc-trust #1042.
+
+- **What changes:**
+  - `GET /wallets` → `recovery` gains `email_confirmed`: `true` when the member has proved the address on their account, `false` when it is a real address that is not proven yet (waiting for its code, or an account from before the verification flag), `null` when there is nothing to confirm (no usable address, or a wallet sign-up placeholder). It is the member's own account only, carries no address, and is read fresh on every request, so it turns `true` as soon as `POST /auth/verify-email`, `POST /me/account/email/verify` or `POST /me/account/recovery-email/verify` confirms an address.
+  - `POST /auth/verify-email`: the welcome email is sent only when the code finishes a **sign-up**, and only once. Before, every successful verification sent it, whatever the account's age.
+- **Unchanged:** every other field of `GET /wallets` and of `recovery`, the request and response of `POST /auth/verify-email` (the token, the revoked earlier tokens and the sign-in are as before), and the other two confirm routes.
+- **Clients:** treat `email_confirmed` as three states. Show a "Confirm my email" step only on `false`; show nothing on `null`. A client that ignores the new key is unaffected. Nothing is derived client-side from the address.
 
 ### v1.304 — 2026-12-17 — behaviour change — text fields are plain text
 
