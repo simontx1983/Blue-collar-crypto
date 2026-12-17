@@ -10916,6 +10916,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
+### v1.NEXT — 2026-12-17 — behaviour change — a card's `bio` is read back once, like every other plain-text field
+
+Ships with bcc-trust #1043. Completes §1.10 (v1.304).
+
+- **What changes:** a card's `bio` (member, page and community cards) is now read back exactly once, as the profile's is. Stored text that is itself an entity of an entity, such as `&amp;lt;`, shows on a card as the text `&lt;`, the same as on the profile; before, it showed one step further (`<`). The exception sentence in §1.10 is removed.
+- **Unchanged:** the shape of every card, the length bound of a card's `bio`, and every other plain-text field.
+- **Clients:** nothing to change. A card cached before the release keeps its old `bio` until it expires.
+
 ### v1.304 — 2026-12-17 — behaviour change — text fields are plain text
 
 Ships with bcc-trust #1041. New section §1.10.
