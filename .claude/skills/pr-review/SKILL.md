@@ -70,7 +70,7 @@ This file is the single source for every agent: Claude Code loads it as a skill,
    - Never edit a posted review, even for a typo: post a new one. An edited review fails the gate.
    - No task-list checkboxes: ticking one is an edit.
 10. **Run the gate and report.** `php scripts/review-record-check.php <repo> <N>` from the umbrella. Send the coordinator the verdict, the comment URL, and anything stale or still owed. A FAIL that only lacks a second frontend reviewer is expected.
-11. **Clean up a review-only worktree** you created, once its PR is merged or closed and the worktree is clean. Before removing it, list **every** junction inside it, not just `node_modules`, and unlink each with `cmd //c rmdir <path>`. `git worktree remove` follows junctions and deletes their targets (CONVENTIONS.md §8).
+11. **Delete the review worktree** you created once its PR is merged or closed, from the umbrella root: `python scripts/agent/retire-worktree.py "<worktree>"` (a dry run), then the same with `--apply`. Never a plain `git worktree remove`: it follows junctions and deletes their targets (CONVENTIONS.md §8). If the tool refuses, report why and leave the folder.
 
 ## Delta reviews after a coordinator commit
 

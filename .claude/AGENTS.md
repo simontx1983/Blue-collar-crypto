@@ -43,12 +43,12 @@ The most common shape on this codebase. One feature touches a REST endpoint and 
 If the two streams of work are genuinely unrelated (e.g., a backend refactor and a frontend bug), don't try to share an orchestrator context.
 
 ```
-git worktree add ../bcc-feat-x feat/x
-# open a second Claude Code window in ../bcc-feat-x
+git worktree add .claude/worktrees/feat-x -b feat/x origin/main
+# open a second Claude Code window in .claude/worktrees/feat-x
 # original session keeps working on the other branch
 ```
 
-When you're done: `git worktree remove ../bcc-feat-x`. Two real sessions, two contexts, no cross-contamination, no token cost in either session for the other's work.
+When you're done: `python scripts/agent/retire-worktree.py .claude/worktrees/feat-x --apply`, never a plain `git worktree remove` ([CONVENTIONS.md §8](../docs/ai/CONVENTIONS.md#8-worktrees-and-shared-checkouts)). Two real sessions, two contexts, no cross-contamination, no token cost in either session for the other's work.
 
 ## Workflow C — Long audits in the background
 
