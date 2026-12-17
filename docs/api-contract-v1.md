@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.303 · 2026-12-17 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.304 · 2026-12-17 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -383,7 +383,7 @@ When neither condition holds, the field is **omitted** (not `null`) — producti
 - `_debug` MUST NEVER contain user-identifying data the viewer wouldn't otherwise be allowed to see (e.g., other users' private fields, raw wallet addresses for non-self).
 - The leading underscore is intentional: signals "implementation detail, not API surface."
 
-### 1.10 Plain-text fields *(v1.NEXT)*
+### 1.10 Plain-text fields *(v1.304)*
 
 Text fields are **plain text, not entity-encoded.** On every successful `/bcc/v1` and `/bcc-trust/v1` answer, any string under the key `display_name`, `name`, `bio` or `description` (at any depth), **whatever its source**: a member, an admin, or a chain (a validator's name or description), holds the characters as they were typed: `Tom & Jerry`, never `Tom &amp; Jerry`. A client draws these as text and does not decode them again. Two consequences:
 
@@ -5577,7 +5577,7 @@ Schema + values + per-field visibility for the admin-configured PeepSo profile-f
         "label": "First Name",
         "help_text": null,
         "type": "text" | "textarea" | "date" | "url" | "email" | "select_single" | "select_multi" | "select_bool" | "country" | "location",
-        "value": "<scalar string>" | ["<for select_multi>"],  // text and textarea: plain text as typed (§1.10, v1.NEXT); other types as stored
+        "value": "<scalar string>" | ["<for select_multi>"],  // text and textarea: plain text as typed (§1.10, v1.304); other types as stored
         "visibility": "public" | "members" | "private",
         "visibility_locked": false,
         "editable": true,
@@ -10915,6 +10915,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.304 — 2026-12-17 — behaviour change — text fields are plain text
+
+Ships with bcc-trust #1041. New section §1.10.
+
+- **What changes:** on every successful answer, any string under `display_name`, `name`, `bio` or `description`, at any depth and whatever its source, is sent as typed: `Tom & Jerry`, not `Tom &amp; Jerry`. So is the `value` of a `text` or `textarea` field on `GET /me/profile/fields`.
+- **Unchanged:** error answers, every other key, every other type of profile field, and the shape of every answer.
+- **Clients:** draw these strings as text, never as markup, and do not decode them again.
 
 ### v1.303 — 2026-12-17 — behaviour change and additive — a stopped network has no self-stake for the floor or sort, and its claim is refused
 
