@@ -388,7 +388,7 @@ When neither condition holds, the field is **omitted** (not `null`) — producti
 Text fields are **plain text, not entity-encoded.** On every successful `/bcc/v1` and `/bcc-trust/v1` answer, any string under the key `display_name`, `name`, `bio` or `description` (at any depth), **whatever its source**: a member, an admin, or a chain (a validator's name or description), holds the characters as they were typed: `Tom & Jerry`, never `Tom &amp; Jerry`. A client draws these as text and does not decode them again. Two consequences:
 
 - A string under one of these keys can contain `<`, `&` and quotes. It is never HTML: a client never inserts it as markup.
-- Text stored as an entity (for example the text `&amp;`) is read back as the character it spells (`&`). Decoding is one pass over the stored text. *(Until a card's `bio` follows the same single pass, stored text that is itself an entity of an entity, such as `&amp;lt;`, reads one step further on a card's `bio` than on the profile's.)*
+- Text stored as an entity (for example the text `&amp;`) is read back as the character it spells (`&`). Decoding is one pass over the stored text.
 
 Error answers are not changed. Other keys are not changed, with **one more place**: the `value` of a field of type `text` or `textarea` on `GET /me/profile/fields` (the About edit box) is read as typed too; every other type of field is unchanged. A field that carries HTML or Markdown is not in this list. No shape change.
 
