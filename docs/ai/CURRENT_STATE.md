@@ -28,9 +28,9 @@ Source tips, not deployment records. The API contract is at v1.300.
 
 **Staging frontend:** the frontend's staging target is the existing Vercel custom environment `staging`. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
 
-## Website change still waiting
+## Waiting
 
-Check the PR's state first; it may have merged since this snapshot. FE#640 (Solana and NEAR staking pages) is the one website PR in bcc-frontend still held back. Read its own gate before merging. It waits until NEAR commissions show on the public NEAR pages, and for a content check on the day. Its figures are dated 16 December; read them again if it goes live after 19 December.
+Check the PR's state first; it may have merged since this snapshot. FE#640 (Solana and NEAR staking pages) is the one website PR waiting on a content check. Read its own gate before merging. It also waits until NEAR commissions show on the public NEAR pages. Its figures are dated 16 December; read them again if it goes live after 19 December.
 
 Also waiting on a release: trust#979 (with umbrella#510).
 
@@ -85,25 +85,25 @@ State at the snapshot; check `gh pr list -R simontx1983/<repo>` and each PR's co
 ## Not started
 
 **Website**
-- On the card front, the chain is picked differently from the tab and card back, so it can leave "Blocks produced" off.
+- Make the card front pick its chain the way the tab and card back do; today it can leave "Blocks produced" off.
 - When the first claim is verified, check on the live site that staff can hide and show an operator's description.
 - The phone feed tab is 20px wide; give it a 24px tap area.
 - Add tests for the own-profile vouches line, a blank roster load, the handle's full stop and the touch-screen move buttons.
-- Findings still read "On file <date>".
-- Community pages outside the profile still say "group" in places.
-- Cream panels remain on Members, Mentors, Messages, the dispute window and the admin lists.
+- Change the findings that still read "On file <date>".
+- Replace "group" in the community pages outside the profile.
+- Replace the cream panels on Members, Mentors, Messages, the dispute window and the admin lists.
 - `/for-validators`: "After you claim" lists only announcements, and the wallet step names only Cosmos and Polkadot. Check both against what works today, one pass.
-- A stopped, unclaimed validator page still says UNCLAIMED in its top strip.
+- Drop UNCLAIMED from the top strip of a stopped, unclaimed validator page.
 - Message button on list cards of stopped validators (needs a flag on list cards).
-- The Privacy Policy does not name the sign-in bot check provider. Changing it moves the policy's date, so it needs the owner's yes.
+- Name the sign-in bot check provider in the Privacy Policy. Changing it moves the policy's date, so it needs the owner's yes.
 - Validator-team slices C and D; button cleanup PRs 2 to 5.
 - `wallet-signup-two-step.test.tsx` sometimes fails: it checks focus right after the text appears. Wait for the focus instead.
 
 **Backend**
-- A stopped network offers no claim, but `ClaimService::claim()` does not refuse one (the operator key is still required).
-- "Locked out" never clears for a validator removed from its chain.
-- Pages for operators who linked a wallet before their page existed.
-- A dispute-notice migration can run before its column exists and logs one error line before it succeeds on the next run; order it after the schema step.
+- Make `ClaimService::claim()` refuse a stopped network's validator, so the server matches the page.
+- Make "Locked out" clear for a validator removed from its chain.
+- Give operators who linked a wallet before their page existed a page.
+- Order the dispute-notice migration after the schema step: it can run before its column exists and logs one error line before it succeeds on the next run.
 
 **Ideas and checks**
 - IndexNow; GitHub sign-in, part B; vote accounts on Solana pages (a question for the owner).
