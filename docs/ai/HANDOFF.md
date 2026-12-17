@@ -70,7 +70,7 @@ You **must** have the project owner's explicit approval, for the specific action
    - security headers or controls;
    - other high-risk production behaviour.
 
-   A normal frontend change needs two independent reviews plus the coordinator's agreement ([DEPLOYMENT.md](DEPLOYMENT.md)).
+   A normal frontend change needs two independent reviews plus the coordinator's agreement ([DEPLOYMENT.md](DEPLOYMENT.md)). If members would see new wording, a new look or new behaviour, the coordinator also shows the owner a picture and gets a yes first. A small repair that changes none of those goes live without asking; tell the owner afterwards (R17).
 3. **Writing to production data:** backfills, cleanups, migration applies, manual SQL. Do a read-only dry run first and show the result.
 4. **Destructive operations on anything shared:**
    - dropping tables or columns;
@@ -117,6 +117,7 @@ The umbrella repo `simontx1983/Blue-collar-crypto` is canonical for cross-projec
 ## While working
 
 - **Commit and push often.** Unpushed work on one machine can be lost.
+- **One pass per page.** Scan the whole page first and list everything that needs to change, then fix it in one PR with one review round and one question to the owner. Don't send a string of one-line PRs (R16).
 - **Tests:** run the tests that touch your change plus the static checks ([CONVENTIONS.md](CONVENTIONS.md) §7). CI runs the full suites.
 - **Contract:** if you change a REST response, update the contract (`v1.NEXT`) and `bcc-frontend/src/lib/api/types.ts` in the same change set.
 - **Docs:** if your change makes something in `docs/ai/` wrong, fix it in the same PR. If the owner made a decision, add it to [DECISIONS.md](DECISIONS.md).
@@ -183,7 +184,7 @@ The comment then lists the findings (`file:line | severity | problem | fix`), wh
 2. Fill in the Handoff section on each open PR, especially **Exact next action**.
 3. Update [CURRENT_STATE.md](CURRENT_STATE.md) if a workstream's state or coordinator changed. A small docs PR is fine.
 4. Stop background runs and any local containers you started.
-5. Remove the worktrees you created (unlink `node_modules` junctions first). Leave a clean `git status`.
+5. Delete the worktrees you opened whose PR is merged or closed, with `scripts/agent/retire-worktree.py` ([CONVENTIONS.md](CONVENTIONS.md) §8), and leave a clean `git status`. Do this at the end of every job, not only when you stop. Close a PR of yours that another one replaced, with a comment naming the replacement.
 6. Tell the owner, or the next coordinator, where things stand. One line plus PR links is enough.
 
 **When you pick work up** (from Claude, from Codex, or from a human):
