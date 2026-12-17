@@ -112,7 +112,8 @@ until the duplicate scan is complete.
   any review), `/merge-gate` (coordinator, before any merge).
   `/security-review` (built-in
   command) before merging anything touching REST, auth, wallet linking,
-  on-chain writers, cron, or user input.
+  on-chain writers, cron, or user input. It is a check, not by itself a
+  second review ([SECURITY.md](docs/ai/SECURITY.md) says when one is owed).
 - **Subagents:** reviewers `duplicate-scanner`, `arch-guardrails-reviewer`,
   `frontend-reviewer` (verify, never edit); implementers
   `backend-implementer`, `frontend-implementer`.
