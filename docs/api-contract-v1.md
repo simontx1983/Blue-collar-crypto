@@ -6801,7 +6801,7 @@ Returns the current user's linked wallets.
   }
   ```
 - **`recovery`** (account-recovery posture for the settings UI): `has_recovery_email` is `true` when a real, non-placeholder email is set **and not pending its verification code** *(since v1.139, F-332: an email typed at wallet sign-up counts only after `POST /auth/verify-email` confirms it; a legacy account with no verification flag still counts)* (a `@noreply.bcc.local` wallet-signup placeholder reads as `false`); `verified_wallet_count` is the number of the user's verified wallets (wallets usable for wallet login). Together they drive the "set up a recovery method" banner and mirror the `DELETE /wallets/{id}` self-lockout guard (`bcc_last_recovery_method`): the account is at lockout risk when `has_recovery_email` is `false` and `verified_wallet_count <= 1`.
-- **`recovery.email_confirmed`** *(v1.NEXT)*: has the member proved the address on their own account? `true` when the address is proven; `false` when it is a real address that is not proven yet: it is waiting for its code, or the account is from before the verification flag existed (it still signs in and counts as a recovery email, but no sign-in notices are mailed to it); **`null`** when there is nothing to confirm: the account has no usable address, or only a wallet sign-up placeholder (`@noreply.bcc.local`, no inbox). It always answers for the signed-in member's own account, carries no address, and is read fresh on every request (the response is `no-store`), so it turns `true` as soon as `POST /auth/verify-email` accepts a code or `POST /me/account/email/verify` confirms a change. A client shows its "Confirm my email" row only on `false`, and never derives the state itself. Additive: no other field changes.
+- **`recovery.email_confirmed`** *(v1.NEXT)*: has the member proved the address on their own account? `true` when the address is proven; `false` when it is a real address that is not proven yet: it is waiting for its code, or the account is from before the verification flag existed (it still signs in and counts as a recovery email, but no sign-in notices are mailed to it); **`null`** when there is nothing to confirm: the account has no usable address, or only a wallet sign-up placeholder (`@noreply.bcc.local`, no inbox). It always answers for the signed-in member's own account, carries no address, and is read fresh on every request (the response is `no-store`), so it turns `true` as soon as `POST /auth/verify-email` accepts a code, or `POST /me/account/email/verify` or `POST /me/account/recovery-email/verify` confirms an address. A client shows its "Confirm my email" row only on `false`, and never derives the state itself. Additive: no other field changes.
 - **`recovery.available_at`** / **`recovery.available_reason`** *(since v1.139, F-332)*: when **this session** can attach the account's first recovery email through `POST /me/account/recovery-email` — the same rules that route enforces. `available_at` is ISO-8601 UTC or `null`; `available_reason` is:
   - `"signup_wallet"` — the wallet the account was created with may do it now (within 48 hours of sign-up): `available_at` = now;
   - `"wallet_age"` — the earliest a verified wallet becomes established (verified 48h+ ago, before this sign-in): `available_at` = that time, or now if it has passed;
@@ -10918,6 +10918,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-17 — additive and behaviour change — `recovery.email_confirmed`, and the welcome email goes to a new sign-up only
+
+Ships with bcc-trust #1042.
+
+- **What changes:**
+  - `GET /wallets` → `recovery` gains `email_confirmed`: `true` when the member has proved the address on their account, `false` when it is a real address that is not proven yet (waiting for its code, or an account from before the verification flag), `null` when there is nothing to confirm (no usable address, or a wallet sign-up placeholder). It is the member's own account only, carries no address, and is read fresh on every request, so it turns `true` as soon as `POST /auth/verify-email`, `POST /me/account/email/verify` or `POST /me/account/recovery-email/verify` confirms an address.
+  - `POST /auth/verify-email`: the welcome email is sent only when the code finishes a **sign-up**, and only once. Before, every successful verification sent it, whatever the account's age.
+- **Unchanged:** every other field of `GET /wallets` and of `recovery`, the request and response of `POST /auth/verify-email` (the token, the revoked earlier tokens and the sign-in are as before), and the other two confirm routes.
+- **Clients:** treat `email_confirmed` as three states. Show a "Confirm my email" step only on `false`; show nothing on `null`. A client that ignores the new key is unaffected. Nothing is derived client-side from the address.
 
 ### v1.304 — 2026-12-17 — behaviour change — text fields are plain text
 
