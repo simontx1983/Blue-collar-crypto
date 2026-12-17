@@ -2,6 +2,8 @@
 
 **Snapshot: 2026-12-17.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
+**Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes".
+
 ## Start here
 
 1. Read [README](README.md), [HANDOFF](HANDOFF.md) and [CONVENTIONS](CONVENTIONS.md), then this page.
@@ -16,32 +18,23 @@ Source tips, not deployment records. The API contract is at v1.300.
 
 | Repo | main tip |
 |---|---|
-| umbrella | `c29ab2db` |
+| umbrella | `9d5da39f` |
 | bcc-core | `dd1f34f1` |
 | bcc-search | `55d1f73e` |
-| bcc-trust | `100f4795` |
-| bcc-frontend | `41ecc649` |
+| bcc-trust | `932b1850` |
+| bcc-frontend | `085c12ef` |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 **Staging frontend:** the frontend's staging target is the existing Vercel custom environment `staging`. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
 
-## Website changes waiting for the next backend release
+## Website change still waiting
 
-All are open PRs in bcc-frontend. Read each PR's own gate before merging.
-
-1. FE#639: blocks signed or produced, in words true for each chain.
-2. FE#618: the post search rule and the new search-switch words.
-3. FE#628 (operator descriptions, once the released staff take-down has been checked), then FE#611 (the claim box).
-4. FE#637: stopped-network pages say so. Also waits until Solana names show.
-5. FE#640: Solana and NEAR staking pages. Also waits until Solana names and NEAR commissions show, and for a content check on the day. Its figures are dated 16 December; read them again if it goes live after 19 December.
+Check the PR's state first; it may have merged since this snapshot. FE#640 (Solana and NEAR staking pages) is the one website PR in bcc-frontend still held back. Read its own gate before merging. It waits until NEAR commissions show on the public NEAR pages, and for a content check on the day. Its figures are dated 16 December; read them again if it goes live after 19 December.
 
 Also waiting on a release: trust#979 (with umbrella#510).
 
-After a release that carries them:
-- Cosmos signing figures start blank and fill in over about a day of hourly reads.
-- Empty `RANK_NOT_READY` in bcc-frontend `src/lib/og/validator-search-text.ts` once the NEAR and Solana rank fix is live.
-- Three days later, check which validators were marked inactive.
+Check which validators were marked inactive: due about 20 December, a server read, needs the owner's yes.
 
 ## Shipped 2026-12-15 → 12-17 (merged to `main`)
 
@@ -53,7 +46,8 @@ Source changes only; feature work, not hardening.
 | Validator figures | Honest status and rank: "Locked out", delisted validators stop reading active, no rank for inactive ones, every due validator gets read | trust#1017, #1022, #1024–#1026, #1028; FE#616, #622, #625; umbrella#556, #560 |
 | NEAR and Solana | NEAR commissions and a new public RPC server; Solana published names and logos, with a staff take-down | trust#1020, #1030, #1031, #1034; umbrella#564 |
 | Stopped networks | Stargaze and Kujira show no current figures and are left out of search; their Halls send no validator count | trust#1032; FE#600, #636; umbrella#565 |
-| Validator pages | Chain name on every card, page facts and an indexable flag, active validators lead Explore | trust#1011, #1019, #1029; umbrella#549, #558, #563 |
+| Validator pages | Chain name on every card, page facts and an indexable flag, active validators lead Explore, page titles follow the validator's name | trust#1011, #1019, #1029, #1033; umbrella#549, #558, #563 |
+| Validator pages (website) | Blocks signed or produced, in words true for each chain; operators write a description for their pages; the claim box names the operator and the private group; stopped-network pages say so and ask search engines to skip them; the post search rule and the search-switch words | FE#639, #628, #611, #637, #618 |
 | Operators | Fleet rows and summary; staff can hide a profile, and a suspension hides it | trust#1016, #1027; FE#590, #612; umbrella#555, #562 |
 | Validator teams | Invite bell and email, read-only roster and "my teams", the member's own side | trust#1007; FE#581, #583, #588; umbrella#546 |
 | Providers | Cosmos validator-list diagnostics and NEAR snapshot reuse | trust#997 |
@@ -64,7 +58,7 @@ Source changes only; feature work, not hardening.
 | Feed | Reposts and quotes (read side), `can_repost` and `can_quote`, blog counting | trust#1006, #1015; core#218, #220; umbrella#544, #554 |
 | Halls and search | Join and leave refusals say why; member and group search cache and accents; Hall descriptions and POL | trust#977, #984, #1023; FE#565; search#59–#61; umbrella#509, #515, #547 |
 | Accounts and notices | GitHub and X linking returns to our own page; settings lists; digest opt-in; no repeat dispute emails; staff bell when an owner claim ends | trust#983, #985, #1003, #1014; FE#578, #580, #582, #592; umbrella#516, #553 |
-| Health and tooling | Send-failure and read-model health checks, cron registry, the safe worktree tool | core#217, #219, #221; trust#1005, #1008; umbrella#566 |
+| Health and tooling | Send-failure and read-model health checks, cron registry, the safe worktree tool, one review by default | core#217, #219, #221; trust#1005, #1008; umbrella#566, #567 |
 
 ## Open pull requests
 
@@ -72,8 +66,6 @@ State at the snapshot; check `gh pr list -R simontx1983/<repo>` and each PR's co
 
 | PRs | What | State |
 |---|---|---|
-| umbrella#567 | One review by default, a second for risky changes | approved |
-| trust#1033 | Validator page titles follow the validator's name | in review |
 | trust#1004, umbrella#542 | Remove nine routes no client calls | approved |
 | trust#1009 | Chunk the wallet link lookup instead of truncating it | approved |
 | trust#981, umbrella#512, FE#569 | Sitemap: announcements section and `updated_at` | approved; contract, then backend; frontend after the release |
@@ -93,7 +85,8 @@ State at the snapshot; check `gh pr list -R simontx1983/<repo>` and each PR's co
 ## Not started
 
 **Website**
-- On FE#639's feature, the card front picks a chain differently from the tab and card back, so it can leave "Blocks produced" off.
+- On the card front, the chain is picked differently from the tab and card back, so it can leave "Blocks produced" off.
+- When the first claim is verified, check on the live site that staff can hide and show an operator's description.
 - The phone feed tab is 20px wide; give it a 24px tap area.
 - Add tests for the own-profile vouches line, a blank roster load, the handle's full stop and the touch-screen move buttons.
 - Findings still read "On file <date>".
@@ -110,6 +103,7 @@ State at the snapshot; check `gh pr list -R simontx1983/<repo>` and each PR's co
 - A stopped network offers no claim, but `ClaimService::claim()` does not refuse one (the operator key is still required).
 - "Locked out" never clears for a validator removed from its chain.
 - Pages for operators who linked a wallet before their page existed.
+- A dispute-notice migration can run before its column exists and logs one error line before it succeeds on the next run; order it after the schema step.
 
 **Ideas and checks**
 - IndexNow; GitHub sign-in, part B; vote accounts on Solana pages (a question for the owner).
