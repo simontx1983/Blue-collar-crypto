@@ -33,7 +33,7 @@ Security findings are the exception: they stay in the private tracker (see [SECU
 | **Implementer** | branches, codes, tests, pushes, opens PRs, answers review | review or merge its own change |
 | **Independent reviewer** | checks correctness, conventions and contract against the code at a specific SHA; runs targeted tests | review a change it wrote or co-wrote; edit the branch under review (it reports instead) |
 | **Architecture reviewer** | checks the change against [DECISIONS.md](DECISIONS.md), §11 reuse, domain boundaries and the contract | the same as the independent reviewer |
-| **Security reviewer** | reviews auth, wallets, REST, cron, user input, privacy and disclosure wording ([SECURITY.md](SECURITY.md)) | the same as the independent reviewer |
+| **Security reviewer** | the second review of a sign-in, wallet, money, private member data or security change, disclosure wording included ([SECURITY.md](SECURITY.md) says when it is owed) | the same as the independent reviewer |
 | **Testing / QA** | runs and extends the tests touching the change; does mutation controls and smoke checks | the same as the independent reviewer |
 | **Ops** (a designated agent or human) | runs production deploys, backups and read-only production checks, **each with the owner's explicit approval at the time** | act on another agent's say-so |
 
@@ -52,7 +52,7 @@ As of 2026-11-25, every agent works through the **same GitHub account**, and Git
 | Required CI checks must pass on `main`; no force-push or deletion of `main`, admins included | **GitHub (mechanical)**, via branch protection |
 | A production dispatch of the `Deploy` workflow waits for the owner's approval; only `main` may use the `production` environment | **GitHub (mechanical)**, via the `production` environment's required reviewer and branch policy, plus a hook that stops agents approving for the owner ([DEPLOYMENT.md](DEPLOYMENT.md)) |
 | Pushes containing a secret format GitHub recognises are blocked | **GitHub (mechanical)**, via secret scanning push protection on all five repos. It doesn't catch arbitrary passwords or custom keys. Never bypass a block: change the content instead |
-| PR before merge; independent review; two reviews for bcc-frontend; reviewer ≠ implementer; merge order; contract numbering; the owner's go-ahead for a release; high-risk approval | **This procedure**, with `scripts/review-record-check.php` as the coordinator's pre-merge check. Binding on every agent |
+| PR before merge; independent review; a second review for risky changes; reviewer ≠ implementer; merge order; contract numbering; the owner's go-ahead for a release; high-risk approval | **This procedure**, with `scripts/review-record-check.php` as the coordinator's pre-merge check. Binding on every agent |
 
 The project owner may introduce separate identities for agents, after which GitHub could enforce some of these too. Until then, a formal GitHub "Approve" isn't possible from the shared account. Reviews are recorded as PR comments in the format below, and the coordinator checks them before merging.
 
@@ -70,7 +70,7 @@ You **must** have the project owner's explicit approval, for the specific action
    - security headers or controls;
    - other high-risk production behaviour.
 
-   A normal frontend change needs two independent reviews plus the coordinator's agreement ([DEPLOYMENT.md](DEPLOYMENT.md)). If members would see new wording, a new look or new behaviour, the coordinator also shows the owner a picture and gets a yes first. A small repair that changes none of those goes live without asking; tell the owner afterwards (R17).
+   A normal frontend change needs one independent review plus the coordinator's agreement ([DEPLOYMENT.md](DEPLOYMENT.md)). If members would see new wording, a new look or new behaviour, the coordinator also shows the owner a picture and gets a yes first. A small repair that changes none of those goes live without asking; tell the owner afterwards (R17).
 3. **Writing to production data:** backfills, cleanups, migration applies, manual SQL. Do a read-only dry run first and show the result.
 4. **Destructive operations on anything shared:**
    - dropping tables or columns;
@@ -173,9 +173,12 @@ The comment then lists the findings (`file:line | severity | problem | fix`), wh
       A correct review posted later under the same name and kind supersedes the bad one. One whose last `@ <sha>` is an older head is stale. Otherwise mark it `Superseded:`.
 
       Prose such as `Review: independent reviewer asked …` or `**Review response:**` is not a header. Don't start other comments with a header shape (e.g. `Review: independent · waiting …`): they block like a malformed review.
-  - **bcc-frontend** needs two `independent` approvals from differently named reviewers. Other kinds (security, architecture, QA) are extra.
+  - **One `independent` approval is the rule, in every repo** (R18). A change to sign-in, wallets, money, private member data or security needs a second approving reviewer under a different name: an `independent` or a `security` review. Architecture and QA reviews are extra.
+    - The check asks for the second one by itself when a bcc-frontend PR touches a risky path (`FRONTEND_RISKY_PATHS` in the script), or when that PR's file list can't be read.
+    - Everywhere else, including a backend PR, the coordinator passes `--two-reviews`.
+    - A dependency update gets one review; the coordinator passes `--two-reviews` for one that changes sign-in, such as a next-auth update.
   - **The check reads the implementer from the Handoff section's `**Implementer:**` list item.** It must appear once, and not as the template placeholder.
-  - **It can't tell whether a change is high-risk.** The owner's approval for those is still checked by hand ("Approval gates").
+  - **It can't tell whether a change is high-risk.** The owner's approval for those is still checked by hand ("Approval gates"), and so is the need for a second review outside the listed frontend paths.
 
 ## Handing off (either direction)
 

@@ -138,13 +138,18 @@ Any new fail-open path needs the owner's approval and a contract entry saying so
 
 ## When a security review is required
 
-Before merging any change that touches:
-- REST endpoints;
-- authentication or sessions;
-- wallet linking or claims;
-- on-chain signal writers;
-- cron;
-- anything handling user input.
+Every change gets one review ([DECISIONS.md](DECISIONS.md) R18).
+
+**A second review, which is a security review,** before merging a change to:
+- sign-in, authentication or sessions;
+- wallets, including wallet linking and claims;
+- money;
+- private member data;
+- security controls, or any other security change.
+
+If in doubt, two.
+
+**One review, with the security checks,** for a change outside that list that touches REST endpoints, on-chain signal writers, cron or anything handling user input. That one reviewer checks input, permissions, throttling, and what the answer reveals.
 
 **How:** a **security reviewer** who is not the implementer reviews the PR ([HANDOFF.md](HANDOFF.md) "Roles") and records it in the standard review format.
 - Claude Code: the `/security-review` built-in command helps.
