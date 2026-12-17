@@ -75,7 +75,9 @@ git -C "$W/a" checkout -q origin/main; : > "$(git -C "$W/a" rev-parse --path-for
                                     tool "$W/a" --apply; refused "unfinished" "a merge in progress"
 rm "$(git -C "$W/a" rev-parse --path-format=absolute --git-dir)/MERGE_HEAD"; git -C "$U/bcc-frontend" worktree lock "$W/a"
                                     tool "$W/a" --apply; refused "locked" "locked worktree"
-git -C "$U/bcc-frontend" worktree unlock "$W/a"
+git -C "$U/bcc-frontend" worktree unlock "$W/a"; git -C "$U/bcc-frontend" config log.date bogus
+                                    tool "$W/a" --apply; refused "failed" "a history that cannot be read is not an empty one"
+git -C "$U/bcc-frontend" config --unset log.date
 tool "$P/bcc-core" --apply;         refused "only worktrees under" "a main checkout"
 tool "$W/a" --force;                refused "usage" "unknown flag"
 [[ -f "$W/a/file.txt" ]] && ok || bad "a refusal must leave the worktree alone"

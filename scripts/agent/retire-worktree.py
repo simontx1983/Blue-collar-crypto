@@ -195,7 +195,7 @@ def missing_from(home, sha, kept):
 
 def only_here(home, wt, server):
     """Commits that nothing but this worktree's own history names, newest first."""
-    own = run(["git", "-C", wt, "log", "-g", "--format=%H", "HEAD"], ok=True).splitlines()
+    own = run(["git", "-C", wt, "log", "-g", "--format=%H", "HEAD"]).splitlines()  # unreadable is not empty
     own.append(run(["git", "-C", wt, "rev-parse", "-q", "--verify", "ORIG_HEAD^{commit}"], ok=True))
     kept = server + run(["git", "-C", home, "for-each-ref", "--format=%(objectname)",
                          "refs/heads", "refs/tags", "refs/retired"]).splitlines()
