@@ -27,8 +27,8 @@ Below, `R` is `simontx1983/<repo>` and `N` is the PR number.
 ## The gate
 
 4. **Contract entries get their number now,** before the gate ("Numbering a contract entry" below). That adds a commit, which needs a delta review.
-5. **Reviews:** `php scripts/review-record-check.php <repo> N` from the umbrella must print **PASS**. Exit 1 or 2 means don't merge. It prints the merge command to use in step 8.
-   - **The security review.** A PR that touches REST endpoints, auth, wallet linking, on-chain signal writers, cron or user input also needs one (CONVENTIONS.md §6). That is a `**Review: security · … · APPROVE @ <head>**` comment at the current head, or the owner's explicit sign-off. The record check counts only `independent` reviews, so its PASS says nothing about this: read the comments yourself, and stop if it's missing.
+5. **Reviews:** `php scripts/review-record-check.php <repo> N` from the umbrella must print **PASS**. Exit 1 or 2 means don't merge. It prints the merge command to use in step 8. Add `--two-reviews` when the change touches sign-in, wallets, money, private member data or security and isn't caught by a listed frontend path (every backend PR of that kind).
+   - **The security review.** A PR that touches REST endpoints, auth, wallet linking, on-chain signal writers, cron or user input also needs one (CONVENTIONS.md §6). That is a `**Review: security · … · APPROVE @ <head>**` comment at the current head, or the owner's explicit sign-off. The record check accepts a security review as the second reviewer but never asks for one by kind, so its PASS says nothing about this: read the comments yourself, and stop if it's missing.
 6. **Body and commits.** Each check must exit non-zero on failure (a check that only prints can't stop a merge):
 
    ```bash

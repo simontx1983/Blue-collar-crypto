@@ -82,8 +82,9 @@ until the duplicate scan is complete.
 - One pass per page: scan the whole page, list every fix, then one PR
   and one review round. No strings of one-line PRs.
 - Every PR gets an independent review by an agent that did not write
-  it (two for bcc-frontend), recorded as a PR comment in the standard
-  format; the coordinator merges. Claude and Codex are peers — either
+  it, and a second one only when it changes sign-in, wallets, money,
+  private member data or security; each is recorded as a PR comment in
+  the standard format; the coordinator merges. Claude and Codex are peers — either
   can coordinate, implement or review; one coordinator per workstream
   ([HANDOFF.md](docs/ai/HANDOFF.md)). **Plugin production deploys,
   high-risk frontend merges (auth, permissions, wallets, financial,

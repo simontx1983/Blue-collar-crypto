@@ -166,7 +166,7 @@ The hook requires literal Actions item IDs for `gh api` writes except DELETE. Fo
   - **Deploy workflows are excluded (owner's decision, 2026-12-01):** a Dependabot PR that touches a deploy workflow (`deploy.yml`, which uses production secrets) is not covered by the standing approval and always needs the owner's OK, even for a version-reference-only change.
   - A Dependabot PR that touches any other workflow reading production secrets, such as the umbrella's scheduled `site-url-guard.yml`, which doesn't deploy, needs the owner's OK until he rules otherwise.
   - Anything else needs the owner's explicit OK under gate 5.
-  - Other Dependabot PRs (npm, composer) are reviewed like any other PR: an independent review recorded on the PR, two for bcc-frontend; the coordinator merges. Nobody merges or closes one without the coordinator.
+  - Other Dependabot PRs (npm, composer) are reviewed like any other PR: an independent review recorded on the PR (a second one where [HANDOFF.md](HANDOFF.md) "Review format" asks for it); the coordinator merges. Nobody merges or closes one without the coordinator.
   - **Reviewing an npm lock-only bump:** a lock diff says nothing about behaviour. Check that the changed entry's `integrity` matches the registry (`npm view <pkg>@<version> dist.integrity`), find what uses the package (`npm ls <pkg>`), and exercise that consumer with the new version.
 - **Audits:** `bash scripts/dependency-audit.sh` runs `composer audit` per plugin and `npm audit` for bcc-frontend against `origin/main`.
   - It prints counts by severity only, and each repo's line names the SHA audited and says when the fetch failed or was skipped.
@@ -180,7 +180,7 @@ The hook requires literal Actions item IDs for `gh api` writes except DELETE. Fo
   - **The implementer never reviews its own change.** Roles and the independence rule are in [HANDOFF.md](HANDOFF.md).
   - All agents share one GitHub account, so reviews are recorded as PR comments in the standard format ([HANDOFF.md](HANDOFF.md) "Review format").
   - Only CI checks and force-push/deletion protection are enforced by GitHub itself. Everything else here is procedural, and binding.
-- **Frontend PRs** need **two** independent reviewers, and must be safe against the **backend currently in production**, not against `main`. A frontend merge goes live on Vercel immediately; backend merges wait for the next manual deploy.
+- **Frontend PRs** need one independent reviewer, or a second one when the change is risky ([HANDOFF.md](HANDOFF.md) "Review format"), and must be safe against the **backend currently in production**, not against `main`. A frontend merge goes live on Vercel immediately; backend merges wait for the next manual deploy.
 - **High-risk frontend PRs** also need the **owner's explicit approval** before merging. High-risk means auth, authorisation, wallets, anything financial, sensitive member data, security, or other high-risk production behaviour ([HANDOFF.md](HANDOFF.md) gate 2).
 - **Read the Vercel check on frontend PRs.** `next build` runs only there, and it catches server/client import errors that tsc and vitest miss.
 - **Check fixtures against the real emitter.** A hand-made test fixture can pass while production breaks; grep the server builder.

@@ -4,15 +4,16 @@
  *
  * docs/ai/HANDOFF.md requires every PR to carry an independent review,
  * recorded ON THE PR as a comment in the standard format, at the head that
- * gets merged, from an agent other than the implementer (two independent
- * reviewers for bcc-frontend). A review passed privately between sessions,
- * or in chat, does not count until it is posted on the PR. This script checks
- * the PR as GitHub has it and prints the exact merge command for the head it
- * checked.
+ * gets merged, from an agent other than the implementer. One independent
+ * approval is the rule; a change to sign-in, wallets, money, private member
+ * data or security needs a second reviewer. A review passed privately between
+ * sessions, or in chat, does not count until it is posted on the PR. This
+ * script checks the PR as GitHub has it and prints the exact merge command for
+ * the head it checked.
  *
  * Usage:
- *   php scripts/review-record-check.php <repo | owner/repo> <pr-number>
- *   php scripts/review-record-check.php --from-json <file>    (tests: a PR snapshot, see below)
+ *   php scripts/review-record-check.php [--two-reviews] <repo | owner/repo> <pr-number>
+ *   php scripts/review-record-check.php [--two-reviews] --from-json <file>   (tests: a PR snapshot, see below)
  *
  * Exit 0 = PASS: the required reviews are on the PR at its current head.
  * Exit 1 = FAIL: something is missing or wrong; each reason is printed.
@@ -20,6 +21,13 @@
  *          Treat as FAIL: never merge on an exit 2.
  *
  * Rules, as the script applies them (fail closed wherever a rule can't decide):
+ *   - One approving "independent" review by someone other than the implementer
+ *     is required. Two reviewers are required when the coordinator passes
+ *     --two-reviews, when a bcc-frontend PR touches a risky path
+ *     (FRONTEND_RISKY_PATHS, the old name of a renamed file included), or
+ *     when a bcc-frontend PR's file list cannot be read in full. The second
+ *     reviewer may post an "independent" or a "security" review, under a
+ *     different name from the first.
  *   - A review is a PR COMMENT whose first non-empty line is the standard
  *     header. A leading byte-order mark is ignored (Windows shells add one).
  *   - Only comments by the repository owner, members or collaborators count;
@@ -44,6 +52,9 @@
  *     under the same name count as one reviewer.
  *
  * What it cannot see (the coordinator still checks these by hand):
+ *   - whether a backend, core, search or umbrella change is risky enough for a
+ *     second review, or a frontend change outside the listed paths is: pass
+ *     --two-reviews;
  *   - whether the change is high-risk and needs the owner's approval
  *     (docs/ai/HANDOFF.md "Approval gates");
  *   - whether two differently-named reviewers are really different agents,
@@ -53,7 +64,9 @@
  * Snapshot format for --from-json:
  *   {"repo": "bcc-trust", "number": 12, "head": "<40-hex sha>", "isDraft": false, "state": "OPEN",
  *    "body": "<PR body>", "comments": [{"created_at": "...", "last_edited_at": null, "minimized": false,
- *    "body": "...", "login": "...", "association": "OWNER", "source": "comment" | "review", "id": 123}]}
+ *    "body": "...", "login": "...", "association": "OWNER", "source": "comment" | "review", "id": 123}],
+ *    "files": ["src/…", …]}
+ *   "files" lists the changed paths (old names of renames too); only bcc-frontend needs it.
  *   Without "last_edited_at", "updated_at" more than 60 s after "created_at" counts as an edit.
  *
  * BCC_GH_CMD overrides the gh command (tests use a fake gh); default "gh".
@@ -62,7 +75,26 @@
 declare(strict_types=1);
 
 const OWNER = 'simontx1983';
-const TWO_REVIEW_REPOS = ['bcc-frontend'];
+const FRONTEND_REPO = 'bcc-frontend';
+// bcc-frontend paths whose change needs a second review: sign-in, wallets,
+// money, private member data and security. Err on the side of listing.
+const FRONTEND_RISKY_PATHS = [
+    // Server routes, the sign-in pages, and the signed-in private areas.
+    '#^src/app/api/#',
+    '#^src/app/\(auth\)/#',
+    '#^src/app/\(main\)/\(app\)/(admin|connect|messages|settings)/#',
+    '#^src/(components|lib)/(admin|analytics|auth|claim|fingerprint|messages|oauth|sentry|settings|staking|wallet)/#',
+    '#^src/components/profile/panels/settings/#',
+    // Session, permissions, headers, escaping, per-viewer caching, configuration.
+    '#^src/(middleware|instrumentation[\w-]*)\.ts$#',
+    '#^src/lib/(app-origin|auth|env|internal-route|permissions|script-safe-json|security-headers)\.ts$#',
+    '#^src/lib/api/(anon-read-cache|bcc-trust-client|cache-policy|client)\.ts$#',
+    '#^(\.env[\w.]*|next\.config\.\w+|sentry\.[\w.]+|vercel\.json)$#',
+    '#^\.github/#',
+    // By name, anywhere, so a new file is caught without editing this list.
+    // "author" is not "auth"; "authorise"/"authorization" is.
+    '#(admin|auth(?!or(?![i][sz]))|account|blocktoggle|blocks-endpoints|useblocks|(?<!un)claim|consent|fingerprint|login|messag|ownership|password|permission|privacy|recovery|security|session|settings|sign-?(in|up|out)(?![a-z])|step-?up|two-?factor|wallet)#i',
+];
 const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 const EDIT_GRACE_SECONDS = 60;
 const KINDS = 'independent|architecture|security|QA';
@@ -91,13 +123,23 @@ const LOOSE_SHA = '/@\s*`?([0-9a-f]{7,40})\b/iu';
 function fail_usage(string $msg): never
 {
     fwrite(STDERR, "review-record-check: {$msg}\n"
-        . "usage: php scripts/review-record-check.php <repo | owner/repo> <pr-number>\n"
-        . "       php scripts/review-record-check.php --from-json <file>\n");
+        . "usage: php scripts/review-record-check.php [--two-reviews] <repo | owner/repo> <pr-number>\n"
+        . "       php scripts/review-record-check.php [--two-reviews] --from-json <file>\n");
     exit(2);
 }
 
 /** Run gh and return stdout only; stderr goes to a temp file. Exit 2 on any failure (fail closed). */
 function gh(array $args): string
+{
+    $out = gh_try($args);
+    if ($out === null) {
+        exit(2);
+    }
+    return $out;
+}
+
+/** As gh(), but a failed call returns null (the reason is printed). */
+function gh_try(array $args): ?string
 {
     $override = getenv('BCC_GH_CMD');
     $cmd = $override !== false && $override !== '' ? $override : 'gh';
@@ -122,9 +164,76 @@ function gh(array $args): string
     @unlink($errFile);
     if ($rc !== 0) {
         fwrite(STDERR, "review-record-check: gh failed (exit {$rc}): " . substr(trim($err), 0, 400) . "\n");
-        exit(2);
+        return null;
     }
     return $out;
+}
+
+/**
+ * Every path the PR changes, old names of renames included. Null when the list
+ * cannot be read, or is shorter than GitHub's own count of changed files.
+ *
+ * @return list<string>|null
+ */
+function fetch_files(string $full, int $number, mixed $changed): ?array
+{
+    if (!is_int($changed) || $changed < 1) {
+        return null;
+    }
+    $raw = gh_try(['api', "repos/{$full}/pulls/{$number}/files", '--paginate', '--jq', '.[] | [.filename, .previous_filename] | @json']);
+    if ($raw === null) {
+        return null;
+    }
+    $files = [];
+    $listed = 0;
+    foreach (explode("\n", $raw) as $line) {
+        if (trim($line) === '') {
+            continue;
+        }
+        $pair = json_decode(trim($line), true);
+        if (!is_array($pair) || !is_string($pair[0] ?? null) || $pair[0] === '') {
+            return null;
+        }
+        $listed++;
+        $files[] = $pair[0];
+        if (is_string($pair[1] ?? null) && $pair[1] !== '') {
+            $files[] = $pair[1];
+        }
+    }
+    return $listed === $changed ? $files : null;
+}
+
+/** Why this PR needs a second reviewer, or null when one is enough. */
+function second_review_reason(array $pr, bool $flag): ?string
+{
+    if ($flag) {
+        return '--two-reviews was passed';
+    }
+    if (strtolower((string) ($pr['repo'] ?? '')) !== FRONTEND_REPO) {
+        return null;
+    }
+    $files = $pr['files'] ?? null;
+    if (!is_array($files) || $files === []) {
+        return "the PR's file list could not be read";
+    }
+    $risky = [];
+    foreach ($files as $file) {
+        if (!is_string($file) || $file === '') {
+            return "the PR's file list could not be read";
+        }
+        foreach (FRONTEND_RISKY_PATHS as $pattern) {
+            if (preg_match($pattern, $file) === 1) {
+                $risky[$file] = true;
+                break;
+            }
+        }
+    }
+    if ($risky === []) {
+        return null;
+    }
+    $names = array_keys($risky);
+    $more = count($names) - 3;
+    return 'risky paths: ' . implode(', ', array_slice($names, 0, 3)) . ($more > 0 ? " and {$more} more" : '');
 }
 
 /** Fetch a PR snapshot from GitHub in the --from-json shape. */
@@ -135,7 +244,7 @@ function fetch_live(string $repoArg, int $number): array
         fwrite(STDERR, "review-record-check: using BCC_GH_CMD={$override}\n");
     }
     $full = str_contains($repoArg, '/') ? $repoArg : OWNER . '/' . $repoArg;
-    $view = json_decode(gh(['pr', 'view', (string) $number, '-R', $full, '--json', 'number,headRefOid,isDraft,state,body']), true);
+    $view = json_decode(gh(['pr', 'view', (string) $number, '-R', $full, '--json', 'number,headRefOid,isDraft,state,body,changedFiles']), true);
     if (!is_array($view) || !isset($view['headRefOid'])) {
         fwrite(STDERR, "review-record-check: unexpected gh pr view output\n");
         exit(2);
@@ -185,6 +294,10 @@ function fetch_live(string $repoArg, int $number): array
         'state' => (string) ($view['state'] ?? 'OPEN'),
         'body' => (string) ($view['body'] ?? ''),
         'comments' => $comments,
+        // Read only where a path rule applies.
+        'files' => strtolower($name) === FRONTEND_REPO
+            ? fetch_files($full, (int) $view['number'], $view['changedFiles'] ?? null)
+            : null,
     ];
 }
 
@@ -259,7 +372,7 @@ function ts(string $iso): ?int
  *
  * @return array{ok: bool, reasons: list<string>, info: list<string>}
  */
-function evaluate(array $pr): array
+function evaluate(array $pr, bool $twoReviews = false): array
 {
     $reasons = [];
     $info = [];
@@ -268,7 +381,9 @@ function evaluate(array $pr): array
         return ['ok' => false, 'reasons' => ['the PR head is not a full 40-character SHA'], 'info' => []];
     }
     $repo = strtolower((string) ($pr['repo'] ?? ''));
-    $need = in_array($repo, TWO_REVIEW_REPOS, true) ? 2 : 1;
+    $why = second_review_reason($pr, $twoReviews);
+    $need = $why === null ? 1 : 2;
+    $info[] = $why === null ? 'reviewers needed: 1' : "reviewers needed: 2 ({$why})";
 
     if (!empty($pr['isDraft'])) {
         $reasons[] = 'the PR is a draft';
@@ -408,6 +523,7 @@ function evaluate(array $pr): array
     }
 
     $independent = [];
+    $security = [];
     foreach ($latest as $r) {
         if ($r['verdict'] === 'MALFORMED') {
             $reasons[] = "{$r['who']} ({$r['kind']}) posted a review header that does not parse: post a corrected review under the same name and kind (it supersedes this one), or {$supersede}";
@@ -423,17 +539,23 @@ function evaluate(array $pr): array
         }
         if ($r['kind'] === 'independent') {
             $independent[$r['key']] = true;
+        } elseif ($r['kind'] === 'security') {
+            $security[$r['key']] = true;
         }
     }
-    if (count($independent) < $need) {
-        $reasons[] = sprintf('%s needs %d independent approving reviewer(s) at the current head; found %d',
-            $repo !== '' ? $repo : 'this repo', $need, count($independent));
+    if ($independent === []) {
+        $reasons[] = sprintf('%s needs an independent approving review at the current head; found none',
+            $repo !== '' ? $repo : 'this repo');
+    } elseif ($need === 2 && count($independent + $security) < 2) {
+        $reasons[] = 'this change needs a second approving reviewer at the current head (independent or security, under another name): ' . $why;
     }
     return ['ok' => $reasons === [], 'reasons' => array_values(array_unique($reasons)), 'info' => $info];
 }
 
 function main(array $argv): int
 {
+    $twoReviews = in_array('--two-reviews', $argv, true);
+    $argv = array_values(array_filter($argv, static fn (string $a): bool => $a !== '--two-reviews'));
     if (($argv[1] ?? '') === '--from-json') {
         $file = $argv[2] ?? '';
         $raw = $file !== '' && is_readable($file) ? file_get_contents($file) : false;
@@ -449,7 +571,7 @@ function main(array $argv): int
         $pr = fetch_live($argv[1], (int) $argv[2]);
     }
 
-    $res = evaluate($pr);
+    $res = evaluate($pr, $twoReviews);
     printf("review-record-check: %s#%d head %s\n", $pr['full'], (int) ($pr['number'] ?? 0), $pr['head'] ?? '?');
     foreach ($res['info'] as $line) {
         echo "  {$line}\n";
