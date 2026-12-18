@@ -94,6 +94,7 @@ The specific gates for each release are tracked privately by the maintainers. Th
 3. **Back up.** A pre-deploy database dump is mandatory and is the rollback point. The deploy workflow takes no backup.
 4. **Get the owner's approval** for this release.
 5. **Dispatch** core, then search, then trust. Each dispatch passes its `expected_sha`, then waits for the owner to approve it in GitHub ("Review deployments"). Each health probe must pass before the next plugin.
+   - **Start when the owner is ready** (owner, 2026-12-18): ops finishes all its checks, then asks the owner "ready to click?" before each dispatch, and dispatches only after his yes. The full backup, his Approve click and the timing windows stay as they are.
 6. **Schema.** If any trust schema file's normalised hash changed, `dbDelta` runs on the first request ([DATABASE.md](DATABASE.md)). Watch for the version being stamped.
 7. **Caches.** Purge where the release notes say to: an object-cache group or tag, or the LiteSpeed cache on `cms.`. A stale persistent object cache can make the schema installer re-run on every request, so flush it on upgrade ([`testnet-deploy-checklist.md`](../testnet-deploy-checklist.md), caching section).
 8. **Read-only post-checks.** Health endpoint, probes, and the specific checks named in the release notes.

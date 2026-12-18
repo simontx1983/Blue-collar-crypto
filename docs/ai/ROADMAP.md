@@ -1,12 +1,12 @@
 # Roadmap
 
-**Snapshot: 2026-12-17** (finished items removed; the rest not re-planned since 2026-11-25).
+**Snapshot: 2026-12-18** (finished items removed; the rest not re-planned since 2026-11-25).
 
 **Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes".
 
 This page replaces [`docs/v2-roadmap.md`](../v2-roadmap.md) (status "as of 2026-07-19") and [`docs/TODO.md`](../TODO.md) (last updated 2026-08-06) as the current view. Both are stale, but they keep their historical detail and are linked below.
 
-The next plugin release and its gates are tracked privately by the maintainers. Security and hardening work is tracked privately too, so it does not appear on this page.
+What is in production is in [CURRENT_STATE.md](CURRENT_STATE.md). The gates for each plugin release are tracked privately by the maintainers. Security and hardening work is tracked privately too, so it does not appear on this page.
 
 **Labels used on this page:**
 - **[IN PROGRESS: PR]**: open work.
@@ -21,6 +21,10 @@ Removed as finished: Topic Halls cards and archive, the Halls admin screen, card
 
 | Item | Status | Notes |
 |---|---|---|
+| Photo-delete repair | [IN PROGRESS: core and trust PRs, in review] | Core merges first, then trust. Its production release and every `clean-orphans` run need the owner's yes ([CURRENT_STATE.md](CURRENT_STATE.md) "In flight") |
+| Explore, Communities, NFT and phone bottom-bar layout; member card backs | [PLANNED] | On hold until the owner's Figma drawing |
+| Site speed and server calls | [PLANNED] | The owner is giving it to a new agent; notes in [CURRENT_STATE.md](CURRENT_STATE.md) "For the new team" |
+| More project facts (website, chain, category, start date, an owner form) | [PLANNED] | Backend work first |
 | Validator teams: management screens and delegated tools | [IN PROGRESS: FE#395, trust#992, both drafts] | Team routes (trust#990, #991) and the read-only and member screens (FE#581, #588) are merged |
 | Validator self-send (memo) claim, end to end | [PLANNED] | Building blocks merged (core#183, #184; trust#874). Rulings in [DECISIONS.md](DECISIONS.md) W3–W5. The design doc lags the rulings, so confirm with the owner first |
 | Explained 72-hour locks for new owners | [PLANNED] | Tied to the self-send claim |
