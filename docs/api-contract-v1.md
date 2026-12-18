@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.307 · 2026-12-18 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.308 · 2026-12-18 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1296,9 +1296,20 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
 - `page_stream` *(v1.83)* — validator cards only; **absent** on every other kind. `{ "can_post": bool }`, true only for the page's current verified operator (§4.32.2's authority). Its presence mounts the public Activity feed, so it does **not** depend on `bcc_announcements_enabled`. `permissions.can_post_as_entity` is not an authorization input and does not gate these posts.
 - `delegator_group` *(v1.84)* — validator cards only; **absent** on every other kind. `{ "group": DelegatorGroup | null, "can_create": bool, "can_edit_min_stake": bool, "options": [{ "validator_id": 92, "name": "Coinbase01", "chain_slug": "cosmos", "chain_name": "Cosmos Hub", "native_token": "ATOM" }], "unavailable_reason": string | null }`. `can_create` needs the current operator, a supported option and no group yet. `can_edit_min_stake` needs the current operator and a group. `options` lists the page's supported validators. `unavailable_reason` is server-rendered, set when no bound validator is supported. See §4.7.8.
 - `announcements.has_any` *(v1.85)* — validator cards only, and **only on the single-card (detail) read**; **absent** on the cards-list read and on any backend predating v1.85. `bool`: does the §4.32 rotator have anything to show on this page — i.e. at least one row satisfying the §4.32.1 public predicate and **not archived**. It is computed through the same repository path the rotator itself takes, so it cannot report `true` where the rotator would return nothing. Archived-only pages are therefore `false`, even though §4.32.6 keeps those announcements public.
-  - **Purpose, and the only supported use:** reserving the bar’s height before the client fetch resolves. The bar renders at the very top of the page, above the heading, so inserting it late displaces the entire page. Clients MUST treat an absent or `false` value as "reserve nothing" — that is correct for the grid, correct for an older backend, and the right failure mode in general, since most validator pages have no announcements and a reserved strip on all of them would be worse than a shift on the few that do.
-  - ⚠ **It is NOT a count and MUST NOT be read as presence of announcements for any other purpose** — it is false for a page whose only announcements are archived or unpublished. The surfaces that need those read §4.32’s lists.
-  - ⚠ **Absent on the list read by design, not by omission.** `getPageCardForList()` runs once per card, and the directory grid never renders the bar, so computing it there would add a query per validator card and buy nothing.
+  - **Purpose: two supported uses.**
+    1. Reserving the announcements section's height before the client's rotator read resolves. The section sits in the page's header, above the counts, so inserting it late displaces them and everything beneath.
+    2. *(v1.308)* Deciding whether a client asks for the §4.32 rotator at all. A client MAY skip the rotator read when `has_any` is absent or `false`. The frontend skips it for visitors. It still reads it for the page's operator (whose first announcement must show at once) and, for the rest of that page view, when the reader followed a link to the announcements.
+
+    Clients MUST treat an absent value as `false`. The server fails to `false` on purpose: a wrong `true` would reserve a blank strip on most validator pages, which have no announcements.
+  - ⚠ *(v1.308)* **A wrong `false` hides a visitor's announcements for that render.** With use 2 it no longer costs only a layout shift. It happens when:
+    - the server's own read fails (it answers `false`);
+    - a client shows a cached anonymous card that is older than a page's first announcement. The frontend's signed-out copy is up to its 60 s window old under steady traffic, and after a quiet spell the first visit gets the copy from before the spell while it refreshes for the next;
+    - a browser Back/Forward shows an earlier render of the page, card included;
+    - a backend predating v1.85 leaves the field absent.
+
+    The server computes `has_any` on every detail read, and the frontend reads a signed-in viewer's card uncached, so a signed-in visitor sees a first announcement on their next load. The operator always reads the rotator, so sees it at once. It is never a wrong announcement: the rotator route answers `no-store`. A stale `true` costs one empty rotator read, and a placeholder that collapses when it answers.
+  - ⚠ **It is NOT a count and MUST NOT be read as presence of announcements for any purpose other than these two.** It is `false` for a page whose only announcements are archived or unpublished. The surfaces that need those read §4.32's lists, which are never gated by it.
+  - ⚠ **Absent on the list read by design, not by omission.** `getPageCardForList()` runs once per card, and the directory grid never renders the section, so computing it there would add a query per validator card and buy nothing.
 - **Validator page facts** *(v1.294)*: `chain`, `chain_context`, `neighbours`, `also_listed` and `indexable`. ⚠ **On the single-card read only** (`GET /cards/:type/:id`). Every list item (`GET /cards` and the other list reads) leaves all five keys **absent**. A backend before this version omits them too, so clients treat an absent key as "not told".
   - `chain` — validator cards: `{ slug, name }` | `null`, the validator's chain, on claimed pages too. For a page backed by several chains it is the first by chain name (`chains` lists them all). `null` when there is no chain record or the read failed.
   - `chain_stopped` *(v1.300, stopped networks)* — validator cards, **single card only**: `{ reason, year }` | `null`. Set when the validator's network has stopped for good: `reason` is `"listed_as_shut_down"` (a public chain registry lists it as shut down) or `"stopped_by_team"`, `year` is `int|null`. The server keeps the list of such networks **by hand, from public sources**; a chain that merely stops answering is never on it. For such a validator `chain` still names the network (also where the chain record is gone), `chain_context` is `null`, `neighbours` is `[]`, `indexable` is `false`, and the validator is not listed in another page's `also_listed`. A page whose card lists validators on a running network as well describes a running one, and `chain_stopped` is `null`. A client says the network stopped and shows no figures as current. Its cards, single and list, also send `claim_target: null` (so `permissions.can_claim` is `not_applicable`): no claim is offered on a stopped network. Staff can still verify an operator by hand.
@@ -10920,6 +10931,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.308 — 2026-12-18 — clarification — `Card.announcements.has_any` may also decide whether a client asks for the rotator
+
+Ships with bcc-frontend #661. No server change.
+
+- **What changes:** `has_any` (§3.2, v1.85) gains a second supported use. A client may skip the §4.32 rotator read when it is absent or `false`. The frontend now does this for visitors. It still reads the rotator for the page's operator and, for the rest of that page view, when the reader followed a link to the announcements. The entry also says where the section sits now: in the page's header, above the counts.
+- **What a wrong `false` costs:** a visitor sees no announcements for that render, where before it cost a layout shift. It comes from a failed server read (which answers `false`), an old cached anonymous card, a browser Back/Forward showing an earlier render, or a backend predating v1.85. The operator is not affected: the frontend always reads the rotator for them. A signed-in visitor gets a fresh `has_any` on their next load: the server computes the field on every detail read, and the frontend reads their card uncached.
+- **What a stale `true` costs:** one empty rotator read, and a placeholder that collapses when it answers.
+- **Unchanged:** the field's shape, where it is present (the detail read only), how the server computes it, and that it fails to `false`.
+- **Clients:** nothing to change. A client that uses `has_any` only to reserve height is still correct.
 
 ### v1.307 — 2026-12-18 — behaviour change — one-time tokens are stored as a hash; a wallet's claims go before its link; suggestions no longer read on-chain delegations
 
