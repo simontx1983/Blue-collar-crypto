@@ -32,7 +32,8 @@ Source tips. The API contract is at v1.306.
 
 - **Production** has run core `f86bed91`, search `55d1f73e` and trust `8d920f3b` since 18 December, 02:01 UTC. This is the photo-cleaning release: uploaded photos lose their embedded metadata and location, and are stored upright.
 - **On staging, not on production:** trust `ee91aff0` (trust#1044, sign-up email follow-ups). It waits for the next release.
-- **Staging's database** was restored from a production backup taken on 18 December at 04:14 UTC, without the uploaded files. So staging photos show broken.
+- **Staging photos** may show broken; see the local notes.
+- **Staging notes and capacity findings:** local, private files under `.claude/handoffs/readiness-assessment-2026-12-17/` (not in the repo).
 - **Staging sends no mail.** A must-use block file stops it, and staging's SMTP plugin is switched off.
 - **Staging frontend:** the frontend's staging target is the existing Vercel custom environment `staging`. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
 - Security findings and each release's gates stay private with the maintainers; ask the owner or the ops role. The release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
@@ -67,7 +68,7 @@ Each needs the owner's own yes.
 
 ## For the new team
 
-- **Site speed and server calls.** The owner is giving this to a new agent. Notes: local `.claude/handoffs/readiness-assessment-2026-12-17/CAPACITY.md` and `R36-NOTES.md`. Staging has a cap of about 20 concurrent requests in front of MySQL.
+- **Site speed and server calls.** The owner is giving this to a new agent. Notes: local, private `.claude/handoffs/readiness-assessment-2026-12-17/CAPACITY.md` and `R36-NOTES.md` (not in the repo).
 - **More project facts** (website, chain, category, start date, and a form for the owner) need backend work.
 - **Halls:** the server should send a chain label in Hall and group payloads.
 - **NFT card backs:** the server doesn't send the Holders and Supply figures.
@@ -89,7 +90,7 @@ Each needs the owner's own yes.
 ## Dated checks
 
 - **18 December, about 08:41 UTC:** check the live NEAR staking page from FE#640 (live since 17 December): how many NEAR commissions show, its figures, the undated rules and a few ranks against the network. It was the "SEO Validators" session's check; if that session has closed, any session can do it.
-- **19 December, after 20:30 UTC:** compare staging validator statuses with the baseline kept by the team (trust#1024). Staging's database is now a production copy, so compare with care.
+- **19 December, after 20:30 UTC:** compare staging validator statuses with the baseline kept by the team (trust#1024). Staging's data changed on 18 December, so read the local notes first and compare with care.
 - **20 December, after 20:30 UTC:** the day-3 check (local `.claude/handoffs/release-2026-12-17/DAY-3-CHECK.md`). It needs the owner's yes for server access.
 - **12 January 2027:** after the Cronos upgrade, re-check the words on `/staking/cronos-pos`.
 
