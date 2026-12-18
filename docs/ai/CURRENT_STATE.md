@@ -1,6 +1,6 @@
 # Current state
 
-**Snapshot: 2026-12-18, about 13:15 UTC.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-18, about 15:30 UTC.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 **Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes".
 
@@ -14,7 +14,11 @@
 
 ## Who coordinates
 
-The team that wrote this snapshot finishes on 18 December. Its coordinator, "main agent 3", retires with it. Its own work is finished; the open PRs from earlier work are listed below. From then on, no workstream has a coordinator. New sessions coordinate fresh from these docs; whoever takes a workstream records it here ([HANDOFF.md](HANDOFF.md) "Roles").
+The team that wrote the first 18 December snapshot has finished its work. Its coordinator, "main agent 3", closes after the Explore and Communities change (FE#658). The open PRs from earlier work are listed below.
+
+Site speed (fewer server calls, capacity), security and, from when main agent 3 closes, plugin releases: coordinated by main agent 5 (Claude Code, Anthropic), from 18 December.
+
+Any other workstream has no coordinator. New sessions coordinate fresh from these docs, and whoever takes a workstream records it here ([HANDOFF.md](HANDOFF.md) "Roles").
 
 ## Where `main` is
 
@@ -22,11 +26,11 @@ Source tips, not deployment records. The API contract is at v1.306.
 
 | Repo | main tip |
 |---|---|
-| umbrella | `6be5b66d` |
-| bcc-core | `83662470` |
+| umbrella | `0635ab0e` |
+| bcc-core | `aa426e06` |
 | bcc-search | `97d8dca9` |
 | bcc-trust | `23875581` |
-| bcc-frontend | `d61f571b` |
+| bcc-frontend | `20789942` |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
@@ -36,11 +40,12 @@ Source tips, not deployment records. The API contract is at v1.306.
 
 ## In flight
 
-Nothing. Ask the owner what to start.
+- Site speed (fewer server calls, capacity) and security: main agent 5's workstream (see "Who coordinates"). Ask it which files its agents hold before you start nearby work.
 
 ## Decided on 18 December (owner)
 
-- Photo files are removed at delete time (the owner chose "right away"). This covers a photo post, a comment photo, an account, a page image and a blog cover. It also adds `wp bcc-core clean-orphans`, which by default only counts and deletes only with `--apply`. Done: core#227, trust#1045.
+- Photo files are removed at delete time (the owner chose "right away"). This covers a photo post, a comment photo, an account, a page image and a blog cover. It also adds `wp bcc-core clean-orphans`, which by default only counts and deletes only with `--apply`. Done: core#227, trust#1045. `clean-orphans` finds the members' folder when run from the command line: core#228.
+- Explore holds every group BCC creates, and Communities every group members create. Explore's tabs, in order: Chain Halls (first, the page Explore opens on), Validators (now `/explore/validators`), Validators Communities (delegator groups), Projects, and NFT Collections (views Collections and Groups, the NFT holder groups). On phones the tabs are one menu button that shows the current tab. Communities lists member-made groups, and its "My communities" tab lists every group the member has joined (secret groups excepted, by contract). Old links forward to the new places. Done: FE#658.
 - Project and creator card backs show REPUTATION and OWNER rows. Done: FE#656.
 - Chains are shown by their proper names. Done: FE#656, #657.
 - Card flip fixes. Done: FE#652, #654, #655.
@@ -53,15 +58,21 @@ Nothing. Ask the owner what to start.
 
 Each needs the owner's own yes.
 
-- His Figma drawing of the Explore, Communities, NFT and phone bottom-bar layout, and of the member card backs. All of that work is on hold until then.
-- `wp bcc-core clean-orphans` and `wp bcc-core clean-images`: the count, a staging rehearsal and the production `--apply`, each separately, through ops.
+- His Figma drawing of the phone bottom bar and of the member card backs. That work is on hold until then.
 - The Polkadot key steps (local `.claude/handoffs/release-2026-12-18/POLKADOT-KEY-STEPS.md`).
 - FE#486 (post view counts).
 - The rest of the readiness assessment list (local `.claude/handoffs/readiness-assessment-2026-12-17/`).
 
 ## For the new team
 
-- **Site speed and server calls.** The owner is giving this to a new agent. See the local private notes (`.claude/handoffs/readiness-assessment-2026-12-17/`).
+- **Site speed and server calls.** Coordinated by main agent 5 (see "Who coordinates"). Earlier notes are in the local private folder `.claude/handoffs/readiness-assessment-2026-12-17/`.
+- **After the Explore change (FE#658):**
+  - Group pages stay at `/communities/<slug>`, so the site nav marks Communities on every BCC group's page (Halls, NFT holder and delegator groups), while its back link names the Explore list.
+  - The old `/communities?tab=…` redirects are temporary (307). Make them permanent (308) once the layout settles.
+  - The Communities lede ("Communities started by members around shared interests.") also sits above "My communities", which now lists BCC groups too. The wording is the owner's call.
+  - Some comments and test mocks still call the validator list `/explore` or say "Communities ▸ Halls".
+  - bcc-trust's Halls link (`CardUrlMap::HALLS_LIST_URL`) still goes through the old `/communities?tab=halls` redirect; it could point straight at `/explore`.
+  - "My communities" never lists secret groups (by contract), so a member who is only in secret groups reads "You haven't joined anything yet."
 - **More project facts** (website, chain, category, start date, and a form for the owner) need backend work.
 - **Halls:** the server should send a chain label in Hall and group payloads.
 - **NFT card backs:** the server doesn't send the Holders and Supply figures.
@@ -95,7 +106,7 @@ Source changes only; feature work, not hardening.
 | Area | What | PRs |
 |---|---|---|
 | GitHub sign-in | Sign in and sign up with GitHub; a notice email when a sign-in method is added, and its outcome logged | trust#1036, #1043; core#222; FE#644; umbrella#570 |
-| Photos | Uploaded photos, avatars and covers are stored upright, without embedded metadata or location; `wp bcc-core clean-images` for pictures stored before (not run anywhere yet); phone photos are shrunk in the browser; picture files are removed when their photo, comment, account, page image or blog cover is deleted; `wp bcc-core clean-orphans` for files left before (not run anywhere yet) | core#223, #225–#227; trust#1040, #1045; FE#646 |
+| Photos | Uploaded photos, avatars and covers are stored upright, without embedded metadata or location; `wp bcc-core clean-images` for pictures stored before; phone photos are shrunk in the browser; picture files are removed when their photo, comment, account, page image or blog cover is deleted; `wp bcc-core clean-orphans` for files left before | core#223, #225–#228; trust#1040, #1045; FE#646 |
 | Email confirmation | The API says whether a member's email is confirmed; the welcome mail goes only to a new sign-up; the "Confirm your email" card; a code box after an X sign-up | trust#1042, #1044; FE#648, #653; umbrella#573 |
 | Plain text | Member-typed text leaves the API, and the mail greeting, as typed | trust#1041, #1043; umbrella#572, #574 |
 | Validators | Explore lists validators active on their network first; a stopped network has no self-stake for the floor or sort, and its claim is refused | trust#1035, #1038; umbrella#569, #571 |
