@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.307 · 2026-12-18 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.308 · 2026-12-18 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1298,10 +1298,10 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
 - `announcements.has_any` *(v1.85)* — validator cards only, and **only on the single-card (detail) read**; **absent** on the cards-list read and on any backend predating v1.85. `bool`: does the §4.32 rotator have anything to show on this page — i.e. at least one row satisfying the §4.32.1 public predicate and **not archived**. It is computed through the same repository path the rotator itself takes, so it cannot report `true` where the rotator would return nothing. Archived-only pages are therefore `false`, even though §4.32.6 keeps those announcements public.
   - **Purpose: two supported uses.**
     1. Reserving the announcements section's height before the client's rotator read resolves. The section sits in the page's header, above the counts, so inserting it late displaces them and everything beneath.
-    2. *(v1.NEXT)* Deciding whether a client asks for the §4.32 rotator at all. A client MAY skip the rotator read when `has_any` is absent or `false`. The frontend skips it for visitors. It still reads it for the page's operator (whose first announcement must show at once) and, for the rest of that page view, when the reader followed a link to the announcements.
+    2. *(v1.308)* Deciding whether a client asks for the §4.32 rotator at all. A client MAY skip the rotator read when `has_any` is absent or `false`. The frontend skips it for visitors. It still reads it for the page's operator (whose first announcement must show at once) and, for the rest of that page view, when the reader followed a link to the announcements.
 
     Clients MUST treat an absent value as `false`. The server fails to `false` on purpose: a wrong `true` would reserve a blank strip on most validator pages, which have no announcements.
-  - ⚠ *(v1.NEXT)* **A wrong `false` hides a visitor's announcements for that render.** With use 2 it no longer costs only a layout shift. It happens when:
+  - ⚠ *(v1.308)* **A wrong `false` hides a visitor's announcements for that render.** With use 2 it no longer costs only a layout shift. It happens when:
     - the server's own read fails (it answers `false`);
     - a client shows a cached anonymous card that is older than a page's first announcement. The frontend's signed-out copy is up to its 60 s window old under steady traffic, and after a quiet spell the first visit gets the copy from before the spell while it refreshes for the next;
     - a browser Back/Forward shows an earlier render of the page, card included;
@@ -10932,7 +10932,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-18 — clarification — `Card.announcements.has_any` may also decide whether a client asks for the rotator
+### v1.308 — 2026-12-18 — clarification — `Card.announcements.has_any` may also decide whether a client asks for the rotator
 
 Ships with bcc-frontend #661. No server change.
 
