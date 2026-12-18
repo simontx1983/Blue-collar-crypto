@@ -1,6 +1,6 @@
 # Current state
 
-**Snapshot: 2026-12-17.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-18, about 05:15 UTC.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 **Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes".
 
@@ -12,29 +12,97 @@
 4. One pass per page: scan the whole page, list every fix, then one PR.
 5. Delete your own finished worktrees with `scripts/agent/retire-worktree.py` (a dry run, then `--apply`).
 
+## Who coordinates
+
+The team that wrote this snapshot finishes on 18 December. Its coordinator, "main agent 3", retires with it. Until then the photo-delete repair is in review with that team (see "In flight"). If its PRs are still open when the team stops, the next session picks them up from their Handoff sections. After that no workstream has a coordinator. New sessions coordinate fresh from these docs; whoever takes a workstream records it here ([HANDOFF.md](HANDOFF.md) "Roles").
+
 ## Where `main` is
 
-Source tips, not deployment records. The API contract is at v1.300.
+Source tips, not deployment records. The API contract is at v1.306.
 
 | Repo | main tip |
 |---|---|
-| umbrella | `9d5da39f` |
-| bcc-core | `dd1f34f1` |
-| bcc-search | `55d1f73e` |
-| bcc-trust | `932b1850` |
-| bcc-frontend | `085c12ef` |
+| umbrella | `b92fcf9f` |
+| bcc-core | `f86bed91` |
+| bcc-search | `97d8dca9` |
+| bcc-trust | `ee91aff0` |
+| bcc-frontend | `d61f571b` |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 **Staging frontend:** the frontend's staging target is the existing Vercel custom environment `staging`. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
 
-## Waiting
+**Staging:** see the local private notes (`.claude/handoffs/readiness-assessment-2026-12-17/`, not in the repo).
 
-Check the PR's state first; it may have merged since this snapshot. FE#640 (Solana and NEAR staking pages) is the one website PR waiting on a content check. Read its own gate before merging. It also waits until NEAR commissions show on the public NEAR pages. Its figures are dated 16 December; read them again if it goes live after 19 December.
+## In flight
 
-Also waiting on a release: trust#979 (with umbrella#510).
+- **Photo-delete repair** (in review). When a photo post, a comment photo, an account, a page image or a blog cover is deleted, its picture files are removed at delete time (the owner's choice). It adds `wp bcc-core clean-orphans`: a dry-run count by default, `--apply` to delete. The core PR merges first, then trust; find them with `gh pr list` in bcc-core and bcc-trust. Its production release needs the owner's yes.
 
-Check which validators were marked inactive: due about 20 December, a server read, needs the owner's yes.
+## Decided on 18 December (owner)
+
+- Project and creator card backs show REPUTATION and OWNER rows. Done: FE#656.
+- Chains are shown by their proper names. Done: FE#656, #657.
+- Card flip fixes. Done: FE#652, #654, #655.
+- The "Confirm your email" card in Settings. Done: FE#653.
+- Test projects: done.
+- Faster trust CI (splitting the jobs) was declined. Don't propose it again unless the owner raises it.
+- Releases start when the owner is ready. Ops does all its checks, then asks him "ready to click?" before each dispatch (core, search, trust). The backup stays a full one, and his Approve click and every other step stay as they are. The rule is in [DEPLOYMENT.md](DEPLOYMENT.md) "Release checklist".
+
+## Waiting on the owner
+
+Each needs the owner's own yes.
+
+- His Figma drawing of the Explore, Communities, NFT and phone bottom-bar layout, and of the member card backs. All of that work is on hold until then.
+- The photo-delete repair's production release.
+- `wp bcc-core clean-orphans` and `wp bcc-core clean-images`: the count, a staging rehearsal and the production `--apply`, each separately, through ops.
+- The Polkadot key steps (local `.claude/handoffs/release-2026-12-18/POLKADOT-KEY-STEPS.md`).
+- FE#486 (post view counts).
+- The rest of the readiness assessment list (local `.claude/handoffs/readiness-assessment-2026-12-17/`).
+
+## For the new team
+
+- **Site speed and server calls.** The owner is giving this to a new agent. See the local private notes (`.claude/handoffs/readiness-assessment-2026-12-17/`).
+- **More project facts** (website, chain, category, start date, and a form for the owner) need backend work.
+- **Halls:** the server should send a chain label in Hall and group payloads.
+- **NFT card backs:** the server doesn't send the Holders and Supply figures.
+- **Group card fronts** show "—" for Posts (7d) and Active.
+- **Small frontend follow-ups:**
+  - Confirm-email card: a test for a wrong code then a right one; a fence while a send is in flight; a sentence for one unmapped error (it needs the owner's wording); reuse of the session-lost notice; the stale session address.
+  - A test that Bitcoin isn't in the community chain catalog.
+  - The Hall tile's fallback uppercases names.
+  - Firefox shows a one-frame flash when a card flip reverses.
+- **Older list:**
+  - Solana pages owned by a program should not be claimable.
+  - The "Access denied" wording.
+  - Outdated comments (see "Known doc drift" below).
+  - A member who mistyped their email and has no wallet can't correct it.
+  - Dependency warnings on bcc-frontend.
+  - Drop the frontend's description decodes that the plain-text API change (trust#1041) made unneeded. Ask ops first whether it is live.
+  - Creator pages are built to show floor price and volume, against "Never about price" ([DECISIONS.md](DECISIONS.md) P1). None are live.
+
+## Dated checks
+
+- **18 December, about 08:41 UTC:** check the live NEAR staking page from FE#640 (live since 17 December): how many NEAR commissions show, its figures, the undated rules and a few ranks against the network. It was the "SEO Validators" session's check; if that session has closed, any session can do it.
+- **19 December, after 20:30 UTC:** compare staging validator statuses with the baseline kept by the team (trust#1024). Read the local notes first.
+- **20 December, after 20:30 UTC:** the day-3 check (local `.claude/handoffs/release-2026-12-17/DAY-3-CHECK.md`). It needs the owner's yes for server access.
+- **12 January 2027:** after the Cronos upgrade, re-check the words on `/staking/cronos-pos`.
+
+The uptime check due on 18 December is done and healthy: most active Cosmos-type validators show uptime again.
+
+## Shipped 2026-12-17 → 12-18 (merged to `main`)
+
+Source changes only; feature work, not hardening.
+
+| Area | What | PRs |
+|---|---|---|
+| GitHub sign-in | Sign in and sign up with GitHub; a notice email when a sign-in method is added, and its outcome logged | trust#1036, #1043; core#222; FE#644; umbrella#570 |
+| Photos | Uploaded photos, avatars and covers are stored upright, without embedded metadata or location; `wp bcc-core clean-images` for pictures stored before (not run anywhere yet); phone photos are shrunk in the browser | core#223, #225, #226; trust#1040; FE#646 |
+| Email confirmation | The API says whether a member's email is confirmed; the welcome mail goes only to a new sign-up; the "Confirm your email" card; a code box after an X sign-up | trust#1042, #1044; FE#648, #653; umbrella#573 |
+| Plain text | Member-typed text leaves the API, and the mail greeting, as typed | trust#1041, #1043; umbrella#572, #574 |
+| Validators | Explore lists validators active on their network first; a stopped network has no self-stake for the floor or sort, and its claim is refused | trust#1035, #1038; umbrella#569, #571 |
+| Cards | Readable on a phone; a blank validator back says so; flip fixes; project and creator backs gain REPUTATION and OWNER rows; every Hall chain has its proper name | FE#643, #652, #654–#657 |
+| Website | Solana and NEAR staking pages; one pass over the validator page; site tidy (one corner rule, buttons, chips, rows, dark state boxes); onboarding starts with two cards | FE#640, #645–#647, #649–#651 |
+| Deploys | A deploy whose connection never opens tries again on a fresh runner; the runbook says how to read such a run | core#224; search#62; trust#1039; umbrella#575 |
 
 ## Shipped 2026-12-15 → 12-17 (merged to `main`)
 
@@ -87,50 +155,28 @@ State at the snapshot; check `gh pr list -R simontx1983/<repo>` and each PR's co
 **Website**
 - Make the card front pick its chain the way the tab and card back do; today it can leave "Blocks produced" off.
 - When the first claim is verified, check on the live site that staff can hide and show an operator's description.
-- The phone feed tab is 20px wide; give it a 24px tap area.
 - Add tests for the own-profile vouches line, a blank roster load, the handle's full stop and the touch-screen move buttons.
 - Change the findings that still read "On file <date>".
 - Replace "group" in the community pages outside the profile.
-- Replace the cream panels on Members, Mentors, Messages, the dispute window and the admin lists.
 - `/for-validators`: "After you claim" lists only announcements, and the wallet step names only Cosmos and Polkadot. Check both against what works today, one pass.
 - Drop UNCLAIMED from the top strip of a stopped, unclaimed validator page.
 - Message button on list cards of stopped validators (needs a flag on list cards).
 - Name the sign-in bot check provider in the Privacy Policy. Changing it moves the policy's date, so it needs the owner's yes.
-- Validator-team slices C and D; button cleanup PRs 2 to 5.
-- `wallet-signup-two-step.test.tsx` sometimes fails: it checks focus right after the text appears. Wait for the focus instead.
+- Validator-team slices C and D; button cleanup PRs 2 to 5 (check first what the site tidy, FE#647 and #650, already did).
 
 **Backend**
-- Make `ClaimService::claim()` refuse a stopped network's validator, so the server matches the page.
 - Make "Locked out" clear for a validator removed from its chain.
 - Give operators who linked a wallet before their page existed a page.
 - Order the dispute-notice migration after the schema step: it can run before its column exists and logs one error line before it succeeds on the next run.
 
 **Ideas and checks**
-- IndexNow; GitHub sign-in, part B; vote accounts on Solana pages (a question for the owner).
-- Check how the Cronos POS vote that closed on 17 December ended. If it passed, the Cronos staking page changes after the upgrade planned for 12 January 2027.
-- On 19 December after 20:30 UTC, compare staging validator statuses with the baseline kept by the team.
-- Many old local worktrees remain. Removing any that is not yours needs the owner's yes.
+- IndexNow; vote accounts on Solana pages (a question for the owner).
+- NFT collection pages in Explore, without prices: after 14 February 2027.
+- Many old local worktrees remain. Five of the frontend builder's could not be removed because a program still held them; retry after the old windows close. Removing any worktree that is not yours needs the owner's yes.
 
-## Recently shipped (2026-12-14, merged to `main`)
+## Earlier (to 2026-12-14)
 
-Source changes only; plugin deployment records remain private.
-
-| Area | Highlights |
-|---|---|
-| Validator provider reliability | [VERIFIED] Cosmos validator-list diagnostics and NEAR enrichment snapshot reuse are merged (trust#997, Trust `99bfdffb`). Cosmos retains the complete-list outcome and bounded diagnostic together, including cached failures; optional enrichment cannot overwrite that diagnostic. NEAR shares a process-local validator snapshot across individual enrichment instances while every full-list call remains fresh. Existing fail-closed behavior, provider receipts and breaker accounting remain. Codex root (OpenAI) coordinated and independently reviewed; Codex peepso_docs_refresh (OpenAI) implemented Cosmos diagnostics and companion documentation, and Codex health_check_review (OpenAI) implemented NEAR request reuse. Touching tests, static checks, current-head independent/security reviews and source PR CI passed. The owner deferred Akash changes; endpoint, scheduler and Akash configuration/data/migration changes remain outside this workstream. Production deployment requires separate owner approval. |
-| PeepSo integration | The AJAX self-test targets the configured WordPress base, including a subdirectory, through the canonical `HeadlessOrigin` helper (core#217). It preserves authentication and timeout, verifies TLS and disables redirects. Focused tests, static checks, current-head independent/security reviews and PR CI passed. The owner explicitly transferred this bounded workstream's merge coordination to Codex health_check_review (OpenAI); Codex root (OpenAI) implemented core and the original docs, and Codex peepso_docs_refresh (OpenAI) refreshed the docs. |
-
-## Recently shipped (2026-12-12, merged to `main`)
-
-Feature work only; hardening work and plugin deployment records are tracked privately.
-
-| Area | Highlights |
-|---|---|
-| Marketing and transparency | The homepage and Who We Are page clarify that clearly labeled sponsored placements may add exposure while Trust Scores, tiers, badges, verification and organic ranking stay independent of payment (FE#575). Targeting/tracking details remain a pre-launch design and disclosure task (P22) |
-
-## Earlier (to 2026-12-10)
-
-See the merged PRs in each repo (`gh pr list --state merged`) and the contract changelog.
+This includes the Cosmos validator-list diagnostics and NEAR snapshot reuse (trust#997), the PeepSo self-test target (core#217) and the sponsored-placement wording on the homepage and Who We Are page (FE#575). For the rest, see the merged PRs in each repo (`gh pr list --state merged`) and the contract changelog.
 
 ## Known doc drift
 
