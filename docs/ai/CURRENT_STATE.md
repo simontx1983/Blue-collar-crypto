@@ -8,35 +8,31 @@
 
 1. Read [README](README.md), [HANDOFF](HANDOFF.md) and [CONVENTIONS](CONVENTIONS.md), then this page.
 2. One review per change; a second only for sign-in, wallets, money, private member data or security ([DECISIONS.md](DECISIONS.md) R18).
-3. Production and staging are recorded below as of the snapshot. Ask the ops role to confirm them before you rely on them.
+3. Ask the owner or the ops role for release status and holds. This page never says what is in production.
 4. One pass per page: scan the whole page, list every fix, then one PR.
 5. Delete your own finished worktrees with `scripts/agent/retire-worktree.py` (a dry run, then `--apply`).
 
 ## Who coordinates
 
-The team that wrote this snapshot has finished. Its coordinator, "main agent 3", retired with it. No workstream has a coordinator now. New sessions coordinate fresh from these docs; whoever takes a workstream records it here ([HANDOFF.md](HANDOFF.md) "Roles").
+The team that wrote this snapshot finishes on 18 December. Its coordinator, "main agent 3", retires with it. Until then the photo-delete repair is in review with that team (see "In flight"). If its PRs are still open when the team stops, the next session picks them up from their Handoff sections. After that no workstream has a coordinator. New sessions coordinate fresh from these docs; whoever takes a workstream records it here ([HANDOFF.md](HANDOFF.md) "Roles").
 
 ## Where `main` is
 
-Source tips. The API contract is at v1.306.
+Source tips, not deployment records. The API contract is at v1.306.
 
-| Repo | main tip | Production (18 December) |
-|---|---|---|
-| umbrella | `b92fcf9f` | not deployed |
-| bcc-core | `f86bed91` | `f86bed91` |
-| bcc-search | `97d8dca9` | `55d1f73e`. Main adds only the deploy workflow's retry, so the plugin code is the same |
-| bcc-trust | `ee91aff0` | `8d920f3b` |
-| bcc-frontend | `d61f571b` | `d61f571b`. Every merge to `main` goes live on Vercel |
+| Repo | main tip |
+|---|---|
+| umbrella | `b92fcf9f` |
+| bcc-core | `f86bed91` |
+| bcc-search | `97d8dca9` |
+| bcc-trust | `ee91aff0` |
+| bcc-frontend | `d61f571b` |
 
-## Production and staging
+**What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
-- **Production** has run core `f86bed91`, search `55d1f73e` and trust `8d920f3b` since 18 December, 02:01 UTC. This is the photo-cleaning release: uploaded photos lose their embedded metadata and location, and are stored upright.
-- **On staging, not on production:** trust `ee91aff0` (trust#1044, sign-up email follow-ups). It waits for the next release.
-- **Staging photos** may show broken; see the local notes.
-- **Staging notes and capacity findings:** local, private files under `.claude/handoffs/readiness-assessment-2026-12-17/` (not in the repo).
-- **Staging sends no mail.** A must-use block file stops it, and staging's SMTP plugin is switched off.
-- **Staging frontend:** the frontend's staging target is the existing Vercel custom environment `staging`. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
-- Security findings and each release's gates stay private with the maintainers; ask the owner or the ops role. The release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
+**Staging frontend:** the frontend's staging target is the existing Vercel custom environment `staging`. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
+
+**Staging:** see the local private notes (`.claude/handoffs/readiness-assessment-2026-12-17/`, not in the repo).
 
 ## In flight
 
@@ -48,9 +44,9 @@ Source tips. The API contract is at v1.306.
 - Chains are shown by their proper names. Done: FE#656, #657.
 - Card flip fixes. Done: FE#652, #654, #655.
 - The "Confirm your email" card in Settings. Done: FE#653.
-- The test projects were removed from production.
+- Test projects: done.
 - Faster trust CI (splitting the jobs) was declined. Don't propose it again unless the owner raises it.
-- Releases start when the owner is ready. Ops does all its checks, then asks him "ready to click?" before each dispatch (core, then trust). The backup stays a full one (about 5 minutes). His Approve click and the timing windows are unchanged. The rule is in [DEPLOYMENT.md](DEPLOYMENT.md) "Release checklist".
+- Releases start when the owner is ready. Ops does all its checks, then asks him "ready to click?" before each dispatch (core, search, trust). The backup stays a full one, and his Approve click and every other step stay as they are. The rule is in [DEPLOYMENT.md](DEPLOYMENT.md) "Release checklist".
 
 ## Waiting on the owner
 
@@ -59,16 +55,13 @@ Each needs the owner's own yes.
 - His Figma drawing of the Explore, Communities, NFT and phone bottom-bar layout, and of the member card backs. All of that work is on hold until then.
 - The photo-delete repair's production release.
 - `wp bcc-core clean-orphans` and `wp bcc-core clean-images`: the count, a staging rehearsal and the production `--apply`, each separately, through ops.
-- Leftover link rows from the removed test pages. Removing them needs SQL.
 - The Polkadot key steps (local `.claude/handoffs/release-2026-12-18/POLKADOT-KEY-STEPS.md`).
 - FE#486 (post view counts).
 - The rest of the readiness assessment list (local `.claude/handoffs/readiness-assessment-2026-12-17/`).
-- A read-only `.htaccess` check by ops.
-- Rotating all keys once, right before go-live.
 
 ## For the new team
 
-- **Site speed and server calls.** The owner is giving this to a new agent. Notes: local, private `.claude/handoffs/readiness-assessment-2026-12-17/CAPACITY.md` and `R36-NOTES.md` (not in the repo).
+- **Site speed and server calls.** The owner is giving this to a new agent. See the local private notes (`.claude/handoffs/readiness-assessment-2026-12-17/`).
 - **More project facts** (website, chain, category, start date, and a form for the owner) need backend work.
 - **Halls:** the server should send a chain label in Hall and group payloads.
 - **NFT card backs:** the server doesn't send the Holders and Supply figures.
@@ -84,21 +77,21 @@ Each needs the owner's own yes.
   - Outdated comments (see "Known doc drift" below).
   - A member who mistyped their email and has no wallet can't correct it.
   - Dependency warnings on bcc-frontend.
-  - Drop the frontend's description decodes, now that the plain-text release (trust#1041) is live.
+  - Drop the frontend's description decodes that the plain-text API change (trust#1041) made unneeded. Ask ops first whether it is live.
   - Creator pages are built to show floor price and volume, against "Never about price" ([DECISIONS.md](DECISIONS.md) P1). None are live.
 
 ## Dated checks
 
 - **18 December, about 08:41 UTC:** check the live NEAR staking page from FE#640 (live since 17 December): how many NEAR commissions show, its figures, the undated rules and a few ranks against the network. It was the "SEO Validators" session's check; if that session has closed, any session can do it.
-- **19 December, after 20:30 UTC:** compare staging validator statuses with the baseline kept by the team (trust#1024). Staging's data changed on 18 December, so read the local notes first and compare with care.
+- **19 December, after 20:30 UTC:** compare staging validator statuses with the baseline kept by the team (trust#1024). Read the local notes first.
 - **20 December, after 20:30 UTC:** the day-3 check (local `.claude/handoffs/release-2026-12-17/DAY-3-CHECK.md`). It needs the owner's yes for server access.
 - **12 January 2027:** after the Cronos upgrade, re-check the words on `/staking/cronos-pos`.
 
-The day-1 uptime check after the 17 December release is done and healthy: most active Cosmos-type validators show uptime again.
+The uptime check due on 18 December is done and healthy: most active Cosmos-type validators show uptime again.
 
 ## Shipped 2026-12-17 → 12-18 (merged to `main`)
 
-Feature work. All of it is live except trust#1044 (staging only) and search#62 (deploy workflow only).
+Source changes only; feature work, not hardening.
 
 | Area | What | PRs |
 |---|---|---|

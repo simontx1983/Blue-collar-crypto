@@ -6,7 +6,7 @@
 
 This page replaces [`docs/v2-roadmap.md`](../v2-roadmap.md) (status "as of 2026-07-19") and [`docs/TODO.md`](../TODO.md) (last updated 2026-08-06) as the current view. Both are stale, but they keep their historical detail and are linked below.
 
-What is in production is in [CURRENT_STATE.md](CURRENT_STATE.md). The gates for each plugin release are tracked privately by the maintainers. Security and hardening work is tracked privately too, so it does not appear on this page.
+The next plugin release and its gates are tracked privately by the maintainers. Security and hardening work is tracked privately too, so it does not appear on this page.
 
 **Labels used on this page:**
 - **[IN PROGRESS: PR]**: open work.
