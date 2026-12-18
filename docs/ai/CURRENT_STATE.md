@@ -22,10 +22,10 @@ Source tips, not deployment records. The API contract is at v1.306.
 
 | Repo | main tip |
 |---|---|
-| umbrella | `b92fcf9f` |
-| bcc-core | `f86bed91` |
+| umbrella | `6be5b66d` |
+| bcc-core | `83662470` |
 | bcc-search | `97d8dca9` |
-| bcc-trust | `ee91aff0` |
+| bcc-trust | `23875581` |
 | bcc-frontend | `d61f571b` |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
@@ -41,7 +41,6 @@ Nothing. Ask the owner what to start.
 ## Decided on 18 December (owner)
 
 - Photo files are removed at delete time (the owner chose "right away"). This covers a photo post, a comment photo, an account, a page image and a blog cover. It also adds `wp bcc-core clean-orphans`, which by default only counts and deletes only with `--apply`. Done: core#227, trust#1045.
-
 - Project and creator card backs show REPUTATION and OWNER rows. Done: FE#656.
 - Chains are shown by their proper names. Done: FE#656, #657.
 - Card flip fixes. Done: FE#652, #654, #655.
@@ -83,12 +82,11 @@ Each needs the owner's own yes.
 
 ## Dated checks
 
-- **18 December, about 08:41 UTC:** check the live NEAR staking page from FE#640 (live since 17 December): how many NEAR commissions show, its figures, the undated rules and a few ranks against the network. It was the "SEO Validators" session's check; if that session has closed, any session can do it.
 - **19 December, after 20:30 UTC:** compare staging validator statuses with the baseline kept by the team (trust#1024). Read the local notes first.
 - **20 December, after 20:30 UTC:** the day-3 check (local `.claude/handoffs/release-2026-12-17/DAY-3-CHECK.md`). It needs the owner's yes for server access.
 - **12 January 2027:** after the Cronos upgrade, re-check the words on `/staking/cronos-pos`.
 
-The uptime check due on 18 December is done and healthy: most active Cosmos-type validators show uptime again.
+The uptime check due on 18 December is done and healthy: most active Cosmos-type validators show uptime again. The NEAR staking page check (FE#640) on 18 December is done too: most NEAR validator pages show a commission, the sampled figures match each validator's own record, and the live texts match the approved ones.
 
 ## Shipped 2026-12-17 → 12-18 (merged to `main`)
 
