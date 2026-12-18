@@ -1,6 +1,6 @@
 # Current state
 
-**Snapshot: 2026-12-18, about 05:15 UTC.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-18, about 13:15 UTC.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 **Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes".
 
@@ -36,9 +36,11 @@ Source tips, not deployment records. The API contract is at v1.306.
 
 ## In flight
 
-- **Photo-delete repair** (in review). When a photo post, a comment photo, an account, a page image or a blog cover is deleted, its picture files are removed at delete time (the owner's choice). It adds `wp bcc-core clean-orphans`: a dry-run count by default, `--apply` to delete. The core PR merges first, then trust; find them with `gh pr list` in bcc-core and bcc-trust. Its production release needs the owner's yes.
+Nothing. Ask the owner what to start.
 
 ## Decided on 18 December (owner)
+
+- Photo files are removed at delete time (the owner chose "right away"). This covers a photo post, a comment photo, an account, a page image and a blog cover. It also adds `wp bcc-core clean-orphans`, which by default only counts and deletes only with `--apply`. Done: core#227, trust#1045.
 
 - Project and creator card backs show REPUTATION and OWNER rows. Done: FE#656.
 - Chains are shown by their proper names. Done: FE#656, #657.
@@ -53,7 +55,6 @@ Source tips, not deployment records. The API contract is at v1.306.
 Each needs the owner's own yes.
 
 - His Figma drawing of the Explore, Communities, NFT and phone bottom-bar layout, and of the member card backs. All of that work is on hold until then.
-- The photo-delete repair's production release.
 - `wp bcc-core clean-orphans` and `wp bcc-core clean-images`: the count, a staging rehearsal and the production `--apply`, each separately, through ops.
 - The Polkadot key steps (local `.claude/handoffs/release-2026-12-18/POLKADOT-KEY-STEPS.md`).
 - FE#486 (post view counts).
