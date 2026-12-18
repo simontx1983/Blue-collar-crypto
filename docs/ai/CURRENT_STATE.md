@@ -27,7 +27,7 @@ Source tips, not deployment records. The API contract is at v1.306.
 | Repo | main tip |
 |---|---|
 | umbrella | `0635ab0e` |
-| bcc-core | `2b6f7af8` |
+| bcc-core | `aa426e06` |
 | bcc-search | `97d8dca9` |
 | bcc-trust | `23875581` |
 | bcc-frontend | `20789942` |
@@ -45,7 +45,7 @@ Source tips, not deployment records. The API contract is at v1.306.
 ## Decided on 18 December (owner)
 
 - Photo files are removed at delete time (the owner chose "right away"). This covers a photo post, a comment photo, an account, a page image and a blog cover. It also adds `wp bcc-core clean-orphans`, which by default only counts and deletes only with `--apply`. Done: core#227, trust#1045. `clean-orphans` finds the members' folder when run from the command line: core#228.
-- Explore holds every group BCC creates, and Communities every group members create. Explore's tabs, in order: Chain Halls (first, the page Explore opens on), Validators (now `/explore/validators`), Validators Communities (delegator groups), Projects, and NFT Collections (views Collections and Groups, the NFT holder groups). On phones the tabs are one menu button that shows the current tab. Communities lists member-made groups, and its "My communities" tab lists every group the member has joined. Old links forward to the new places. Done: FE#658.
+- Explore holds every group BCC creates, and Communities every group members create. Explore's tabs, in order: Chain Halls (first, the page Explore opens on), Validators (now `/explore/validators`), Validators Communities (delegator groups), Projects, and NFT Collections (views Collections and Groups, the NFT holder groups). On phones the tabs are one menu button that shows the current tab. Communities lists member-made groups, and its "My communities" tab lists every group the member has joined (secret groups excepted, by contract). Old links forward to the new places. Done: FE#658.
 - Project and creator card backs show REPUTATION and OWNER rows. Done: FE#656.
 - Chains are shown by their proper names. Done: FE#656, #657.
 - Card flip fixes. Done: FE#652, #654, #655.
@@ -67,7 +67,9 @@ Each needs the owner's own yes.
 
 - **Site speed and server calls.** Coordinated by main agent 5 (see "Who coordinates"). Earlier notes are in the local private folder `.claude/handoffs/readiness-assessment-2026-12-17/`.
 - **After the Explore change (FE#658):**
-  - Group pages stay at `/communities/<slug>`, so the site nav marks Communities on a Hall's page, while its back link names the Explore list.
+  - Group pages stay at `/communities/<slug>`, so the site nav marks Communities on every BCC group's page (Halls, NFT holder and delegator groups), while its back link names the Explore list.
+  - The old `/communities?tab=…` redirects are temporary (307). Make them permanent (308) once the layout settles.
+  - The Communities lede ("Communities started by members around shared interests.") also sits above "My communities", which now lists BCC groups too. The wording is the owner's call.
   - Some comments and test mocks still call the validator list `/explore` or say "Communities ▸ Halls".
   - bcc-trust's Halls link (`CardUrlMap::HALLS_LIST_URL`) still goes through the old `/communities?tab=halls` redirect; it could point straight at `/explore`.
   - "My communities" never lists secret groups (by contract), so a member who is only in secret groups reads "You haven't joined anything yet."
