@@ -21,8 +21,8 @@ Removed as finished: Topic Halls cards and archive, the Halls admin screen, card
 
 | Item | Status | Notes |
 |---|---|---|
-| Explore, Communities, NFT and phone bottom-bar layout; member card backs | [PLANNED] | On hold until the owner's Figma drawing |
-| Site speed and server calls | [PLANNED] | The owner is giving it to a new agent; notes in [CURRENT_STATE.md](CURRENT_STATE.md) "For the new team" |
+| Phone bottom bar; member card backs | [PLANNED] | On hold until the owner's Figma drawing. The Explore and Communities layout is done (FE#658) |
+| Site speed and server calls | [IN PROGRESS: main agent 5] | Coordinated by main agent 5 ([CURRENT_STATE.md](CURRENT_STATE.md) "Who coordinates") |
 | More project facts (website, chain, category, start date, an owner form) | [PLANNED] | Backend work first |
 | Validator teams: management screens and delegated tools | [IN PROGRESS: FE#395, trust#992, both drafts] | Team routes (trust#990, #991) and the read-only and member screens (FE#581, #588) are merged |
 | Validator self-send (memo) claim, end to end | [PLANNED] | Building blocks merged (core#183, #184; trust#874). Rulings in [DECISIONS.md](DECISIONS.md) W3–W5. The design doc lags the rulings, so confirm with the owner first |

@@ -229,7 +229,7 @@ Canonical sources: `bcc-frontend:docs/frontend-doctrine.md` (the reasons behind 
 **Route groups** (`src/app`):
 - `(main)/(app)` is the app shell; `(main)/(detail)` holds post detail pages; `(main)/(marketing)`; `(auth)`; `(legal)`.
 - Profiles: `/u/[handle]` for members, `/v/[slug]` for validators, `/p/[slug]` for projects, `/c/[slug]` for NFT creators.
-- Communities and Halls live under `/communities`. `/halls/*` permanently redirects there.
+- Group lists: Explore holds the groups BCC creates (Chain Halls at `/explore`, Validators Communities, NFT holder groups under NFT Collections), and `/communities` holds member-made groups. Every group's own page stays at `/communities/<slug>`. Old `/halls` and `/communities?tab=…` links redirect to the new lists (FE#658).
 - Settings moved into `/u/me?tab=…`.
 - Admin is `/admin/*`.
 - Permanent redirects are listed in `src/lib/route-moves.ts`. A 308 is cached by browsers, so get the destination right.
