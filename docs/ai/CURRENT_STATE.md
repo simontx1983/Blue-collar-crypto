@@ -1,6 +1,6 @@
 # Current state
 
-**Snapshot: 2026-12-18, about 05:15 UTC.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-18, about 13:15 UTC.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 **Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes".
 
@@ -14,7 +14,7 @@
 
 ## Who coordinates
 
-The team that wrote this snapshot finishes on 18 December. Its coordinator, "main agent 3", retires with it. Until then the photo-delete repair is in review with that team (see "In flight"). If its PRs are still open when the team stops, the next session picks them up from their Handoff sections. After that no workstream has a coordinator. New sessions coordinate fresh from these docs; whoever takes a workstream records it here ([HANDOFF.md](HANDOFF.md) "Roles").
+The team that wrote this snapshot finishes on 18 December. Its coordinator, "main agent 3", retires with it. Its own work is finished; the open PRs from earlier work are listed below. From then on, no workstream has a coordinator. New sessions coordinate fresh from these docs; whoever takes a workstream records it here ([HANDOFF.md](HANDOFF.md) "Roles").
 
 ## Where `main` is
 
@@ -22,10 +22,10 @@ Source tips, not deployment records. The API contract is at v1.306.
 
 | Repo | main tip |
 |---|---|
-| umbrella | `b92fcf9f` |
-| bcc-core | `f86bed91` |
+| umbrella | `6be5b66d` |
+| bcc-core | `83662470` |
 | bcc-search | `97d8dca9` |
-| bcc-trust | `ee91aff0` |
+| bcc-trust | `23875581` |
 | bcc-frontend | `d61f571b` |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
@@ -36,10 +36,11 @@ Source tips, not deployment records. The API contract is at v1.306.
 
 ## In flight
 
-- **Photo-delete repair** (in review). When a photo post, a comment photo, an account, a page image or a blog cover is deleted, its picture files are removed at delete time (the owner's choice). It adds `wp bcc-core clean-orphans`: a dry-run count by default, `--apply` to delete. The core PR merges first, then trust; find them with `gh pr list` in bcc-core and bcc-trust. Its production release needs the owner's yes.
+Nothing. Ask the owner what to start.
 
 ## Decided on 18 December (owner)
 
+- Photo files are removed at delete time (the owner chose "right away"). This covers a photo post, a comment photo, an account, a page image and a blog cover. It also adds `wp bcc-core clean-orphans`, which by default only counts and deletes only with `--apply`. Done: core#227, trust#1045.
 - Project and creator card backs show REPUTATION and OWNER rows. Done: FE#656.
 - Chains are shown by their proper names. Done: FE#656, #657.
 - Card flip fixes. Done: FE#652, #654, #655.
@@ -53,7 +54,6 @@ Source tips, not deployment records. The API contract is at v1.306.
 Each needs the owner's own yes.
 
 - His Figma drawing of the Explore, Communities, NFT and phone bottom-bar layout, and of the member card backs. All of that work is on hold until then.
-- The photo-delete repair's production release.
 - `wp bcc-core clean-orphans` and `wp bcc-core clean-images`: the count, a staging rehearsal and the production `--apply`, each separately, through ops.
 - The Polkadot key steps (local `.claude/handoffs/release-2026-12-18/POLKADOT-KEY-STEPS.md`).
 - FE#486 (post view counts).
@@ -82,12 +82,11 @@ Each needs the owner's own yes.
 
 ## Dated checks
 
-- **18 December, about 08:41 UTC:** check the live NEAR staking page from FE#640 (live since 17 December): how many NEAR commissions show, its figures, the undated rules and a few ranks against the network. It was the "SEO Validators" session's check; if that session has closed, any session can do it.
 - **19 December, after 20:30 UTC:** compare staging validator statuses with the baseline kept by the team (trust#1024). Read the local notes first.
 - **20 December, after 20:30 UTC:** the day-3 check (local `.claude/handoffs/release-2026-12-17/DAY-3-CHECK.md`). It needs the owner's yes for server access.
 - **12 January 2027:** after the Cronos upgrade, re-check the words on `/staking/cronos-pos`.
 
-The uptime check due on 18 December is done and healthy: most active Cosmos-type validators show uptime again.
+The uptime check due on 18 December is done and healthy: most active Cosmos-type validators show uptime again. The NEAR staking page check (FE#640) on 18 December is done too: most NEAR validator pages show a commission, the sampled figures match each validator's own record, and the live texts match the approved ones.
 
 ## Shipped 2026-12-17 → 12-18 (merged to `main`)
 
@@ -96,7 +95,7 @@ Source changes only; feature work, not hardening.
 | Area | What | PRs |
 |---|---|---|
 | GitHub sign-in | Sign in and sign up with GitHub; a notice email when a sign-in method is added, and its outcome logged | trust#1036, #1043; core#222; FE#644; umbrella#570 |
-| Photos | Uploaded photos, avatars and covers are stored upright, without embedded metadata or location; `wp bcc-core clean-images` for pictures stored before (not run anywhere yet); phone photos are shrunk in the browser | core#223, #225, #226; trust#1040; FE#646 |
+| Photos | Uploaded photos, avatars and covers are stored upright, without embedded metadata or location; `wp bcc-core clean-images` for pictures stored before (not run anywhere yet); phone photos are shrunk in the browser; picture files are removed when their photo, comment, account, page image or blog cover is deleted; `wp bcc-core clean-orphans` for files left before (not run anywhere yet) | core#223, #225–#227; trust#1040, #1045; FE#646 |
 | Email confirmation | The API says whether a member's email is confirmed; the welcome mail goes only to a new sign-up; the "Confirm your email" card; a code box after an X sign-up | trust#1042, #1044; FE#648, #653; umbrella#573 |
 | Plain text | Member-typed text leaves the API, and the mail greeting, as typed | trust#1041, #1043; umbrella#572, #574 |
 | Validators | Explore lists validators active on their network first; a stopped network has no self-stake for the floor or sort, and its claim is refused | trust#1035, #1038; umbrella#569, #571 |
