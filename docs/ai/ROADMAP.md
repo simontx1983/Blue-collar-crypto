@@ -21,7 +21,6 @@ Removed as finished: Topic Halls cards and archive, the Halls admin screen, card
 
 | Item | Status | Notes |
 |---|---|---|
-| Photo-delete repair | [IN PROGRESS: core and trust PRs, in review] | Core merges first, then trust. Its production release and every `clean-orphans` run need the owner's yes ([CURRENT_STATE.md](CURRENT_STATE.md) "In flight") |
 | Explore, Communities, NFT and phone bottom-bar layout; member card backs | [PLANNED] | On hold until the owner's Figma drawing |
 | Site speed and server calls | [PLANNED] | The owner is giving it to a new agent; notes in [CURRENT_STATE.md](CURRENT_STATE.md) "For the new team" |
 | More project facts (website, chain, category, start date, an owner form) | [PLANNED] | Backend work first |

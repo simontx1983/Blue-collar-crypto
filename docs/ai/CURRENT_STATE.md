@@ -14,7 +14,7 @@
 
 ## Who coordinates
 
-The team that wrote this snapshot finishes on 18 December. Its coordinator, "main agent 3", retires with it. Until then the photo-delete repair is in review with that team (see "In flight"). If its PRs are still open when the team stops, the next session picks them up from their Handoff sections. After that no workstream has a coordinator. New sessions coordinate fresh from these docs; whoever takes a workstream records it here ([HANDOFF.md](HANDOFF.md) "Roles").
+The team that wrote this snapshot finishes on 18 December. Its coordinator, "main agent 3", retires with it. Its own work is finished; the open PRs from earlier work are listed below. From then on, no workstream has a coordinator. New sessions coordinate fresh from these docs; whoever takes a workstream records it here ([HANDOFF.md](HANDOFF.md) "Roles").
 
 ## Where `main` is
 
@@ -97,7 +97,7 @@ Source changes only; feature work, not hardening.
 | Area | What | PRs |
 |---|---|---|
 | GitHub sign-in | Sign in and sign up with GitHub; a notice email when a sign-in method is added, and its outcome logged | trust#1036, #1043; core#222; FE#644; umbrella#570 |
-| Photos | Uploaded photos, avatars and covers are stored upright, without embedded metadata or location; `wp bcc-core clean-images` for pictures stored before (not run anywhere yet); phone photos are shrunk in the browser | core#223, #225, #226; trust#1040; FE#646 |
+| Photos | Uploaded photos, avatars and covers are stored upright, without embedded metadata or location; `wp bcc-core clean-images` for pictures stored before (not run anywhere yet); phone photos are shrunk in the browser; picture files are removed when their photo, comment, account, page image or blog cover is deleted; `wp bcc-core clean-orphans` for files left before (not run anywhere yet) | core#223, #225–#227; trust#1040, #1045; FE#646 |
 | Email confirmation | The API says whether a member's email is confirmed; the welcome mail goes only to a new sign-up; the "Confirm your email" card; a code box after an X sign-up | trust#1042, #1044; FE#648, #653; umbrella#573 |
 | Plain text | Member-typed text leaves the API, and the mail greeting, as typed | trust#1041, #1043; umbrella#572, #574 |
 | Validators | Explore lists validators active on their network first; a stopped network has no self-stake for the floor or sort, and its claim is refused | trust#1035, #1038; umbrella#569, #571 |
