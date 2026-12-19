@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.309 · 2026-12-19 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.310 · 2026-12-19 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -10441,7 +10441,7 @@ Recent **review**, **vouch** and **stand_behind** events, already resolved to a 
 - ⚠ **No ids, no timestamps and no counts, by design.** Timing is the privacy question on this surface (see below), so there is nothing per item to key, cache-bust or sort on client-side. The list is newest first and that ORDER is the only time signal it carries, deliberately coarse.
 - **Degradation: an empty list, never an error.** A read that did not run, or a privacy gate that could not answer, returns **200** with `items: []`. The panel is not on the critical path — the landing page renders its hero without waiting for it and omits the panel entirely below five items — so a 5xx would buy nothing. ⚠ A client therefore cannot distinguish "a quiet week" from "the server could not tell", and must not: both mean *show nothing*.
 - **Short lists are normal.** The privacy gates below drop events after the read, so a page can hold fewer than `limit` items, even none, with no indication why. There is no paging and no refill.
-- **Cache:** `Cache-Control: public, max-age=60, s-maxage=60` *(changed in v1.NEXT — was `public, max-age=300, s-maxage=300`)*. ⚠ **No `Vary`**, unlike §4.33: the answer genuinely does not depend on the request's identity, so varying on `Authorization` / `Cookie` would fragment the shared cache for no privacy gain. The server-side object cache uses the same 60s, and the server builds the header from that one value, so the two go stale together. 60s because the ledger names members: a row that leaves it or a name that is masked can sit in each cache layer for that layer's lifetime, and the layers stack.
+- **Cache:** `Cache-Control: public, max-age=60, s-maxage=60` *(changed in v1.310 — was `public, max-age=300, s-maxage=300`)*. ⚠ **No `Vary`**, unlike §4.33: the answer genuinely does not depend on the request's identity, so varying on `Authorization` / `Cookie` would fragment the shared cache for no privacy gain. The server-side object cache uses the same 60s, and the server builds the header from that one value, so the two go stale together. 60s because the ledger names members: a row that leaves it or a name that is masked can sit in each cache layer for that layer's lifetime, and the layers stack.
 - **Mapping:** `FloorLedgerEndpoint` → `FloorLedgerService`, the one owner of the policy → `VoteRepository::listRecentActiveReviews()` and `AttestationRepository::listRecentActive()`. Names come from `UserMiniRepository` through `PublicIdentity::visibleName()` (so "hide my real name" is honoured) and from the target page's own post; links from `CardUrlMap`; the grade from `ReviewBodyHydrator::voteTypeToGrade()`, shared with the feed.
 
 **Which events qualify, and which never will.**
@@ -10934,7 +10934,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-19 — behaviour change — `GET /floor/ledger` is cached for 60s, not 300s
+### v1.310 — 2026-12-19 — behaviour change — `GET /floor/ledger` is cached for 60s, not 300s
 
 Ships with bcc-trust #1052. A header value only: no change to the route, its parameters or the payload.
 
