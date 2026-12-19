@@ -10942,7 +10942,7 @@ Ships with bcc-trust #1052. A header value only: no change to the route, its par
 - **Why:** the ledger names members. A row that should leave it (a listing opt-out, a review taken down) or a name that should be masked ("hide my real name") can stay in each cache layer for that layer's full lifetime, and the layers stack: the server's object cache, a shared cache honouring `s-maxage`, and a client's own revalidation. At 300s each the worst case was over ten minutes; at 60s it is about three.
 - **Unchanged:** the route, `limit`, the `{ items, window }` payload, no `Vary`, and every privacy gate.
 - **Clients:** nothing to change. The frontend already revalidates this read every 60s.
-- **History:** the route's own entry below ("v1.NEXT — new route — `GET /floor/ledger`") still shows the header it shipped with, `max-age=300, s-maxage=300`. It is kept as written.
+- **History:** the changelog entry that added the route, further down ("new route — `GET /floor/ledger`, the landing page's reputation activity"), still shows the header it shipped with, `max-age=300, s-maxage=300`. It is kept as written.
 
 ### v1.309 — 2026-12-18 — behaviour change (security) — every credential rotation ends the emailed sign-in proofs
 
