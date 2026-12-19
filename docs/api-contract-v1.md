@@ -10439,7 +10439,7 @@ Recent **review**, **vouch** and **stand_behind** events, already resolved to a 
 - ⚠ **No ids, no timestamps and no counts, by design.** Timing is the privacy question on this surface (see below), so there is nothing per item to key, cache-bust or sort on client-side. The list is newest first and that ORDER is the only time signal it carries, deliberately coarse.
 - **Degradation: an empty list, never an error.** A read that did not run, or a privacy gate that could not answer, returns **200** with `items: []`. The panel is not on the critical path — the landing page renders its hero without waiting for it and omits the panel entirely below five items — so a 5xx would buy nothing. ⚠ A client therefore cannot distinguish "a quiet week" from "the server could not tell", and must not: both mean *show nothing*.
 - **Short lists are normal.** The privacy gates below drop events after the read, so a page can hold fewer than `limit` items, even none, with no indication why. There is no paging and no refill.
-- **Cache:** `Cache-Control: public, max-age=300, s-maxage=300`. ⚠ **No `Vary`**, unlike §4.33: the answer genuinely does not depend on the request's identity, so varying on `Authorization` / `Cookie` would fragment the shared cache for no privacy gain. The server-side object cache uses the same 300s, so the two go stale together.
+- **Cache:** `Cache-Control: public, max-age=60, s-maxage=60` *(changed in v1.NEXT — was `public, max-age=300, s-maxage=300`)*. ⚠ **No `Vary`**, unlike §4.33: the answer genuinely does not depend on the request's identity, so varying on `Authorization` / `Cookie` would fragment the shared cache for no privacy gain. The server-side object cache uses the same 60s, and the server builds the header from that one value, so the two go stale together. 60s because the ledger names members: a row that leaves it or a name that is masked can sit in each cache layer for that layer's lifetime, and the layers stack.
 - **Mapping:** `FloorLedgerEndpoint` → `FloorLedgerService`, the one owner of the policy → `VoteRepository::listRecentActiveReviews()` and `AttestationRepository::listRecentActive()`. Names come from `UserMiniRepository` through `PublicIdentity::visibleName()` (so "hide my real name" is honoured) and from the target page's own post; links from `CardUrlMap`; the grade from `ReviewBodyHydrator::voteTypeToGrade()`, shared with the feed.
 
 **Which events qualify, and which never will.**
@@ -10931,6 +10931,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-19 — behaviour change — `GET /floor/ledger` is cached for 60s, not 300s
+
+Ships with bcc-trust #1052. A header value only: no change to the route, its parameters or the payload.
+
+- **What changes:** `GET /bcc/v1/floor/ledger` (§4.36) now sends `Cache-Control: public, max-age=60, s-maxage=60`, and the server's object cache for the payload is 60s too. Both were 300s. The server builds the header from the same value as its object cache, so the two cannot drift apart.
+- **Why:** the ledger names members. A row that should leave it (a listing opt-out, a review taken down) or a name that should be masked ("hide my real name") can stay in each cache layer for that layer's full lifetime, and the layers stack: the server's object cache, a shared cache honouring `s-maxage`, and a client's own revalidation. At 300s each the worst case was over ten minutes; at 60s it is about three.
+- **Unchanged:** the route, `limit`, the `{ items, window }` payload, no `Vary`, and every privacy gate.
+- **Clients:** nothing to change. The frontend already revalidates this read every 60s.
+- **History:** the route's own entry below ("v1.NEXT — new route — `GET /floor/ledger`") still shows the header it shipped with, `max-age=300, s-maxage=300`. It is kept as written.
 
 ### v1.308 — 2026-12-18 — clarification — `Card.announcements.has_any` may also decide whether a client asks for the rotator
 
