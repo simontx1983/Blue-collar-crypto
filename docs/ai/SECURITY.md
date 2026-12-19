@@ -32,6 +32,7 @@ All five repos are **public**. Every commit, PR, comment, docblock, test name, f
   - the Polkadot signature-verification route;
   - the OAuth bridge (HMAC-signed with a single-use nonce);
   - the Helius webhook.
+- **Secrets are read from wp-config constants, not the database,** so a copy of the database does not hold them. The Turnstile secret is read from its constant only; a value stored as an option is ignored ([`docs/environment.md`](../environment.md) (B)).
 
 ## Authentication [VERIFIED]
 
@@ -45,6 +46,10 @@ All five repos are **public**. Every commit, PR, comment, docblock, test name, f
 | Wallet sign-in | single-use, purpose-bound nonces that expire after 5 minutes; anonymous and signed-in nonces use separate keyspaces | `bcc-core:src/Wallet/WalletIdentityService.php` |
 
 The BCC bearer JWT expires after 7 days and may be refreshed during a 24-hour grace period after expiry. There is no separate 30-day refresh token; see [api-contract-v1.md](../api-contract-v1.md) §1.2 and §4 `POST /auth/refresh`.
+
+**Session signing keys.** The bearer JWT is signed with WordPress's `AUTH_KEY` and `AUTH_SALT`. When a WordPress key or salt is missing, empty, the placeholder, or shared with another, WordPress silently uses a key kept in the database instead. So tokens are issued and trusted only while `AUTH_KEY` and `AUTH_SALT` are proper wp-config constants (`bcc-trust:app/Domain/Core/Security/SessionKeys.php`; the rules are in [`docs/environment.md`](../environment.md#wordpress-keys-and-salts)).
+
+**Signing every member out at once.** `wp bcc-trust sessions revoke-all` raises a site-wide session cut-off: every bearer token issued at or before it is refused, refresh included. It also ends every WordPress session, deletes every application password and push subscription, and writes an audit row. It changes no key, so it can run while keys are rotated. It runs only on the owner's yes, by the procedure in [operator-runbook.md §9](../operator-runbook.md), which also lists what it does not cover.
 
 ## Authorisation [VERIFIED]
 
@@ -95,6 +100,8 @@ If the server cannot prove an answer, it denies, excludes, or answers `503 bcc_u
 - **reads:** `ProbesReads`, `GuardsReadFailures` and `MetaCacheGuard` (see [DATABASE.md](DATABASE.md));
 - **rate limiting:** `Throttle` fails closed without a backend;
 - **cross-plugin services:** null objects fail closed;
+- **session tokens:** unsafe signing keys mean no token is issued or trusted. The site-wide cut-off is read in the same guarded query as each member's revocation state, so a failed read refuses the token (503), never lets it through;
+- **the encryption key:** a `BCC_ENCRYPTION_KEY` that is missing or shorter than 32 characters once trimmed leaves bcc-trust inert;
 - **group gates, privacy filters, sitemaps and suspension checks.**
 
 **Sanctioned exceptions.** These fail *open* on purpose, and the contract documents them. Don't "fix" them without the owner:
