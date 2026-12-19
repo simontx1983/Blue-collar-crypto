@@ -5,9 +5,13 @@ required it is. Each row cites the `file:line` where the code reads it. Secrets 
 `wp-config.php` / env / secret storage **only** — never the DB or admin UI (see
 [the secrets policy](operator-runbook.md)).
 
-> **Two fail-closed facts to know up front:**
-> - **`BCC_ENCRYPTION_KEY` missing ⇒ the whole Trust plugin is inert** — all non-admin users
->   get 403 on every BCC REST call and cron is cleared (`bcc-trust.php:135`).
+> **Three fail-closed facts to know up front:**
+> - **`BCC_ENCRYPTION_KEY` missing, or shorter than 32 characters once trimmed ⇒ the whole
+>   Trust plugin is inert** — all non-admin users get 403 on every BCC REST call and cron is
+>   cleared (`bcc-trust.php:134`, `Core/Security/SessionKeys.php`).
+> - **WordPress's `AUTH_KEY` / `AUTH_SALT` unsafe ⇒ no sign-in token is issued or trusted** —
+>   every sign-in fails with a server error and every bearer token is refused (401) until
+>   wp-config is fixed. See [WordPress keys and salts](#wordpress-keys-and-salts).
 > - The internal/webhook secrets (`BCC_OAUTH_BRIDGE_SECRET`, `BCC_INTERNAL_CRON_SECRET`,
 >   `BCC_HELIUS_WEBHOOK_SECRET`, `BCC_INTERNAL_VERIFY_SECRET`) **fail closed**: undefined ⇒ the
 >   corresponding endpoint refuses all requests (500/401).
@@ -34,7 +38,7 @@ feature-gated and silent-degrades when absent — add only what you use.
 
 | Constant | Purpose | Default | Secret | Read at |
 |---|---|---|---|---|
-| `BCC_ENCRYPTION_KEY` | AES-256-GCM key for wallet/PII encryption + fingerprint salt. Missing ⇒ **bcc-trust inert** (all non-admin 403, cron cleared). | none (fail-closed) | **yes** | `bcc-trust.php:150` (inert-guard; further reads 166/185/646/1849); `Core/Support/Encryption.php:16,32`; `Core/Security/DeviceFingerprinter.php:52` |
+| `BCC_ENCRYPTION_KEY` | AES-256-GCM key for wallet/PII encryption + fingerprint salt. Missing, or shorter than 32 characters once trimmed (which rules out the documented placeholders) ⇒ **bcc-trust inert** (all non-admin 403, cron cleared). The value is never printed or logged. | none (fail-closed) | **yes** | `bcc-trust.php:134` (inert guard, via `Core/Security/SessionKeys.php:117`); `Core/Support/Encryption.php:16,32`; `Core/Security/DeviceFingerprinter.php:52` |
 | `BCC_FRONTEND_ORIGIN` | Canonical Next.js origin (comma-separated allowlist OK). Drives CORS, JWT audience, login redirects, Polkadot verify-route URL. Empty ⇒ frontend can't talk to backend. | `''` ⇒ disabled | no | `Core/Support/CorsHandler.php:177`; `JwtToken.php:326`; `FrontendRedirect.php:113,127`; `bcc-core/src/Crypto/PolkadotSignatureVerifier.php:202,205` |
 
 `BCC_CORE_VERSION` is defined by bcc-core itself; bcc-trust/bcc-search gate activation on it
@@ -55,6 +59,8 @@ feature-gated and silent-degrades when absent — add only what you use.
 | `BCC_X_CLIENT_ID` / `BCC_X_CLIENT_SECRET` | X (Twitter) OAuth — X account verification. | `''`/`''` | secret=**yes** | `Core/Services/x/XOAuthService.php:31,32` |
 | `BCC_GITHUB_CLIENT_ID` / `BCC_GITHUB_CLIENT_SECRET` | GitHub OAuth — GitHub verification. | `''`/`''` | secret=**yes** | `Core/Services/github/GitHubOAuthService.php:35,36` |
 | `BCC_PUSH_VAPID_PUBLIC_KEY` / `_PRIVATE_KEY` / `_SUBJECT` | Web push (VAPID). Generate via `wp bcc push generate-vapid` (prints all three `define()` lines). | none⇒push off | private=**yes** | `Core/Services/PushDispatcher.php:307-315` |
+| `BCC_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key: the CAPTCHA step-up on sign-in. Public. The constant, else the option `bcc_turnstile_site_key`. Either Turnstile key missing ⇒ step-up off, and the sign-in limits still apply. | `''`⇒off | no | `Core/Security/TurnstileVerifier.php:70` |
+| `BCC_TURNSTILE_SECRET_KEY` | Cloudflare Turnstile secret, for the same step-up. **The constant only:** a value stored in the database (option `bcc_turnstile_secret_key`) is ignored. An old row may still be there from before; runbook §9c says how it is removed. | `''`⇒off | **yes** | `Core/Security/TurnstileVerifier.php:76` |
 | `BCC_REPAIR_ENABLED` | Gates the wp-admin Repair tab + destructive `RepairService` ops. Must be `=== true`. | off | no | `includes/admin/tabs/tab-repair.php:19`; `Core/Services/Admin/RepairService.php:74` |
 
 ## (C) Optional tuning / flags (have defaults — silent-degrade)
@@ -113,12 +119,27 @@ cross-check. Nothing guesses; nothing is rewritten at runtime.
 `BCC_ENCRYPTION_KEY`, `BCC_OAUTH_BRIDGE_SECRET`, `BCC_INTERNAL_CRON_SECRET`,
 `BCC_HELIUS_WEBHOOK_SECRET`, `BCC_INTERNAL_VERIFY_SECRET`, `BCC_ETHERSCAN_API_KEY`,
 `BCC_ALCHEMY_API_KEY`, `BCC_HELIUS_API_KEY`, `BCC_SUBSCAN_API_KEY`, `BCC_X_CLIENT_SECRET`,
-`BCC_GITHUB_CLIENT_SECRET`, `BCC_PUSH_VAPID_PRIVATE_KEY`.
+`BCC_GITHUB_CLIENT_SECRET`, `BCC_PUSH_VAPID_PRIVATE_KEY`, `BCC_TURNSTILE_SECRET_KEY`.
+
+WordPress's own keys and salts are secrets too (below).
 
 ---
 
 ## Non-BCC constants the plugins react to
 
+- <a id="wordpress-keys-and-salts"></a>**WordPress keys and salts** (`AUTH_KEY`, `AUTH_SALT`, `SECURE_AUTH_KEY`,
+  `SECURE_AUTH_SALT`, `LOGGED_IN_KEY`, `LOGGED_IN_SALT`, `NONCE_KEY`, `NONCE_SALT`, and
+  `SECRET_KEY` / `SECRET_SALT` when defined). BCC's sign-in tokens are signed with `AUTH_KEY`
+  and `AUTH_SALT`.
+  - When one of these is missing, empty, the `wp-config-sample.php` placeholder, or shares its
+    value with another of them, WordPress silently falls back to a key kept in the database. So
+    BCC issues and trusts tokens only while `AUTH_KEY` and `AUTH_SALT` are proper constants by
+    those rules. Otherwise sign-in fails with a server error, every token is refused (401), and
+    the refusal is logged once, without any value (`Core/Support/JwtToken.php:162,344`,
+    `Core/Security/SessionKeys.php`).
+  - Give each one its own long random value, never shared, never the placeholder. Changing any
+    of them signs everyone out: that is how they are rotated after a suspected leak
+    ([operator-runbook.md §9c](operator-runbook.md#9c--rotating-keys-after-a-suspected-leak)).
 - **`DISABLE_WP_CRON`** — if cron is disabled and the daily signal refresh hasn't fired in 24h,
   bcc-trust shows a wp-admin warning to wire a system cron (`bcc-trust.php:~1782`).
 - **`WP_REDIS_*`** — consumed only by the `redis-cache` drop-in, **not** by any bcc-* plugin.
