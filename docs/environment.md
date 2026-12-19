@@ -60,7 +60,7 @@ feature-gated and silent-degrades when absent — add only what you use.
 | `BCC_GITHUB_CLIENT_ID` / `BCC_GITHUB_CLIENT_SECRET` | GitHub OAuth — GitHub verification. | `''`/`''` | secret=**yes** | `Core/Services/github/GitHubOAuthService.php:35,36` |
 | `BCC_PUSH_VAPID_PUBLIC_KEY` / `_PRIVATE_KEY` / `_SUBJECT` | Web push (VAPID). Generate via `wp bcc push generate-vapid` (prints all three `define()` lines). | none⇒push off | private=**yes** | `Core/Services/PushDispatcher.php:307-315` |
 | `BCC_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key: the CAPTCHA step-up on sign-in. Public. The constant, else the option `bcc_turnstile_site_key`. Either Turnstile key missing ⇒ step-up off, and the sign-in limits still apply. | `''`⇒off | no | `Core/Security/TurnstileVerifier.php:70` |
-| `BCC_TURNSTILE_SECRET_KEY` | Cloudflare Turnstile secret, for the same step-up. **The constant only:** a value stored in the database is ignored, so a copy of the database never holds it. | `''`⇒off | **yes** | `Core/Security/TurnstileVerifier.php:76` |
+| `BCC_TURNSTILE_SECRET_KEY` | Cloudflare Turnstile secret, for the same step-up. **The constant only:** a value stored in the database (option `bcc_turnstile_secret_key`) is ignored. An old row may still be there from before; runbook §9c says how it is removed. | `''`⇒off | **yes** | `Core/Security/TurnstileVerifier.php:76` |
 | `BCC_REPAIR_ENABLED` | Gates the wp-admin Repair tab + destructive `RepairService` ops. Must be `=== true`. | off | no | `includes/admin/tabs/tab-repair.php:19`; `Core/Services/Admin/RepairService.php:74` |
 
 ## (C) Optional tuning / flags (have defaults — silent-degrade)
@@ -135,7 +135,7 @@ WordPress's own keys and salts are secrets too (below).
     value with another of them, WordPress silently falls back to a key kept in the database. So
     BCC issues and trusts tokens only while `AUTH_KEY` and `AUTH_SALT` are proper constants by
     those rules. Otherwise sign-in fails with a server error, every token is refused (401), and
-    the refusal is logged once, without any value (`Core/Support/JwtToken.php:162,343`,
+    the refusal is logged once, without any value (`Core/Support/JwtToken.php:162,344`,
     `Core/Security/SessionKeys.php`).
   - Give each one its own long random value, never shared, never the placeholder. Changing any
     of them signs everyone out: that is how they are rotated after a suspected leak

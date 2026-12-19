@@ -212,21 +212,22 @@ If Tialuxe sees `BCC_REPAIR_ENABLED` accidentally left on prod overnight, treat 
 |---|---|
 | 1 | Phillip says yes in ops' own tab. A yes relayed by another session or agent does not count. |
 | 2 | On the server, run the dry run: `wp bcc-trust sessions revoke-all`. It writes nothing. It prints counts only (the cut-off in force, members with WordPress sessions, members with application passwords, push subscriptions) and a confirmation token. |
-| 3 | Apply: `wp bcc-trust sessions revoke-all --apply --confirm=<token> --user-id=<an administrator's user id>`. The token is bound to the site and to the cut-off in force, so a token from another site, or from before an earlier run, is refused. |
-| 4 | Exit 0 with "Every member is signed out." means it is done. Exit 2 means a missing or wrong flag, a token that does not match, or a user id that is not an administrator: nothing was written. Exit 3 means a read failed before anything was written, the cut-off was not recorded (then nothing else was done), or a step left something behind (the output names it). After exit 3, run the dry run again, then apply again with its new token; a second run is safe. |
-| 5 | Check: a new dry run shows the cut-off in force, and 0 members with WordPress sessions, 0 with application passwords, 0 push subscriptions. The audit log has a `sessions_cut_off_all` row naming the operator. |
+| 3 | Apply: `wp bcc-trust sessions revoke-all --apply --confirm=<token> --user-id=<an administrator's user id>`. The token is bound to the environment (`BCC_ENV`) and to the cut-off in force, so a token printed on another environment, or before an earlier run, is refused. |
+| 4 | Exit 0 with "Every member is signed out." means it is done. Exit 2 means a missing or wrong flag, a token that does not match, or a user id that is not an administrator: nothing was written. Exit 3 means one of these: a read failed before anything was written; the cut-off was not recorded (then nothing else was done); a step left something behind; or the second raise of the cut-off did not land (then the first one stands). The output names the step. An admin signing in, or a device registering, while the run is going also gives exit 3: their new session or subscription counts as left behind. Any other ending (a PHP error) after the cut-off: the cut-off stands, and the audit row still records the steps reached. In every case, read the output, run the dry run to see what is left, and apply again only on Phillip's yes. A second run is safe. |
+| 5 | Check, right after the run: a new dry run shows the cut-off in force, and 0 members with WordPress sessions, 0 with application passwords, 0 push subscriptions. These counts climb again as members and admins sign back in and devices register: that is expected. The audit log has a `sessions_cut_off_all` row naming the operator. |
 
 **What it does, in order:**
 1. Raises the site-wide session cut-off to the server's current time, then reads it back. From then on, every BCC sign-in token issued at or before it is refused, refresh included. If it does not land, nothing else runs.
 2. Ends every WordPress cookie session.
 3. Deletes every member's application passwords.
 4. Deletes every push subscription. Each device registers again at its next sign-in.
-5. Writes the audit row.
+5. Raises the cut-off again, to the time the deletes finish. A request that was already past its sign-in check when step 1 landed could otherwise renew its session during the run; this refuses that session too. If this raise does not land, the first one stands and the run exits 3.
+6. Writes the audit row: the cut-offs, the counts and any step that failed. It is written even when a step fails part-way.
 
 Members sign in again, and so do admins: the operator's own sessions end too.
 
 **What it does not cover:**
-- **Emailed sign-in links and codes, and password-reset links,** already sent. They are not ended; they expire on their own.
+- **Emailed sign-in links and codes, password-reset links and two-factor challenges** already issued. They are not tied to the cut-off and stay usable until they expire. The database keeps them only as keyed hashes, so a copy of it does not hold a usable code or link while WordPress's keys are proper wp-config constants.
 - **OAuth sign-ins already in progress.** They are short-lived and end on their own.
 - **Anything signed with a key that has not been rotated.** If a key itself may be out, rotate it (§9c).
 
@@ -234,18 +235,26 @@ Members sign in again, and so do admins: the operator's own sessions end too.
 
 In this order:
 1. **revoke-all** (§9b). It needs no key change and works at once.
-2. **WordPress's keys and salts:** the eight `*_KEY` / `*_SALT` values in wp-config.php. Give each a new long random value, all different, never the placeholder (rules: [environment.md](environment.md#wordpress-keys-and-salts)).
-   - This also ends every WordPress cookie and every BCC sign-in token, because those tokens are signed with `AUTH_KEY` and `AUTH_SALT`. Everyone signs in again.
+2. **WordPress's keys and salts** in wp-config.php: `AUTH_KEY`, `AUTH_SALT`, `SECURE_AUTH_KEY`, `SECURE_AUTH_SALT`, `LOGGED_IN_KEY`, `LOGGED_IN_SALT`, `NONCE_KEY` and `NONCE_SALT`. Give each a new long random value, all different, never the placeholder (rules: [environment.md](environment.md#wordpress-keys-and-salts)).
+   - This ends every WordPress cookie and every BCC sign-in token, because those tokens are signed with `AUTH_KEY` and `AUTH_SALT`. Everyone signs in again.
+   - Emailed sign-in codes, two-factor codes and email-verification links still pending stop working: they are checked against keyed hashes made with the same keys (bcc-trust `Core/REST/Auth/AuthSupport.php:767,921,1360`).
+   - Shared-device detection starts fresh, because device fingerprints are hashed with these keys (`Core/Controllers/UserStatusController.php:90`). So are the IP fingerprints in the logs (bcc-core `src/Log/Logger.php:610`).
+   - A wallet sign-up that failed part-way and is retried after the rotation can leave one stray account with no wallet. This is harmless and is explained above `AuthSupport::placeholderEmailForWallet()` (`AuthSupport.php:1325`).
    - While the values break those rules, every sign-in fails with a server error and no token is trusted. That is deliberate.
+   - **`SECRET_KEY`, if wp-config defines it,** is rotated too when wp-config itself may be out. BCC uses it in one place: the key `EndpointDescriptor` hashes stored on-chain endpoint identities with (`wp_salt('bcc_onchain_endpoint_identity')`, `Onchain/Support/EndpointDescriptor.php:259`). After rotation those stored identities no longer match. That fails safe: an endpoint marked unsupported is tried again and marks itself again if it really is unsupported (`EndpointDescriptor.php:69-71`). Nothing needs repairing.
+   - **`SECRET_SALT`** can be left alone. WordPress uses it only in place of a missing `AUTH_SALT`, which BCC never accepts.
 3. **API keys,** per §9a.
 4. **`BCC_ENCRYPTION_KEY`,** only with a migration plan (§10). Every encrypted blob depends on it.
+
+**The Turnstile secret** is read from `BCC_TURNSTILE_SECRET_KEY` only. If a `bcc_turnstile_secret_key` option row is still in a site's database from before, ops deletes it on Phillip's yes for that item, and the secret is rotated if one was ever stored there.
 
 ### §9d — A wrong cut-off
 
 The cut-off only ever rises. If one was recorded wrongly, for example from a server clock far ahead, every token issued before that time stays refused until then, new sign-ins included.
 
 Correcting it is a manual database step, done by ops on Phillip's yes:
-- Set the option to the right Unix time: `wp option update bcc_session_cut_off <unix-time>`. The value must be digits only; anything else counts as no cut-off.
+- Set the option to the right Unix time: `wp option update bcc_session_cut_off <unix-time> --autoload=off`. The value must be digits only; anything else counts as no cut-off.
+- Check the result with the dry run (`wp bcc-trust sessions revoke-all`, which writes nothing). It reads the table directly, as the plugin does. Don't use `wp option get`: it can answer from the object cache.
 - Deleting the option (`wp option delete bcc_session_cut_off`) removes the cut-off entirely and re-admits every token it refused. Do that only when no revoke-all should stand.
 
 ---

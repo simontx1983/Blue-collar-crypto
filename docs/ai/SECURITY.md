@@ -49,7 +49,7 @@ The BCC bearer JWT expires after 7 days and may be refreshed during a 24-hour gr
 
 **Session signing keys.** The bearer JWT is signed with WordPress's `AUTH_KEY` and `AUTH_SALT`. When a WordPress key or salt is missing, empty, the placeholder, or shared with another, WordPress silently uses a key kept in the database instead. So tokens are issued and trusted only while `AUTH_KEY` and `AUTH_SALT` are proper wp-config constants (`bcc-trust:app/Domain/Core/Security/SessionKeys.php`; the rules are in [`docs/environment.md`](../environment.md#wordpress-keys-and-salts)).
 
-**Signing every member out at once.** `wp bcc-trust sessions revoke-all` raises a site-wide session cut-off: every bearer token issued at or before it is refused, refresh included. It also ends every WordPress session, deletes every application password and push subscription, and writes an audit row. It changes no key, so it can run while keys are rotated. It runs only on the owner's yes, by the procedure in [operator-runbook.md §9](../operator-runbook.md), which also lists what it does not cover.
+**Signing every member out at once.** `wp bcc-trust sessions revoke-all` raises a site-wide session cut-off: every bearer token issued at or before it is refused, refresh included. It also ends every WordPress session and deletes every application password and push subscription. It then raises the cut-off again, so a session renewed during the run is refused too. Last, it writes an audit row, even when a step fails part-way. It changes no key, so it can run while keys are rotated. It runs only on the owner's yes, by the procedure in [operator-runbook.md §9](../operator-runbook.md), which also lists what it does not cover.
 
 ## Authorisation [VERIFIED]
 
