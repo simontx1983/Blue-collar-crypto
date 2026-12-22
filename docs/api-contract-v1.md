@@ -8157,7 +8157,7 @@ List the active votes on a page so the owner can pick which downvote to dispute.
   ```json
   { "data": [ { "id": 9912, "voter_name": "Dale R.", "vote_type": "downvote", "weight": 1.25, "reason": "", "date": "2026-05-15 14:23:47", "already_disputed": false } ], "_meta": {...} }
   ```
-  Names *(v1.NEXT)*: `voter_name` follows the member's "Hide my real name" setting. The `@handle` is shown where the member hides their name, where the stored name is their sign-in name, or when the setting can't be read; a member's own name is shown to them. `"Unknown"` when the member no longer exists or can't be read.
+  Names *(v1.NEXT)*: `voter_name` follows the member's "Hide my real name" setting. It is `@handle` where the member hides their name or the setting can't be read (a member still sees their own name); the plain handle, without `@`, where the stored name is a sign-in name. `"Unknown"` when the member no longer exists or can't be read.
   `vote_type` ∈ `upvote|downvote`; `weight` 2dp; `date` UTC datetime or `null`; `already_disputed` from `DisputeRepository::getDisputedVoteIds`.
 - **Errors:** `forbidden` 403 (not owner/admin) · `trust_service_unavailable` 503
 - **Cache:** `no-store`. **Headers:** `X-WP-Total`, `X-WP-TotalPages`.
@@ -8173,7 +8173,7 @@ The disputes the caller has filed (page-owner view). Offset-paginated via header
   ```json
   { "data": [ { "id": 41, "vote_id": 9912, "page_id": 5521, "page_title": "Stakecito", "voter_name": "Dale R.", "reporter_name": "Owner", "reason": "…", "evidence_url": "", "status": "reviewing", "created_at": "…", "resolved_at": null } ], "_meta": {...} }
   ```
-  Names *(v1.NEXT)*: `voter_name` and `reporter_name` each follow the member's "Hide my real name" setting. The `@handle` is shown where the member hides their name, where the stored name is their sign-in name, or when the setting can't be read; a member's own name is shown to them. When the member no longer exists or can't be read, `voter_name` is `"Unknown"` and `reporter_name` is `null`.
+  Names *(v1.NEXT)*: `voter_name` and `reporter_name` each follow the member's "Hide my real name" setting. Each is `@handle` where the member hides their name or the setting can't be read (a member still sees their own name); the plain handle, without `@`, where the stored name is a sign-in name. When the member no longer exists or can't be read, `voter_name` is `"Unknown"` and `reporter_name` is `null`.
   `status` ∈ `reviewing|accepted|rejected|dismissed|timeout_no_quorum` (`timeout_no_quorum` is the Inconclusive terminal). The panel-era `accepts`/`rejects`/`panel_size`/`my_decision` fields are GONE — outcome is carried by `status`, and the closed tally is served **exclusively** by `GET /disputes/:id/vote` after close.
 - **Errors:** `forbidden` 403 (`page_id` for a page the caller doesn't own / isn't admin)
 - **Cache:** `no-store`. **Headers:** `X-WP-Total`, `X-WP-TotalPages`.
