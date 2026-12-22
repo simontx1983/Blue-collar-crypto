@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.317 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.318 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1768,7 +1768,7 @@ two rendering contexts (Floor vs. Blog tab). Body shape stabilized
   `BLOG_FULL_TEXT_MAX_LENGTH = 60_000`). Rendered when this FeedItem
   appears in **Blog tab contexts**
   (`/u/:handle?tab=blog`, `/v/:slug` blog sub-tab if applicable)
-  and, *(v1.317)* for a reader who may have it, on the article's own
+  and, *(v1.318)* for a reader who may have it, on the article's own
   page (`GET /feed/:id`, which has the rule).
 - **Floor context responses ship `full_text: ""`** — the server
   deliberately strips the body to keep Floor payloads small
@@ -1776,10 +1776,10 @@ two rendering contexts (Floor vs. Blog tab). Body shape stabilized
   accepts an `$includeFullText` flag wired to `false` from the Floor
   hydrator. Group feeds, quotes and notifications ship `""` too.
   Blog-tab context responses ship the full body.
-- `updated_at` *(v1.317)*: when the article was last changed, ISO-8601
+- `updated_at` *(v1.318)*: when the article was last changed, ISO-8601
   UTC. On `GET /feed/:id` only: `null` there when the reader gets the
   summary or no date is stored; absent on every other read.
-- `reading_minutes` *(v1.317)*: int, on every read of an article. Whole
+- `reading_minutes` *(v1.318)*: int, on every read of an article. Whole
   minutes at 200 words a minute, rounded up; pictures and link addresses
   don't count. `0` when there is no text. It measures the whole article,
   also where only the summary is sent.
@@ -2815,11 +2815,11 @@ Single-activity permalink read (v1.33 backfill — shipped with the post-detail 
 - **Response 200:** a single §3.3 `FeedItem` (bare object in the §1.4 envelope — NOT a `CursorEnvelope`), same hydration pipeline as `/feed`, plus `indexable` (below)
 - **`indexable`** *(v1.293, F-518)*: `bool`, on this route only (both patterns); no list feed carries it. `true` when a search engine may index this post's page.
   - The post's author must pass the rule a profile's `indexable` follows (§4.4): so a member who opted out of search engines, or whose profile is not listed for any other reason by that rule, has their posts kept out too.
-  - *(v1.317)* An article also needs a signed-out reader to get its whole text ("An article's text" below). Whoever asks, the answer is the signed-out one.
+  - *(v1.318)* An article also needs a signed-out reader to get its whole text ("An article's text" below). Whoever asks, the answer is the signed-out one.
   - A quote or repost also needs the author of the original it embeds (`repost_of`). When no original is shown, only the post's author counts. A signed-out reader, which is what a search engine is, gets every original anyone signed out may see.
   - `false` whenever a read behind it fails, or the item names no member author.
   - Clients set the post page's robots tag and structured data from it and never derive it. A server older than this entry omits the field.
-- **An article's text** *(v1.317)*: for a `blog_excerpt` this reader may read in full, `body.full_text` is the whole text and `body.updated_at` its last change. Otherwise `full_text` is `""`, `updated_at` is `null`, and the title and excerpt are sent as before. A client then shows the summary and doesn't guess why. An article embedded in a quote or repost never carries its text.
+- **An article's text** *(v1.318)*: for a `blog_excerpt` this reader may read in full, `body.full_text` is the whole text and `body.updated_at` its last change. Otherwise `full_text` is `""`, `updated_at` is `null`, and the title and excerpt are sent as before. A client then shows the summary and doesn't guess why. An article embedded in a quote or repost never carries its text.
   - **The author switched Blogs off** on their profile (`show_blogs_on_profile`): the summary. The switch doesn't apply to the author or site admins; the next rule does.
   - **Otherwise the whole text**, when one of these holds: the article is in no group; the reader is an active member of **every** group it is tagged to; the author's blog tab (`GET /users/:handle/blog`) lists it for this reader. The last one helps in open groups only: someone outside a closed, NFT or secret group gets the summary, whatever the article's visibility.
   - **A read that fails:** a Blogs switch that can't be read counts as switched off. A rule whose memberships or list of non-open groups can't be read doesn't hold, so the reader gets the summary unless another of the three rules gives the whole text. The article's own group tags unreadable: the 404 below. The blog tab's read did not run: the 503 below.
@@ -3107,7 +3107,7 @@ The member's long-form blog posts (§D6 blog tab), newest-first, cursor-paginate
   ⚠ **Do not confuse this with the `profile_private` 403 below.** That one is §F-02 profile-level privacy refusing the whole profile to this viewer. The section switch is narrower: the profile stays readable and only this tab's contents do not.
 - **Path:** `handle`
 - **Query:** `cursor` (optional, opaque base64url `{t,id}`, same family as `/feed`) · `limit` (optional, default 20, min 1, max 50 — **refused above 50**, not clamped)
-- **Response 200:** `CursorEnvelope<FeedItem>` — same shape as `/feed`: `data = { items: FeedItem[] (§3.3), pagination: { next_cursor: string|null, has_more: bool } }`, scoped to `act_user_id = handle AND act_module_id = 'blog'`. The blog body carries the full `full_text` (the Floor variant omits it): `{ excerpt, full_text, wp_post_id, title, category (string|null), tags (string[]), chain_tags ([{id, slug, name, color, icon_url}]), disclosure ({tickers, note}|null), cover_image_url (string|null), cover_image_id (int|null), sources (string[]), reading_minutes (int, v1.317) }`.
+- **Response 200:** `CursorEnvelope<FeedItem>` — same shape as `/feed`: `data = { items: FeedItem[] (§3.3), pagination: { next_cursor: string|null, has_more: bool } }`, scoped to `act_user_id = handle AND act_module_id = 'blog'`. The blog body carries the full `full_text` (the Floor variant omits it): `{ excerpt, full_text, wp_post_id, title, category (string|null), tags (string[]), chain_tags ([{id, slug, name, color, icon_url}]), disclosure ({tickers, note}|null), cover_image_url (string|null), cover_image_id (int|null), sources (string[]), reading_minutes (int, v1.318) }`.
 - **Errors:** `bcc_not_found` (handle missing) · `bcc_invalid_request` **400** (an out-of-range or non-integer bound — refused, never clamped; the declared maximum does not bind in the route schema, so the handler enforces it — see the `/members` entry) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.91)* — the owner's `profile_visibility` does not admit this viewer, **or the account is suspended** *(v1.112)* · `bcc_unavailable` **503** *(v1.197)* when the blog posts could not be read, answered `private, no-store` rather than under the cache header below: see [Feed read failure](#feed-read-failure-vnext). Before, that answered an empty tab (`items: []`) for a member who has written blogs. A Blogs section the owner has switched off (above) still answers its documented empty: that gate runs before the read.
 - **Cache:** `Cache-Control: private, max-age=15`; `Vary: Authorization, Cookie`
 - **Mapping:** `BlogService::getUserBlog` → `PeepSoActivityRepository::getActivities` (over-fetch-by-1 `has_more`, moderation-hidden excluded per §K1-C); body via `BlogService::hydrateForPostId(..., includeFullText: true)`. Handler `UsersEndpoint::blog` (route `UsersEndpoint.php:191`); the section gate itself lives in `BlogService::getUserBlog` via `ProfileSectionVisibility::hides`, NOT in the route — a route gate would be bypassed by any second caller.
@@ -10839,7 +10839,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.317 — 2026-12-22 — additive — an article's own page carries its text
+### v1.318 — 2026-12-22 — additive — an article's own page carries its text
 
 Ships with bcc-trust #1066. No route or status change.
 
