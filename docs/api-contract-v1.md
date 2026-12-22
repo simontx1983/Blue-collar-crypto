@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.313 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.314 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1822,12 +1822,12 @@ FeedItem) plus a `status` field:
 ```
 
 - `status` is `"draft" | "publish"`. **Drafts are returned to their
-  author** — a draft has no `peepso_activities` row so it never appears
-  on `/users/:handle/blog`; this read is the only way to hydrate one for
+  author** — a draft never appears on `/users/:handle/blog`, which lists
+  published posts only; this read is the only way to hydrate one for
   editing.
 - **Not a FeedItem** — no reactions / social_proof / permissions /
   links. The composer only consumes body fields + status; the full
-  FeedItem path can't represent a draft (no activity row) anyway.
+  FeedItem path serves published posts only.
 - Auth: signed-in (`current_user_can('read')`); the service enforces
   `post_author === viewer`. Errors: `bcc_forbidden` (not the author),
   `bcc_not_found` (missing, or not a `_bcc_activity_module='blog'`
@@ -7535,7 +7535,7 @@ Owner blog **partial update** (§D6 PR-B). Registered as `WP_REST_Server::EDITAB
 
 - **Auth:** `current_user_can('read')` at the route; service enforces `post_author === viewer`.
 - **Content-Type:** `application/json`. **Path:** `id` (int).
-- **Body (all optional):** `title`, `excerpt`, `content`, `category`, `tags`, `chain_tags`, `disclosure`, `sources`, `cover_image_id`, `status` — same per-field validation/caps as `POST /posts kind=blog`. Three-state tunnels: `tags`/`chain_tags`/`sources` omitted=unchanged, `[]`=clear, non-empty=replace; `disclosure` omitted=unchanged (internal `__noop__` sentinel), `null`=clear, object=replace; `cover_image_id` omitted=unchanged, `0`=un-pin, positive=replace; `title` omitted=unchanged, `""`=clear; `category` empty="no change"; `status` drives `transition_post_status` → `BlogStatusTransitionHandler` (draft→publish fires `bcc_blog_post_created`; publish→draft removes the activity row); `wp_save_post_revision` runs before mutation.
+- **Body (all optional):** `title`, `excerpt`, `content`, `category`, `tags`, `chain_tags`, `disclosure`, `sources`, `cover_image_id`, `status` — same per-field validation/caps as `POST /posts kind=blog`. Three-state tunnels: `tags`/`chain_tags`/`sources` omitted=unchanged, `[]`=clear, non-empty=replace; `disclosure` omitted=unchanged (internal `__noop__` sentinel), `null`=clear, object=replace; `cover_image_id` omitted=unchanged, `0`=un-pin, positive=replace; `title` omitted=unchanged, `""`=clear; `category` empty="no change"; `status` drives `transition_post_status` → `BlogStatusTransitionHandler` (draft→publish fires `bcc_blog_post_created`; publish→draft keeps the activity row, so the feed id, reactions, reports and moderation state stay with the article; while it is not published, no feed, profile tab or link shows it; only permanent deletion removes the row *(v1.314)*); `wp_save_post_revision` runs before mutation.
 - **Body (group target, v1.96 — §D6 group blogs):** `group_id` (int, optional) and `visibility` (string, optional). ⚠⚠ **THE GROUP IS IMMUTABLE ONCE PUBLISHED.** On a published blog any **change** to `group_id` is `bcc_invalid_request` 400, with the current group echoed in `error.data.group_id`. Its group decided who was notified, who may comment and who sees it on the author's profile; re-pointing it would silently re-stage all three for a different audience. **An EQUAL value is a no-op, not an error**, so a client that echoes the whole view-model back is not punished for including the field. A **draft's** group may still change — it has notified nobody and sits on no surface — and the change is re-gated. ⚠ **Absent and `0` are different:** omitted leaves the target alone, `0` takes a draft out of its group. Use `has_param` semantics, not a `0` default. **Publishing re-runs the group gate**: if the author has left the group or lost permission since saving, nothing is written — the post **stays a draft**, keeps its parked target, and the gate's own error is returned (`bcc_not_found` / `bcc_permission_denied` / `bcc_forbidden`). Surface that as "could not publish", never as "saved".
 - **Response 200:** `{ "ok": true, "post_id": 4012, "status": "publish" }` (`status` reflects the post-update state).
 - ⚠ *v1.NEXT:* **publishing a parked group draft can be answered 503 `bcc_unavailable`**, "Could not publish to the group. Your post is still a draft.", when the publish went back to draft after the write. That happens when the group details could not be saved, when the group could not be read, or when the group gate refused inside the publish itself after the request's own check had passed (for example, the membership ended in between). The request's **other field changes ARE saved**; only the status stays `draft`, with the group target kept. Retryable: send `status: "publish"` again. Surface it as "could not publish", never as "saved". Before v1.NEXT this answered 200 with `"status": "publish"` while the post was a draft. A post that stayed published is answered `200` only when it reads back as in a group. Otherwise, including when the group read cannot be trusted, the answer is 503 `bcc_unavailable`, "Could not publish to the group. Try again in a moment.". ⚠ A failed save of the group details is detected once the bcc-core release carrying core #203 is live; see the §10 entry.
@@ -10886,8 +10886,9 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
   - `GET /posts/{id}` (added 2026-06-04) — owner-only edit-read backing
     the composer's `?edit=<id>` cold-load / deep-link path. Returns the
     flat blog-edit view-model (§3.3.8 body fields + `status`), **not** a
-    FeedItem. Drafts are returned to their author (drafts have no
-    activity row, so they're unreachable via `/users/:handle/blog`).
+    FeedItem. Drafts are returned to their author (they are
+    unreachable via `/users/:handle/blog`, which lists published posts
+    only).
     Same identify + ownership guards as `PATCH /posts/{id}`:
     `bcc_forbidden` when viewer is not the post_author, `bcc_not_found`
     when missing or not a blog post. `Cache-Control: no-store`.
@@ -10937,6 +10938,19 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.314 — 2026-12-22 — behaviour change — an article keeps its feed id when it is unpublished and published again
+
+Ships with bcc-trust #1061. No change to a route, a parameter or a payload's shape.
+
+- **What changes:** `PATCH /posts/:id` with `status: "draft"` no longer removes the article's activity row, and neither does moving it to the trash. Publishing it again reuses the row. So the `feed_id`, the reactions, reposts, reports, view counts and moderation state (a hide included) are the same as before. It used to come back as a new feed item, without them.
+- **While it is not published**, no feed or profile tab lists the article, and its permalink, comments and reactions answer `bcc_not_found` 404, as before. The signed-out hot feed can still show it until its caches expire, up to about fifteen minutes (§3.3), also as before. Its author still reads it with `GET /posts/:id`.
+- **Permanent deletion** of the post removes the row and its view counts.
+- **Reaction totals:** the reactions an author received on an article still count in their totals while it is unpublished, as they do for a status post in the trash.
+- **Older drafts:** an article unpublished before this release has already lost its row. It gets a new feed id at its next publish, and keeps that one.
+- **For the author only:** post analytics and `DELETE /feed/:feed_id` now also work on an unpublished article (404 before). Deleting an article that is already in the trash again answers `bcc_internal_error` 500 instead of 404, as it already does for a status post.
+- **Unchanged:** every field name and type; every other error code; the date shown on the article; the group rules for publishing.
+- **Clients:** nothing to change. A saved link to the article works again once it is published again.
 
 ### v1.313 — 2026-12-22 — behaviour change — albums, the creator gallery and the dispute lists follow the site's audience and name rules
 
