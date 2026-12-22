@@ -94,7 +94,7 @@ Nothing checks `types.ts` automatically.
 
 **Numbering:**
 - An unmerged contract PR uses the literal **`v1.NEXT`** in its changelog heading, inline markers and title.
-- Real numbers (`v1.264`, …) are assigned **at merge time, in merge order**, by the coordinator who merges contract PRs (see [HANDOFF.md](HANDOFF.md) "Roles"). The coordinator also updates the Status line. Only one coordinator numbers at a time, or numbers collide.
+- Real numbers (`v1.264`, …) are assigned **at merge time, in merge order**, by the ops session that merges contract PRs (see [HANDOFF.md](HANDOFF.md) "Who merges"). It also updates the Status line. Only one session numbers at a time, or numbers collide.
 - The changelog is newest-first, so the new entry must sit above the current top entry.
 - Two open contract PRs both insert above the same top entry, so the second conflicts as soon as the first merges. Merge `main` into it, keep both entries, then re-run CI on the new head and follow the merge-gate procedure for a changed head.
 
@@ -166,7 +166,7 @@ The hook requires literal Actions item IDs for `gh api` writes except DELETE. Fo
   - **Deploy workflows are excluded (owner's decision, 2026-12-01):** a Dependabot PR that touches a deploy workflow (`deploy.yml`, which uses production secrets) is not covered by the standing approval and always needs the owner's OK, even for a version-reference-only change.
   - A Dependabot PR that touches any other workflow reading production secrets, such as the umbrella's scheduled `site-url-guard.yml`, which doesn't deploy, needs the owner's OK until he rules otherwise.
   - Anything else needs the owner's explicit OK under gate 5.
-  - Other Dependabot PRs (npm, composer) are reviewed like any other PR: an independent review recorded on the PR (a second one where [HANDOFF.md](HANDOFF.md) "Review format" asks for it); the coordinator merges. Nobody merges or closes one without the coordinator.
+  - Other Dependabot PRs (npm, composer) are reviewed like any other PR: an independent review recorded on the PR (a second one where [HANDOFF.md](HANDOFF.md) "Review format" asks for it); ops merges. Nobody merges or closes one without the coordinator.
   - **Reviewing an npm lock-only bump:** a lock diff says nothing about behaviour. Check that the changed entry's `integrity` matches the registry (`npm view <pkg>@<version> dist.integrity`), find what uses the package (`npm ls <pkg>`), and exercise that consumer with the new version.
 - **Audits:** `bash scripts/dependency-audit.sh` runs `composer audit` per plugin and `npm audit` for bcc-frontend against `origin/main`.
   - It prints counts by severity only, and each repo's line names the SHA audited and says when the fetch failed or was skipped.
@@ -176,7 +176,7 @@ The hook requires literal Actions item IDs for `gh api` writes except DELETE. Fo
 
 ## 6. Review and merge
 
-- **Who must agree:** at least one independent reviewer's APPROVE at the head SHA, plus the coordinator's agreement. The coordinator merges.
+- **Who must agree:** at least one independent reviewer's APPROVE at the head SHA, plus the coordinator's agreement. Ops merges (R19).
   - **The implementer never reviews its own change.** Roles and the independence rule are in [HANDOFF.md](HANDOFF.md).
   - All agents share one GitHub account, so reviews are recorded as PR comments in the standard format ([HANDOFF.md](HANDOFF.md) "Review format").
   - Only CI checks and force-push/deletion protection are enforced by GitHub itself. Everything else here is procedural, and binding.
@@ -194,7 +194,7 @@ The hook requires literal Actions item IDs for `gh api` writes except DELETE. Fo
   - a docs PR describing code in another repo merges after that code;
   - a contract PR merges right after its route PR.
 - **Two green PRs that share a collaborator can break `main` together.** After merging the first, give the second a fresh run against the new `main`: close and reopen the PR. Re-running its jobs reuses the merge commit the old run built, so it tests the old `main` again. A cancelled run is not a green run.
-- **Procedures:** reviewing is in [`.claude/skills/pr-review/SKILL.md`](../../.claude/skills/pr-review/SKILL.md) (including how to see which `main` a green run tested). The coordinator's merge steps, including contract numbering, are in [`.claude/skills/merge-gate/SKILL.md`](../../.claude/skills/merge-gate/SKILL.md).
+- **Procedures:** reviewing is in [`.claude/skills/pr-review/SKILL.md`](../../.claude/skills/pr-review/SKILL.md) (including how to see which `main` a green run tested). The merge steps, including contract numbering, are in [`.claude/skills/merge-gate/SKILL.md`](../../.claude/skills/merge-gate/SKILL.md).
 - **Security-sensitive PRs.** A change to sign-in, wallets, money, private member data or security gets a second review, and that second one is a security review; if in doubt, two. A REST, on-chain signal writer, cron or user-input change outside that list gets one review, and that reviewer goes through the security checks for it: input, permissions, throttling, and what the answer reveals ([SECURITY.md](SECURITY.md) "When a security review is required"). In Claude Code, `/security-review` is a built-in command, not a project skill. Fix findings or get explicit sign-off.
 - **Admin and analytics PRs** (wp-admin screens, the frontend's admin and analytics pages, and the REST endpoints behind them) carry two lines in the PR body, and reviewers check both (owner, 2026-12-02):
   - `N+1: checked — <how>`: no query per row inside a loop; use a batched read, a bounded `IN ()` or cache priming;
@@ -290,7 +290,7 @@ bcc-trust's `arch-guardrails.sh <name>` scans the directory `<name>` next to the
   - A worktree holding a real `node_modules` can fail with "Filename too long". After the complete reparse scan succeeds with zero results, use `git -c core.longpaths=true worktree remove "<worktree>"`. Never use `--force` or PowerShell `Remove-Item -Recurse` to work around an incomplete scan.
 - **Tests and PHPStan need the sibling plugin.** Trust and search unit tests and PHPStan load `../bcc-core`. A stale or missing sibling breaks dozens of tests; refresh it to `origin/main`.
 - **A fresh umbrella worktree has no plugin or frontend trees**, so the tree-dependent guards exit non-zero (most with 2) or report SKIPPED. Either extract read-only snapshots (`git -C <repo> archive origin/main | tar -x -C <worktree>/<path>`; those paths are gitignored, so cleaning up is a plain delete), or create junctions. Prefer PowerShell `New-Item -ItemType Junction -Path <link> -Target <target>`. From Git Bash, `mklink /J` depends on how the paths are written: forward slashes fail, and a mixed or POSIX target can print "Junction created" for a link that doesn't resolve. With either tool, read a file through the link before relying on it. When a guard must judge your branch (a route PR against the contract), point that tree at your branch, not at `main`. Unlink junctions before removing the worktree.
-- **Keep the shared umbrella checkout current** (owner's standing approval, 2026-12-01). Sessions read `AGENTS.md`, `docs/ai/`, `.claude/` and `scripts/` from it, so a stale checkout runs old rules and tools. After an umbrella merge, the coordinator fast-forwards it with `git merge --ff-only origin/main`, but only when `git status --porcelain` is empty, it is on `main`, and it has no local commits; otherwise it reports the state and touches nothing. This covers only the umbrella checkout: the plugin and frontend checkouts need their own approval.
+- **Keep the shared umbrella checkout current** (owner's standing approval, 2026-12-01). Sessions read `AGENTS.md`, `docs/ai/`, `.claude/` and `scripts/` from it, so a stale checkout runs old rules and tools. After an umbrella merge, whoever merged fast-forwards it with `git merge --ff-only origin/main`, but only when `git status --porcelain` is empty, it is on `main`, and it has no local commits; otherwise it reports the state and touches nothing. This covers only the umbrella checkout: the plugin and frontend checkouts need their own approval.
 - **Check the branch before every commit** in a shared checkout.
 
 ## 9. Tooling catalogue
@@ -307,7 +307,7 @@ The umbrella repo provides these for Claude Code under `.claude/`. Codex and oth
 | Skill | `peepso-write-guard` | checks every `PeepSoGroupWriter::join` caller is gated |
 | Skill | `ux-review` | reviews UI flows against V1's UX bars |
 | Skill | `pr-review` | reviewing a PR so the merge gate counts it: header, delta method, which `main` CI tested, wording check |
-| Skill | `merge-gate` | the coordinator's merge steps: gate, fresh CI, merge, staging wait, contract numbering |
+| Skill | `merge-gate` | ops' merge steps: gate, fresh CI, merge, staging wait, contract numbering |
 | Subagents | `duplicate-scanner`, `arch-guardrails-reviewer`, `frontend-reviewer` (read-only reviewers); `backend-implementer`, `frontend-implementer` | see [`.claude/AGENTS.md`](../../.claude/AGENTS.md) for multi-agent workflows |
 | Hook (PreToolUse) | `block-protected-files.sh` | refuses edits to `vendor/`, `node_modules/`, lock files, `.env*` and TS build artifacts |
 | Hooks (PostToolUse) | `php-lint.sh`, `ts-check.sh`, `eslint-frontend.sh`, `color-token-check.sh` | `php -l`; `tsc`; ESLint; the colour-token rule |

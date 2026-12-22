@@ -23,6 +23,11 @@ How to actually use the subagents in [.claude/agents/](agents/) for parallel wor
 - [backend-implementer](agents/backend-implementer.md) — PHP under `app/public/wp-content/plugins/bcc-*/`.
 - [frontend-implementer](agents/frontend-implementer.md) — TypeScript under `bcc-frontend/`.
 
+**Standing engineering team** (audits and proof; rules and finding format in [ENGINEERING_TEAM.md](../docs/ai/ENGINEERING_TEAM.md)):
+
+- [code-quality-auditor](agents/code-quality-auditor.md), [performance-engineer](agents/performance-engineer.md), [qa-engineer](agents/qa-engineer.md), [reliability-engineer](agents/reliability-engineer.md), [infrastructure-engineer](agents/infrastructure-engineer.md) — investigate and report; they never edit product code.
+- [independent-reviewer](agents/independent-reviewer.md) — tries to disprove findings, and reviews changes it didn't write.
+
 ## Workflow A — Single feature, BE + FE in parallel
 
 The most common shape on this codebase. One feature touches a REST endpoint and a frontend hook/component.

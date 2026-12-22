@@ -1,6 +1,6 @@
 # Current state
 
-**Snapshot: 2026-12-18, about 15:30 UTC.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-22, about 05:30 UTC** (coordination, repo tips, work in flight and dated checks; the rest dates from 18 December). Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 **Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes".
 
@@ -16,21 +16,21 @@
 
 The team that wrote the first 18 December snapshot has finished its work. Its coordinator, "main agent 3", closes after the Explore and Communities change (FE#658). The open PRs from earlier work are listed below.
 
-Site speed (fewer server calls, capacity), security and, from when main agent 3 closes, plugin releases: coordinated by main agent 5 (Claude Code, Anthropic), from 18 December.
+Site speed (fewer server calls, capacity), security, plugin releases and the platform engineering audit: coordinated by "Leader agent" (Claude Code, Anthropic), from 22 December, taking over from main agent 5.
 
 Any other workstream has no coordinator. New sessions coordinate fresh from these docs, and whoever takes a workstream records it here ([HANDOFF.md](HANDOFF.md) "Roles").
 
 ## Where `main` is
 
-Source tips, not deployment records. The API contract is at v1.306.
+Source tips, not deployment records. The API contract is at v1.311.
 
 | Repo | main tip |
 |---|---|
-| umbrella | `0635ab0e` |
-| bcc-core | `aa426e06` |
+| umbrella | `b3e4f2e5` |
+| bcc-core | `5b0c4c29` |
 | bcc-search | `97d8dca9` |
-| bcc-trust | `23875581` |
-| bcc-frontend | `20789942` |
+| bcc-trust | `ce2a38fb` |
+| bcc-frontend | `206ac7a8` |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
@@ -40,7 +40,8 @@ Source tips, not deployment records. The API contract is at v1.306.
 
 ## In flight
 
-- Site speed (fewer server calls, capacity) and security: main agent 5's workstream (see "Who coordinates"). Ask it which files its agents hold before you start nearby work.
+- Site speed (fewer server calls, capacity) and security: Leader agent's workstream (see "Who coordinates"). Ask it which files its agents hold before you start nearby work.
+- Platform engineering audit, read-only, across all five repos. Roles and rules: [ENGINEERING_TEAM.md](ENGINEERING_TEAM.md). Findings are kept privately; fixes arrive as ordinary PRs.
 
 ## Decided on 18 December (owner)
 
@@ -65,7 +66,7 @@ Each needs the owner's own yes.
 
 ## For the new team
 
-- **Site speed and server calls.** Coordinated by main agent 5 (see "Who coordinates"). Earlier notes are in the local private folder `.claude/handoffs/readiness-assessment-2026-12-17/`.
+- **Site speed and server calls.** Coordinated by Leader agent (see "Who coordinates"). Earlier notes are in the local private folder `.claude/handoffs/readiness-assessment-2026-12-17/`.
 - **After the Explore change (FE#658):**
   - Group pages stay at `/communities/<slug>`, so the site nav marks Communities on every BCC group's page (Halls, NFT holder and delegator groups), while its back link names the Explore list.
   - The old `/communities?tab=…` redirects are temporary (307). Make them permanent (308) once the layout settles.
@@ -93,7 +94,6 @@ Each needs the owner's own yes.
 
 ## Dated checks
 
-- **19 December, after 20:30 UTC:** compare staging validator statuses with the baseline kept by the team (trust#1024). Read the local notes first.
 - **20 December, after 20:30 UTC:** the day-3 check (local `.claude/handoffs/release-2026-12-17/DAY-3-CHECK.md`). It needs the owner's yes for server access.
 - **12 January 2027:** after the Cronos upgrade, re-check the words on `/staking/cronos-pos`.
 
