@@ -2710,7 +2710,7 @@ Authenticated personalized feed (§F1, §N6).
       - **A member read:** `members_only` posts are included (absent visibility meta counts as members_only), across open, closed, secret and NFT rooms. Both Hall channels (main and ranked) are included.
       - **§F-02 profile privacy is NOT applied**, exactly as in the room. This is within the 2026-11-12 decision's intent: its "/feed keeps F-02" rule is about the mixed feed surfacing group posts to non-members, while this scope only returns posts from rooms the viewer belongs to.
       - **Shadow-limit (§O4.1):** applied except in the rooms that lift it for their own posts, which today are NFT holder rooms, as on the room's own feed.
-      - **Blocks both ways and moderation hide:** applied, as in every scope.
+      - **Blocks both ways and moderation hide:** applied, as in every scope. So is the suspension rule *(v1.NEXT, [Posts by a suspended member](#suspended-member-posts))*.
       - **Empty:** a viewer in no group gets `200` with `items: []` and `has_more: false`, not an error.
       - **503:** a membership read that fails answers `bcc_unavailable` **503**, like any other feed read failure, never an empty page.
       - **Signed-in only**, like every `/feed` scope.
@@ -2755,7 +2755,7 @@ Anonymous-friendly trending feed (§F2 zero-follow fallback).
   `public, max-age=15, stale-while-revalidate=30`. The shipped values have
   been `max-age=60, stale-while-revalidate=120`; the anonymous row above
   records what the route actually sends.
-- **Mapping:** `BccFeedRankingService` with global trending profile. The same service serves all feed surfaces (§F3) — no separate hot-feed code path. ⚠ The shared, globally cached payload is still built with the ANONYMOUS posture; the per-viewer §K1 filter is applied AFTER that cache is read and is never written back into it, so one viewer's filtered feed cannot reach another.
+- **Mapping:** `BccFeedRankingService` with global trending profile. The same service serves all feed surfaces (§F3) — no separate hot-feed code path. ⚠ The shared, globally cached payload is still built with the ANONYMOUS posture; the per-viewer §K1 filter and *(v1.NEXT)* the suspension rule ([Posts by a suspended member](#suspended-member-posts)) are applied AFTER that cache is read and are never written back into it, so one viewer's filtered feed cannot reach another.
 
 #### `GET /bcc/v1/feed/tag`
 
@@ -2770,7 +2770,7 @@ Anonymous-friendly hashtag feed — the hot feed narrowed to a single tag.
 - **Errors:** `bcc_invalid_request` (missing/empty `tag`), `bcc_unavailable` **503** *(v1.188)* when the feed could not be read: see [Feed read failure](#feed-read-failure-vnext) below
 - **Rate limit:** 60/min/IP (anon), 60/min/user (authed)
 - **Cache:** `Cache-Control: private, max-age=15`; `Vary: Authorization, Cookie`
-- **Mapping:** Same `FeedRankingService` single brain (§F3) as `/feed/hot` — identical visibility gates (caution/risky shadow-limit, moderation hide, non-open group exclusion at the anonymous posture, and the global `public_all` visibility gate). The candidate set is then narrowed to posts that carry `#<tag>` as a **whole word**, by PeepSo's own predicate (`PeepSo::hashtags_query_where`: content wrapped in spaces, tab/CR/LF/NBSP read as spaces, `LIKE '% #<tag> %'`, case-insensitive). It is the same predicate the public trending recount uses (`GET /hashtags/trending`), so the feed lists exactly the posts a tag's trending count counts. `#eth` does not match `#ethereum` or `#eth2`, and a tag followed directly by punctuation (`#eth.`) matches in neither (since v1.126; previously a bare substring `LIKE '%#<tag>%'`). The narrowing predicate can only remove posts from the gated set. ⚠ That gated set is read **as the viewer** (the §F-02 per-post gate gets the real viewer id), so for a **signed-in** viewer it is wider than `/feed/hot`'s anonymous one in exactly three ways: the viewer's **own** restricted posts (F-269), members-only posts (level 20, e.g. by an author whose `profile_visibility` is `members`) by any member, and friends-only posts (level 30) by the viewer's friends. Nothing at level 40 (`private`) by anyone else appears. The friend list is **empty in production today** (the peepso-friends plugin is not installed), so in practice no other member's friends-only post appears; the rule is stated for when a friend graph exists. For an anonymous viewer the gated set is `/feed/hot`'s exactly. *(Corrected in v1.180: this entry used to say the tag feed never surfaces a post `/feed/hot` would not, which was not true for a signed-in viewer.)*
+- **Mapping:** Same `FeedRankingService` single brain (§F3) as `/feed/hot` — identical visibility gates (caution/risky shadow-limit, moderation hide, non-open group exclusion at the anonymous posture, the global `public_all` visibility gate, and *(v1.NEXT)* the suspension rule, [Posts by a suspended member](#suspended-member-posts)). The candidate set is then narrowed to posts that carry `#<tag>` as a **whole word**, by PeepSo's own predicate (`PeepSo::hashtags_query_where`: content wrapped in spaces, tab/CR/LF/NBSP read as spaces, `LIKE '% #<tag> %'`, case-insensitive). It is the same predicate the public trending recount uses (`GET /hashtags/trending`), so the feed lists exactly the posts a tag's trending count counts. `#eth` does not match `#ethereum` or `#eth2`, and a tag followed directly by punctuation (`#eth.`) matches in neither (since v1.126; previously a bare substring `LIKE '%#<tag>%'`). The narrowing predicate can only remove posts from the gated set. ⚠ That gated set is read **as the viewer** (the §F-02 per-post gate gets the real viewer id), so for a **signed-in** viewer it is wider than `/feed/hot`'s anonymous one in exactly three ways: the viewer's **own** restricted posts (F-269), members-only posts (level 20, e.g. by an author whose `profile_visibility` is `members`) by any member, and friends-only posts (level 30) by the viewer's friends. Nothing at level 40 (`private`) by anyone else appears. The friend list is **empty in production today** (the peepso-friends plugin is not installed), so in practice no other member's friends-only post appears; the rule is stated for when a friend graph exists. For an anonymous viewer the gated set is `/feed/hot`'s exactly. *(Corrected in v1.180: this entry used to say the tag feed never surfaces a post `/feed/hot` would not, which was not true for a signed-in viewer.)*
 
 #### `GET /bcc/v1/feed/:id`
 
@@ -2790,9 +2790,9 @@ Single-activity permalink read (v1.33 backfill — shipped with the post-detail 
 - **Rooms that lift the shadow-limit** *(v1.211, F-451)*: a post in a room that shows a caution- or risky-tier member's posts (NFT holder rooms, see `GET /groups/{id}/feed`) opens by link for that room's **active** members, as in the room and in `scope=groups`.
   - Active means status `member*`: a ban wins over a stale member row, and pending or invited rows don't count.
   - A post tagged into several rooms opens through any such room the viewer is in.
-  - Everyone else, and a plain room's members, still get the 404 below. Every other gate (blocks both ways, moderation hide, §F-02 outside groups, the room's own rule) still applies.
+  - Everyone else, and a plain room's members, still get the 404 below. Every other gate (blocks both ways, moderation hide, *(v1.NEXT)* the author's suspension, §F-02 outside groups, the room's own rule) still applies.
   - A room-membership read that fails answers the same 404 as a missing id, not a 503. It is reached only for an existing post in such a room, so a 503 would reveal both.
-- **Errors:** `bcc_not_found` 404 — covers both "no such activity" and "not visible to this viewer" (§O4.1 caution/risky author exclusion, except as above, §K1 mutual-block invisibility, §K1-C moderation hide, and — v1.94 — a `review` whose vote is no longer active (§3.3.2), and — v1.207 — a SECRET page's announcement the viewer may not see (§4.32.8), and — v1.NEXT — a `page_claim` post read by anyone other than its own claimant (§3.3.13) all collapse to 404; no existence oracle) · `bcc_unavailable` **503** *(v1.188)* when the post could not be read. This is NOT a 404: the post may well exist, so a client must offer a retry, not "post not found". *(v1.216)* The same 503 when the viewer's block lists or the moderation-hidden list could not be read, and, on the shortcode route, when the code lookup did not run. Those are read before the post (the shortcode route reads the lists before it resolves the code), so the 503 is identical for an id or code that exists and one that doesn't. see [Feed read failure](#feed-read-failure-vnext) below
+- **Errors:** `bcc_not_found` 404 — covers both "no such activity" and "not visible to this viewer" (§O4.1 caution/risky author exclusion, except as above, §K1 mutual-block invisibility, §K1-C moderation hide, and — v1.94 — a `review` whose vote is no longer active (§3.3.2), and — v1.207 — a SECRET page's announcement the viewer may not see (§4.32.8), and — v1.NEXT — a `page_claim` post read by anyone other than its own claimant (§3.3.13), and — v1.NEXT — a post by a member whose suspension is in force, read by anyone but the member or a site admin ([Posts by a suspended member](#suspended-member-posts)), all collapse to 404; no existence oracle) · `bcc_unavailable` **503** *(v1.188)* when the post could not be read. This is NOT a 404: the post may well exist, so a client must offer a retry, not "post not found". *(v1.216)* The same 503 when the viewer's block lists or the moderation-hidden list could not be read, and, on the shortcode route, when the code lookup did not run. Those are read before the post (the shortcode route reads the lists before it resolves the code), so the 503 is identical for an id or code that exists and one that doesn't. see [Feed read failure](#feed-read-failure-vnext) below
 - **Rate limit:** none route-specific
 - **Cache:** `Cache-Control: private, max-age=15` · `Vary: Authorization, Cookie`
 - **Mapping:** `FeedEndpoint::feedItem` → `FeedRankingService::getActivityById` (same §F3 single brain + `FeedHydrationPipeline` as the list surfaces). FE post-detail page / quick-view modal.
@@ -2810,6 +2810,18 @@ Single-activity permalink read (v1.33 backfill — shipped with the post-detail 
 - **Cache:** always `Cache-Control: private, no-store`, including on `/feed/hot`, whose success is publicly cacheable. Server-side, the shared `/feed/hot` first page is never written from a failed read, so an outage is not served to other readers after the database recovers.
 - **Retry:** safe and idempotent; nothing was written. **Clients:** render an error with a retry action, never the empty state ("No posts yet") or "post not found".
 - **Not covered:** the per-item details filled in after the posts are found (author badges, reactions, comment counts) keep their own fallbacks and degrade an item rather than fail the page. The `live_shift` strip inside the profile payload (`GET /users/:handle`) keeps its fallback too: a failed read leaves the strip empty and the rest of the profile still loads, so one decorative strip cannot blank the whole profile.
+
+#### Posts by a suspended member (v1.NEXT)
+
+<a id="suspended-member-posts"></a>While a member's suspension is in force, their posts are in no feed and do not open by link. They come back when it ends.
+
+- **Where:** `GET /feed` (every scope), `/feed/hot`, `/feed/tag`, the `hot_posts` of `/feed/cold-start`, `/groups/:id/feed`, `/pages/:id/feed` and `/feed/:id` (numeric and shortcode), where the answer is the missing post's `bcc_not_found` 404. `GET /users/:handle/activity` already answers 403 for a suspended member (v1.112).
+- **Who still sees them:** the member themselves and site admins, the same two exemptions as on the profile.
+- **Reposts:** an original by a suspended member counts as one the viewer may not read (§4.28): a plain repost of it is left out, and a quote stays with `repost_of_unavailable: true`.
+- **Not affected:** comments the member wrote under other members' posts.
+- **When the suspension cannot be read, the posts are shown**, as the profile is (v1.112). This is never a 503 and never an empty page.
+- **Paging:** the rule never ends a feed: `next_cursor` and `has_more` still describe the page that was read. A page on which every post is left out this way is read past, as a page emptied by blocks is; `/feed/hot` may instead come back short, or empty with `has_more: true`.
+- **`/feed/hot`:** the rule runs per request, after the shared server cache, for signed-out readers too. An anonymous copy already held by a browser or proxy lives as long as that route's `Cache-Control` allows.
 
 #### Server-side group-privacy + visibility filter (applies to `/feed`, `/feed/hot`, and `/feed/tag`)
 
@@ -3228,10 +3240,10 @@ Photos inside a single album (§3.1 Photos drill-down). Album access is re-check
 - **Auth:** Anonymous OR Bearer (the album's `pho_album_acc` is re-evaluated with the `/albums` access matrix; a denied album returns 404, not 403, so existence isn't leaked)
 - **Path:** `slug` (sanitized via `sanitize_user`), `album_id` (positive int, `absint`)
 - **Query:** none (every photo in the album, bounded by a repository hard cap)
-- **Response 200:**
+- **Response 200:** each item's `id` is TEXT *(v1.NEXT)*. PeepSo's photo ids start at 4000000000000000000, past `Number.MAX_SAFE_INTEGER`, so a JSON number arrives rounded: never coerce it to a number. `source_post.id` is an ordinary number.
   ```json
   {
-    "items": [ { "id": 88123, "photo_url": "https://…/photo.jpg", "source_post": { "id": 55012, "url": "https://…/?p=55012" } } ]
+    "items": [ { "id": "4000000000000088123", "photo_url": "https://…/photo.jpg", "source_post": { "id": 55012, "url": "https://…/?p=55012" } } ]
   }
   ```
   No pagination block. `photo_url` is `""` when unresolvable (S3 fallback). `source_post` is `{ id, url }` deep-linking the parent post, or `null`.
@@ -3455,7 +3467,7 @@ columns→`*_at_watch`) via a data-preserving migration. Canonical celebration c
 - **Query:** `cursor` (string, optional) · `limit` (int, optional, default 20, 1–50).
 - **Response 200:** the same `{ items: FeedItem[], pagination: { next_cursor, has_more } }` as `GET /groups/:id/feed`.
 - **Scope:** only posts carrying the page marker. Filtered by the marker alone, **never by current operator**: a post stays on the page, with its label, after its author loses operator status.
-- **Exclusions:** same as the author wall: the §O4.1 reputation shadow list (a caution or risky author's posts read as empty here too), §K1 mutual blocks, and moderation-hidden rows.
+- **Exclusions:** same as the author wall: the §O4.1 reputation shadow list (a caution or risky author's posts read as empty here too), §K1 mutual blocks, and moderation-hidden rows. *(v1.NEXT)* Also posts by a member whose suspension is in force: see [Posts by a suspended member](#suspended-member-posts).
 - **Errors:** `bcc_not_found` 404 unless `id` is a published validator page (a published page a validator
   is bound to; *v1.300*: also when that validator's chain record is gone, as on a removed network, so
   its posts stay readable, while posting and review replies there are unchanged), and *(since v1.192)*
@@ -5479,9 +5491,10 @@ Create a photo post on the viewer's own wall. Single photo per post; optional ca
     "feed_id":  "feed_2210184",
     "post_id":  4012,
     "act_id":   2210184,
-    "photo_id": 312
+    "photo_id": "4000000000000000312"
   }
   ```
+  `photo_id` is TEXT *(v1.NEXT)*, for the reason given at `GET /users/:slug/albums/:album_id/photos` (§4.4); `post_id` and `act_id` are numbers.
 - **Errors:**
   - `bcc_unauthorized 401` — anonymous.
   - `bcc_invalid_request 400` — missing `photo` field, multi-photo upload (V1 single-photo only), upload error, oversized file, unsupported mime, **or `hall_feed=ranked` with no group / a non-Hall group (v1.62 §21.3)**.
@@ -5501,7 +5514,7 @@ Create a photo post on the viewer's own wall. Single photo per post; optional ca
 - S3-stored photo URLs (Phase 2; v1 falls back to local-storage URL convention, which 404s on S3-only deployments).
 - Photo edit / replace.
 
-**Alt text:** the §3.3.9 `alt` field is now author-supplied, not a deferred-debt null. Composer-time collection rides on this same multipart `POST /posts/photo` (no extra round-trip): the response includes `photo_id`, and the frontend chains a §4.18 `PATCH /photos/:photo_id/alt` after the upload returns. Direct upload-time inclusion (an `alt` form field on this multipart) is intentionally not part of this endpoint — keeping creation atomic on PeepSo's side and alt as a follow-up write means alt edits after the fact use the same code path as initial submission.
+**Alt text:** the §3.3.9 `alt` field is now author-supplied, not a deferred-debt null. Composer-time collection rides on this same multipart `POST /posts/photo` (no extra round-trip): the response includes `photo_id`, and the frontend passes it on unchanged in a §4.18 `PATCH /photos/:photo_id/alt` after the upload returns. Direct upload-time inclusion (an `alt` form field on this multipart) is intentionally not part of this endpoint — keeping creation atomic on PeepSo's side and alt as a follow-up write means alt edits after the fact use the same code path as initial submission.
 
 ### 4.15 GIF posts (v1.5)
 
@@ -5818,23 +5831,23 @@ Set or clear the alt text on one of the viewer's own photos.
 
 - **Auth:** required. Anonymous → `bcc_unauthorized 401`.
 - **Path:**
-  - `pho_id` (integer, required) — `peepso_photos.pho_id` of the photo to annotate. The `POST /posts/photo` response (§4.14) returns this id as `photo_id`; the composer chains this PATCH after the post submission.
+  - `pho_id` (digits, required) — `peepso_photos.pho_id` of the photo to annotate: the exact id the `POST /posts/photo` response (§4.14) returns as `photo_id`, which is TEXT. The composer chains this PATCH after the post submission. *(v1.NEXT)* The id is read from the path only, and one the server cannot hold exactly is refused, never adjusted.
 - **JSON body:**
   - `alt` (string, required) — 0–500 chars after server-side sanitisation. Empty string `""` clears any prior alt (deletes the row). Server applies: `wp_strip_all_tags` (HTML stripped, no inline-script smuggling), `trim`, then internal whitespace collapsed to single spaces. The 500-char cap is measured **after** sanitisation so a 1000-char HTML payload that strips to 200 visible chars is accepted.
 - **Storage:** BCC-owned `bcc_photo_alts` sidecar (PK = `pho_id`, 1:1 with `peepso_photos`). PeepSo updates can't clobber the alt because the table is BCC-owned. See §6.5.
 - **Response 200 data shape:**
   ```json
   {
-    "pho_id": 312,
+    "pho_id": "4000000000000000312",
     "alt":    "Phillip standing under the BCC banner holding the v1.5 demo board."
   }
   ```
-  When the alt was cleared (`""` body), `alt` is `null` in the response.
+  `pho_id` is TEXT *(v1.NEXT)*. When the alt was cleared (`""` body), `alt` is `null` in the response.
 - **Errors:**
   - `bcc_unauthorized 401` — anonymous.
   - `bcc_not_found 404` — `pho_id` does not exist in `peepso_photos`. Returned BEFORE the ownership check so a deleted-photo write doesn't leak ownership info.
   - `bcc_forbidden 403` — `pho_id` exists but the viewer is not its owner (`peepso_photos.pho_owner_id !== current_user_id`).
-  - `bcc_invalid_request 400` — non-string `alt`, post-sanitisation length exceeds 500 chars, malformed `pho_id`.
+  - `bcc_invalid_request 400` — non-string `alt`, post-sanitisation length exceeds 500 chars, malformed `pho_id` (*v1.NEXT*: zero, or an id past 9223372036854775807).
   - `bcc_unavailable 503` — DB write failure.
 - **Side effects:**
   - Bumps the per-photo alt-cache generation counter (`photo_alt_gen:{pho_id}` in cache group `bcc_photo_alts`). Subsequent feed reads (§4.3) pick up the new value.
@@ -7816,7 +7829,7 @@ Refused when either half fails:
 
 ⚠⚠ **The refusal is a distinct `bcc_permission_denied` 403, and the ORDERING is what makes that safe.** The publicness test runs **after** the "can the caller read this root" test, so by the time it fires the caller has already been shown they can read the post — naming the real reason therefore discloses nothing they cannot already see, and a 404 would say "not found" about a post in front of them. A root the caller **cannot** read keeps the opaque `404`, and never reaches the 403. ⚠ The `can_repost` / `can_quote` fields that would let a client hide the control *before* trying are part of the read side and are **not served yet** — see the end of this section.
 
-⚠ **The caller must be able to READ the root**, judged by the same rule as `GET /feed/:id` — blocks in BOTH directions, the caution tier, the moderation hide list, §F-02 with its group carve-out, and the group's own rule for a `members_only` post. The gates above answer only "may this member *interact* here" and deliberately skip the viewer-specific presentation filters (that skip is correct for *reporting*, where nothing is republished). A root the caller cannot open by link is a root they cannot repost, and the refusal is the same `404` — it never distinguishes "blocked you" from "does not exist". ⚠ One consequence worth stating: a §F-02-exempt reader (an administrator) cannot repost a `members_only` group post, because the permalink's group-tagged recovery pass only runs when the profile gate ran. That is a pre-existing property of the permalink, and refusing is the safe direction.
+⚠ **The caller must be able to READ the root**, judged by the same rule as `GET /feed/:id` — blocks in BOTH directions, the caution tier, the moderation hide list, *(v1.NEXT)* the author's suspension, §F-02 with its group carve-out, and the group's own rule for a `members_only` post. The gates above answer only "may this member *interact* here" and deliberately skip the viewer-specific presentation filters (that skip is correct for *reporting*, where nothing is republished). A root the caller cannot open by link is a root they cannot repost, and the refusal is the same `404` — it never distinguishes "blocked you" from "does not exist". ⚠ One consequence worth stating: a §F-02-exempt reader (an administrator) cannot repost a `members_only` group post, because the permalink's group-tagged recovery pass only runs when the profile gate ran. That is a pre-existing property of the permalink, and refusing is the safe direction.
 
 - **Auth:** required (in-handler). Anonymous → `bcc_unauthorized 401`.
 - **Path:** `id` (int — raw activity id, same as `GET /feed/:id`). May be the original or any repost of it.
@@ -7837,13 +7850,13 @@ Refused when either half fails:
 
 **Reposts on feed items** *(v1.287, F-346 read side).* Feed items now say what a repost republishes. The fields are in §3.3 (`repost_of`, `repost_of_unavailable`, `repost_count`, `quote_count`, `viewer_has_reposted`); the rules below are what the server applies, decided 2026-11-18 and re-ratified 2026-11-24.
 
-- **The root is re-gated per viewer at read time**, by the same ladder as `GET /feed/:id` (blocks in both directions, the caution tier, the moderation hide list, §F-02 with its group carve-out, the group's own rule). It is never trusted from write time, because the root's audience can narrow after the repost was written.
+- **The root is re-gated per viewer at read time**, by the same ladder as `GET /feed/:id` (blocks in both directions, the caution tier, the moderation hide list, *(v1.NEXT)* the author's suspension, §F-02 with its group carve-out, the group's own rule). It is never trusted from write time, because the root's audience can narrow after the repost was written.
 - **A PLAIN repost whose root the viewer cannot read is dropped whole** from every feed (it carries nothing of its own). It never appears with an empty body.
 - ⭐ **A QUOTE whose root the viewer cannot read KEEPS THE QUOTE** (user decision 2026-11-18, re-ratified 2026-11-24): the item comes back with `repost_of: null` and `repost_of_unavailable: true`, `repost_count` and `quote_count` `null`, `viewer_has_reposted` `false`. The reposter's own words stay; nothing of the root is disclosed.
-- ⚠ **The same neutral answer** is given when readability cannot be **verified** (a failed gate read): an unverified root is never shown. For an **anonymous** read, and so for the shared, cached `/feed/hot` build, a failed read (of a root, or of the lookup that finds which items are reposts) answers `503` instead, so a page built without its repost fields is never cached for everyone.
+- ⚠ **The same neutral answer** is given when readability cannot be **verified** (a failed gate read): an unverified root is never shown. *(v1.NEXT)* The one exception is the author's suspension: when only that cannot be read, the root is shown ([Posts by a suspended member](#suspended-member-posts)). For an **anonymous** read, and so for the shared, cached `/feed/hot` build, a failed read (of a root, or of the lookup that finds which items are reposts) answers `503` instead, so a page built without its repost fields is never cached for everyone.
 - **Counts are the root's** on a repost item (reposting a repost reposts the root), so a card and the post it nests show one number.
 - **Surfaces:** one stage serves every feed read, including `GET /feed`, `/feed/hot`, the tag feed, My Groups, a member's wall and activity, a page's and a group's feed, and the `GET /feed/:id` permalink. The profile Blog tab is the exception (§3.3).
-- **`GET /feed/hot`** is built once for nobody and cached for everyone, so it carries the **anonymous** answer: the root an anonymous reader may see, `viewer_has_reposted: false`. The account list staff mark as not for public surfaces also applies to the root: a root by such an account reads as unreadable there, so a plain repost is dropped and a quote is neutral. (Only `/feed/hot` applies that list.) After that cache, a signed-in reader who blocked (or is blocked by) the root's author gets the same two outcomes as above. A deleted root is swept out of the cached page the same way.
+- **`GET /feed/hot`** is built once for nobody and cached for everyone, so it carries the **anonymous** answer: the root an anonymous reader may see, `viewer_has_reposted: false`. The account list staff mark as not for public surfaces also applies to the root: a root by such an account reads as unreadable there, so a plain repost is dropped and a quote is neutral. (Only `/feed/hot` applies that list.) After that cache, a signed-in reader who blocked (or is blocked by) the root's author gets the same two outcomes as above, and *(v1.NEXT)* so does every reader of a root by a suspended member, except that member and site admins. A deleted root is swept out of the cached page the same way.
 - **Cache headers and statuses are unchanged.** The new keys are additive.
 
 ⭐ **`can_repost` / `can_quote`** *(v1.291, F-346 read side)*. The two post-local entries `{ allowed, unlock_hint }` (no `reason_code`, as `can_report` and `can_delete`) are now served on the same feed items as the repost fields, so a client can hide the control **before** trying. The answer is the rule of the write routes above, asked of the same code and read for the whole page in two batched statements: a root the publicness rule refuses comes back `allowed: false`, `unlock_hint: null`; a group post also needs the viewer to be an active member of its group (the route's own gate); an anonymous reader gets `allowed: false` with a sign-in hint. Field rules: §3.3. The write routes keep enforcing the rule, so a stale or missing entry costs a refused request, never a wrong write.
@@ -7948,7 +7961,7 @@ Cross-kind single-group detail view-model (`nft`/`hall`/`system`/`user`). Powers
 
 Group-scoped, cursor-paginated activity stream. Membership-gated in the handler; same single-brain composition as `/feed`.
 
-- **Auth:** Anonymous OR Bearer. Members get the **full** feed (incl. `members_only`); non-members of nft/closed/open (non-secret) groups and anonymous viewers get a **public-only teaser** (`public_group` + `public_all` only; absent-meta posts excluded), enforced by an SQL INNER JOIN.
+- **Auth:** Anonymous OR Bearer. Members get the **full** feed (incl. `members_only`), without posts by a member whose suspension is in force *(v1.NEXT, [Posts by a suspended member](#suspended-member-posts))*; non-members of nft/closed/open (non-secret) groups and anonymous viewers get a **public-only teaser** (`public_group` + `public_all` only; absent-meta posts excluded), enforced by an SQL INNER JOIN.
 - **Path:** `id` (int, required — group id, not slug).
 - **Query:** `cursor` (optional, opaque per §1.5) · `limit` (optional, default 20, min 1, max 50) · `hall_feed` (optional, default `main`) ∈ `main|ranked` *(v1.62 — Rank Phase 7, spec §21.3)* — Hall feed-channel selector: `ranked` returns **only** ranked-channel posts (`_bcc_ranked_feed = '1'` INNER JOIN); `main`/absent returns the ordinary feed with ranked posts **excluded** (anti-join) so the channels never double-serve. **Reading the ranked channel is open to everyone** (member/non-member/anon alike — posting is what's gated, on the write side); anything except the literal `ranked` clamps to `main`. On a non-Hall group `ranked` is simply empty (no posts carry the marker outside Halls) — no error.
 - **Response 200:** `CursorEnvelope<FeedItem>` — identical shape to `/feed`: `data = { items: FeedItem[] (§3.3), pagination: { next_cursor, has_more } }`.
@@ -10933,6 +10946,17 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — photo ids are sent as text, and a suspended member's posts leave the feeds
+
+Ships with bcc-trust #1060 (photo ids) and #1062 (suspension). No new route or field.
+
+- **Photo ids are TEXT:** `photo_id` on `POST /posts/photo` (§4.14), each item's `id` on `GET /users/:slug/albums/:album_id/photos` (§4.4) and `pho_id` on `PATCH /photos/{pho_id}/alt` (§4.18). PeepSo's photo ids start at 4000000000000000000, past what a JSON number keeps exact in a browser, so the number form could arrive rounded. Every other id in these answers stays a number.
+  - **`PATCH /photos/{pho_id}/alt`** reads the id from the path only. Zero, or an id past 9223372036854775807, answers `bcc_invalid_request` 400.
+  - **Why this is not a `v2`:** §9 asks for one on a type change. The number form was not usable as an id, and the website reads both forms (bcc-frontend #676), so the correction is made in place.
+- **A suspended member's posts** are in no feed and do not open by link while the suspension lasts, and come back when it ends (§4.3, [Posts by a suspended member](#suspended-member-posts)). The member and site admins still see them. A plain repost of such a post is left out; a quote stays without the original. Comments under other members' posts are not affected. If the suspension cannot be read, the posts are shown.
+  - **`GET /pages/:id/feed`** now also reads past a page whose posts were all left out, as the other feeds do.
+- **Clients:** keep a photo id as text and never convert it to a number. Nothing to change for the suspension rule: it uses the existing 404, `repost_of_unavailable` and paging.
 
 ### v1.312 — 2026-12-22 — behaviour change — photo and GIF captions are sent as plain text
 
