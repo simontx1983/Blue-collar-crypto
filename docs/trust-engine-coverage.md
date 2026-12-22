@@ -149,7 +149,6 @@ above.
 |---|---|---|---|---|
 | `/bcc-trust/v1/endorse` | POST | `endorse-endpoints.endorsePage` | ✅ | Slice E: casts a `kind=vouch` attestation via `AttestationService::cast()`; response shape preserved so `EndorseButton` / `EntityProfile` are unchanged |
 | `/bcc-trust/v1/revoke-endorsement` | POST | `endorse-endpoints.revokeEndorsement` | ✅ | revokes the vouch attestation (`revokeByTarget`) |
-| `/bcc/v1/endorsements/mine`, `/endorsements/mine/stats` | GET | — | ❌ | own-endorsements list; no FE wrapper (the same data is in the user view-model) |
 
 **Impact**: `EndorsementService` is now read-only eligibility
 (`getEndorseEligibility` — auth + self-block + identity-quest + account-age +
@@ -257,7 +256,7 @@ hidden tallies during deliberation, participation strip against caps.
 | Route | Method | Frontend wrapper | Status |
 |---|---|---|---|
 | `/bcc/v1/users/{handle}` | GET | `user-endpoints.getUser` | ✅ |
-| `/bcc/v1/users/{handle}/{reviews,disputes,activity,blog,shift-log}` | GET | `user-activity-endpoints.*`, `blog-endpoints.getUserBlog` | ✅ |
+| `/bcc/v1/users/{handle}/{reviews,disputes,activity,blog}` | GET | `user-activity-endpoints.*`, `blog-endpoints.getUserBlog` | ✅ |
 | `/bcc/v1/users/{handle}/{follows,groups,albums}` | GET | `user-activity-endpoints.*` | ✅ |
 | `/bcc/v1/users/{id}/follow` | POST, DELETE | follow controls (user-activity) | ✅ |
 | `/bcc/v1/me/profile`, `/me/profile/fields`, `/me/profile-prefs` | GET, PATCH | `profile-endpoints`, `profile-fields-endpoints`, `profile-prefs-endpoints` | ✅ |
@@ -294,7 +293,6 @@ The legacy `/me/binder/*` alias routes are removed; the frontend talks to
 | `/bcc/v1/feed/tag` | GET | `getTagFeed` | ✅ | hashtag feed |
 | `/bcc/v1/feed/{id}` | GET | (permalink target) | ✅ | single-activity |
 | `/bcc/v1/feed/cold-start` | GET | `cold-start-endpoints` | ✅ | new-user feed |
-| `/bcc/v1/reactions`, `/reactions/{feed_id}` | POST, DELETE | `reaction-endpoints.setReaction`, `removeReaction` | ✅ | reaction kinds are **`solid`** + **`fire`** (`ReactionTypeRegistry`); `vouch` is the byline attestation toggle, `stand_behind` retired |
 | `/bcc/v1/feed/{id}/stoke` | POST, DELETE | Stoke control (`ReactionRail`) | ✅ | feed-level boost, distinct from reactions |
 | per-user blog tab | GET | `blog-endpoints.getUserBlog` | ✅ | |
 
@@ -306,8 +304,6 @@ The legacy `/me/binder/*` alias routes are removed; the frontend talks to
 |---|---|---|---|---|
 | `/bcc/v1/me/conversations` | GET, POST | `messages-endpoints.listConversations`, `startConversation` | ✅ | `/messages`, ConversationsPanel |
 | `/bcc/v1/me/conversations/{id}/messages` | GET, POST | `getConversation`, `replyInConversation` | ✅ | `/messages/[id]`, MessageComposer |
-| `/bcc/v1/me/conversations/{id}/read` | POST | — | ❌ | wrapper removed 2026-08-14 as dead code — no UI surface called it |
-| `/bcc/v1/me/messages/unread-count` | GET | — | ❌ | header badge now reads the aggregate `/me/badges` payload; the dedicated wrapper was removed 2026-08-14 as dead code |
 | `/bcc/v1/me/messages-prefs` | GET, PATCH | `messages-prefs-endpoints` | ✅ | MessagesPrefsForm |
 
 ---
@@ -342,7 +338,6 @@ The legacy `/me/binder/*` alias routes are removed; the frontend talks to
 | Route | Method | Frontend wrapper | Status | Notes |
 |---|---|---|---|---|
 | `/bcc/v1/me/notifications` | GET | `notifications-endpoints.getNotifications` | ✅ | |
-| `/bcc/v1/me/notifications/unread-count` | GET | — | ❌ | served by the aggregate `/me/badges` payload; the dedicated wrapper was removed 2026-08-14 as dead code |
 | `/bcc/v1/me/notifications/mark-read` | POST | `markNotificationsRead` | ✅ | (was `…/read` in the prior audit) |
 | `/bcc/v1/me/notification-prefs` | GET, PATCH | `notification-prefs-endpoints` | ✅ | |
 | `/bcc/v1/me/push-subscriptions` (+ `/vapid-public-key`, `/{id}`) | GET, POST, DELETE | `push-endpoints.getVapidPublicKey`, `registerPushSubscription` | 🚧 | V2 Phase 1 push; DELETE has no client — `revokePushSubscription` was removed 2026-08-14 as dead code |
@@ -442,7 +437,7 @@ in wp-admin — rendered server-side via `AdminDashboardRepository`.
 | Auth (core + recovery + account mgmt) | ✅ | — |
 | Auth (X / GitHub / fingerprint) | ✅ all | — |
 | Attestations | ✅ cast + revoke + reaffirm + roster | — |
-| Endorsements (vouch alias) | ✅ give + revoke | own-list (`/endorsements/mine`) — V2 |
+| Endorsements (vouch alias) | ✅ give + revoke | own-list — V2 |
 | Voting | 🚧 review-fused only | slim vote, vote reporting, score breakdown — copy-fix / V2 |
 | Disputes | ✅ open + panel + vote + participation + report-user | resolve (admin), health — V2 |
 | Reviews & posts | ✅ full (review/status/blog/photo/gif/alt) | — |
