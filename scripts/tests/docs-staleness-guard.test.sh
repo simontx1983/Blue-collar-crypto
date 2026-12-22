@@ -86,9 +86,9 @@ printf '# Clean\n\nSee [filler](filler-1.md). Code at `bcc-core:src/Log/Logger.p
   > "$R/docs/clean.md"
 OUT="$(run_guard "$R")"; RC=$?
 if [ "$RC" -ne 0 ]; then fail "exit $RC, want 0"; else ok "exit 0"; fi
-if echo "$OUT" | grep -q "^CLEAN: 0 finding"; then ok "reports CLEAN"; else fail "not clean:"; echo "$OUT" | tail -6; fi
+if grep -q "^CLEAN: 0 finding" <<<"$OUT"; then ok "reports CLEAN"; else fail "not clean:"; echo "$OUT" | tail -6; fi
 # ⚠ and it really scanned something
-if echo "$OUT" | grep -qE "Scanned 2[0-9] doc files"; then ok "scanned count non-zero"; else fail "scan count:"; echo "$OUT" | grep Scanned; fi
+if grep -qE "Scanned 2[0-9] doc files" <<<"$OUT"; then ok "scanned count non-zero"; else fail "scan count:"; echo "$OUT" | grep Scanned; fi
 
 # ── 2. broken relative link ──────────────────────────────────────────────
 CASES=$((CASES + 1))
@@ -96,8 +96,8 @@ echo "case 2: a broken relative link is reported"
 R="$TMP/link"; make_root "$R" trees
 printf '# L\n\nSee [gone](does-not-exist.md).\n' > "$R/docs/l.md"
 OUT="$(run_guard "$R")"
-if echo "$OUT" | grep -q "broken-link"; then ok "detected"; else fail "missed"; fi
-if echo "$OUT" | grep -q "does-not-exist.md"; then ok "names the target"; else fail "target not named"; fi
+if grep -q "broken-link" <<<"$OUT"; then ok "detected"; else fail "missed"; fi
+if grep -q "does-not-exist.md" <<<"$OUT"; then ok "names the target"; else fail "target not named"; fi
 
 # ── 3. broken anchor, and a good anchor is NOT reported ──────────────────
 CASES=$((CASES + 1))
@@ -107,7 +107,7 @@ printf '# Target\n\n## Real Heading\n\ntext\n' > "$R/docs/target.md"
 printf '# A\n\n[bad](target.md#no-such-heading) and [good](target.md#real-heading).\n' \
   > "$R/docs/a.md"
 OUT="$(run_guard "$R")"
-if echo "$OUT" | grep -q "broken-anchor"; then ok "bad anchor detected"; else fail "bad anchor missed"; fi
+if grep -q "broken-anchor" <<<"$OUT"; then ok "bad anchor detected"; else fail "bad anchor missed"; fi
 if [ "$(echo "$OUT" | grep -c 'broken-anchor')" = "1" ]; then ok "only the bad one"; else fail "valid anchor also reported"; fi
 
 # ── 4. missing local path, and gitignored paths are filtered ─────────────
@@ -123,10 +123,10 @@ R="$TMP/paths"; make_root "$R" trees
 printf '# P\n\nReal: `scripts/docs-staleness-guard.php`. Gone: `scripts/nope.php`. Ignored: `scripts/out/x.txt`.\n' \
   > "$R/docs/p.md"
 OUT="$(run_guard "$R")"
-if echo "$OUT" | grep -q "scripts/nope.php"; then ok "missing path detected"; else fail "missing path missed"; fi
-if echo "$OUT" | grep -q "scripts/out/x.txt"; then fail "gitignored path reported"; else ok "gitignored path filtered"; fi
-if echo "$OUT" | grep -q "git ignores them by design"; then ok "and says it filtered one"; else fail "no filter note"; fi
-if echo "$OUT" | grep -q "docs-staleness-guard.php"; then fail "existing path reported"; else ok "existing path not reported"; fi
+if grep -q "scripts/nope.php" <<<"$OUT"; then ok "missing path detected"; else fail "missing path missed"; fi
+if grep -q "scripts/out/x.txt" <<<"$OUT"; then fail "gitignored path reported"; else ok "gitignored path filtered"; fi
+if grep -q "git ignores them by design" <<<"$OUT"; then ok "and says it filtered one"; else fail "no filter note"; fi
+if grep -q "docs-staleness-guard.php" <<<"$OUT"; then fail "existing path reported"; else ok "existing path not reported"; fi
 
 # ⚠ The allowlist coupling, pinned. The plain-path prefixes are exactly
 # the ones the umbrella .gitignore re-includes; widen them to a denied
@@ -144,9 +144,9 @@ R="$TMP/repo"; make_root "$R" trees
 printf '# R\n\nGood `bcc-core:src/Log/Logger.php`, gone `bcc-core:src/Log/Nope.php`.\n' \
   > "$R/docs/r.md"
 OUT="$(run_guard "$R")"
-if echo "$OUT" | grep -q "missing-repo-path"; then ok "detected"; else fail "missed"; fi
-if echo "$OUT" | grep -q "bcc-core:src/Log/Nope.php"; then ok "names the citation"; else fail "citation not named"; fi
-if echo "$OUT" | grep -q "SKIPPED"; then fail "said SKIPPED with trees present"; else ok "not skipped"; fi
+if grep -q "missing-repo-path" <<<"$OUT"; then ok "detected"; else fail "missed"; fi
+if grep -q "bcc-core:src/Log/Nope.php" <<<"$OUT"; then ok "names the citation"; else fail "citation not named"; fi
+if grep -q "SKIPPED" <<<"$OUT"; then fail "said SKIPPED with trees present"; else ok "not skipped"; fi
 
 # ── 6. trees ABSENT ⇒ SKIPPED, not findings and not clean ⚠⚠ ────────────
 CASES=$((CASES + 1))
@@ -155,25 +155,25 @@ R="$TMP/notrees"; make_root "$R"
 printf '# R\n\nGone `bcc-core:src/Log/Nope.php` and [deep](../app/public/wp-content/plugins/bcc-trust/x.php).\n' \
   > "$R/docs/r.md"
 OUT="$(run_guard "$R")"
-if echo "$OUT" | grep -q "SKIPPED"; then ok "says SKIPPED"; else fail "no SKIPPED line"; fi
-if echo "$OUT" | grep -q "missing-repo-path"; then fail "false finding with trees absent"; else ok "no false repo:path finding"; fi
-if echo "$OUT" | grep -q "bcc-core not checked out"; then ok "names the missing tree"; else fail "reason not named"; fi
+if grep -q "SKIPPED" <<<"$OUT"; then ok "says SKIPPED"; else fail "no SKIPPED line"; fi
+if grep -q "missing-repo-path" <<<"$OUT"; then fail "false finding with trees absent"; else ok "no false repo:path finding"; fi
+if grep -q "bcc-core not checked out" <<<"$OUT"; then ok "names the missing tree"; else fail "reason not named"; fi
 # ⚠⚠ THE SIBLING-TREE LINK GATE, pinned. This is the fix for the 132
 # false broken links, and the case never asserted it: it only checked that
 # no repo:path finding appeared. Deleting the gate left the harness green.
-if echo "$OUT" | grep -q "broken-link"; then
+if grep -q "broken-link" <<<"$OUT"; then
   fail "a link into an absent sibling tree was reported as broken"
 else
   ok "sibling-tree link not reported as broken"
 fi
 # ...and counted, so "not reported" cannot mean "not noticed".
-if echo "$OUT" | grep -qE "plus [1-9][0-9]* link\(s\)/path\(s\) that resolve into a sibling checkout"; then
+if grep -qE "plus [1-9][0-9]* link\(s\)/path\(s\) that resolve into a sibling checkout" <<<"$OUT"; then
   ok "counted as into-tree"
 else
   fail "into-tree count is zero or missing"
 fi
 # ⚠ and a SKIPPED run must not read as a CI pass
-if echo "$OUT" | grep -q "not a CI pass"; then ok "says a local SKIPPED is not a CI pass"; else fail "missing the CI note"; fi
+if grep -q "not a CI pass" <<<"$OUT"; then ok "says a local SKIPPED is not a CI pass"; else fail "missing the CI note"; fi
 
 # ── 7. cited symbol resolved through the class index ─────────────────────
 CASES=$((CASES + 1))
@@ -181,9 +181,9 @@ echo "case 7: a symbol missing from its class's file is reported"
 R="$TMP/sym"; make_root "$R" trees
 printf '# S\n\n`Logger::warning()` exists. `Logger::vanished()` does not.\n' > "$R/docs/s.md"
 OUT="$(run_guard "$R")"
-if echo "$OUT" | grep -q "missing-symbol"; then ok "detected"; else fail "missed"; fi
-if echo "$OUT" | grep -q "Logger::vanished"; then ok "names the symbol"; else fail "symbol not named"; fi
-if echo "$OUT" | grep -q "Logger::warning"; then fail "existing symbol reported"; else ok "existing symbol not reported"; fi
+if grep -q "missing-symbol" <<<"$OUT"; then ok "detected"; else fail "missed"; fi
+if grep -q "Logger::vanished" <<<"$OUT"; then ok "names the symbol"; else fail "symbol not named"; fi
+if grep -q "Logger::warning" <<<"$OUT"; then fail "existing symbol reported"; else ok "existing symbol not reported"; fi
 
 # ── 8. ambiguity and bare functions are UNCHECKED, not guessed ───────────
 CASES=$((CASES + 1))
@@ -194,15 +194,15 @@ printf '<?php\nclass Logger {}\n' > "$R/app/public/wp-content/plugins/bcc-trust/
 printf '# A\n\n`Logger::vanished()` is ambiguous now. `some_function()` names no file.\n' \
   > "$R/docs/a.md"
 OUT="$(run_guard "$R")"
-if echo "$OUT" | grep -q "missing-symbol"; then fail "guessed an ambiguous class"; else ok "ambiguous class not guessed"; fi
+if grep -q "missing-symbol" <<<"$OUT"; then fail "guessed an ambiguous class"; else ok "ambiguous class not guessed"; fi
 # ⚠ The COUNT, not the label: the old assertion grepped a phrase the
 # summary prints on every run, so it held even when nothing was declined.
-if echo "$OUT" | grep -qE "[1-9][0-9]* ambiguous name"; then
+if grep -qE "[1-9][0-9]* ambiguous name" <<<"$OUT"; then
   ok "the ambiguous name is counted as declined"
 else
   fail "ambiguous count is zero — the duplicate basename was not declined"
 fi
-if echo "$OUT" | grep -qE "[1-9][0-9]* no class in the citation"; then
+if grep -qE "[1-9][0-9]* no class in the citation" <<<"$OUT"; then
   ok "the bare function() is counted as unchecked"
 else
   fail "bare function() not counted"
@@ -220,18 +220,18 @@ OUT="$(run_guard "$R")"
 # foreign-plugin skip swallows every link under the plugins directory --
 # including the four bcc trees -- and a broken link into bcc-trust is never
 # reported. That HIDES findings, which is worse than a false one.
-if echo "$OUT" | grep -q "bcc-trust/app/Nope.php"; then
+if grep -q "bcc-trust/app/Nope.php" <<<"$OUT"; then
   ok "a broken link into a bcc tree is reported"
 else
   fail "a broken link into a bcc tree was swallowed as foreign"
 fi
 # ...while a plugin nothing checks out is counted, not reported.
-if echo "$OUT" | grep -q "peepso-other/x.php"; then
+if grep -q "peepso-other/x.php" <<<"$OUT"; then
   fail "a third-party plugin link was reported as broken"
 else
   ok "third-party plugin link not reported"
 fi
-if echo "$OUT" | grep -qE "[1-9][0-9]* link\(s\) into a plugin nothing checks out"; then
+if grep -qE "[1-9][0-9]* link\(s\) into a plugin nothing checks out" <<<"$OUT"; then
   ok "and counted"
 else
   fail "foreign-plugin count is zero"
@@ -249,29 +249,29 @@ printf '#!/bin/sh\n' > "$R/app/public/wp-content/plugins/bcc-trust/scripts/only-
 printf '# S\n\nbcc-trust has `scripts/only-in-trust.sh`. Work on branch `docs/some-branch`. Gone: `scripts/really-gone.sh`.\n' \
   > "$R/docs/s.md"
 OUT="$(run_guard "$R")"
-if echo "$OUT" | grep -q "scripts/only-in-trust.sh"; then
+if grep -q "scripts/only-in-trust.sh" <<<"$OUT"; then
   fail "a path that exists in a sibling checkout was reported missing"
 else
   ok "sibling-repo path resolved, not reported"
 fi
-if echo "$OUT" | grep -qE "[1-9][0-9]* plain path\(s\) found in a sibling checkout"; then
+if grep -qE "[1-9][0-9]* plain path\(s\) found in a sibling checkout" <<<"$OUT"; then
   ok "and counted"
 else
   fail "sibling-path count is zero"
 fi
-if echo "$OUT" | grep -q "docs/some-branch"; then
+if grep -q "docs/some-branch" <<<"$OUT"; then
   fail "a git branch name was reported as a missing path"
 else
   ok "branch name not reported"
 fi
-if echo "$OUT" | grep -qE "[1-9][0-9]* .docs/.-prefixed branch name"; then
+if grep -qE "[1-9][0-9]* .docs/.-prefixed branch name" <<<"$OUT"; then
   ok "and counted"
 else
   fail "branch-name count is zero"
 fi
 # ⭐ CONTROL: a path that exists nowhere is still reported, so the three
 # exemptions above cannot be satisfied by a rule that reports nothing.
-if echo "$OUT" | grep -q "scripts/really-gone.sh"; then
+if grep -q "scripts/really-gone.sh" <<<"$OUT"; then
   ok "a genuinely missing path is still reported"
 else
   fail "the control path was not reported"
@@ -302,13 +302,13 @@ R="$TMP/fence"; make_root "$R" trees
   printf 'After the block: `scripts/nope-after-fence.php`.\n'
 } > "$R/docs/f.md"
 OUT="$(run_guard "$R")"
-if echo "$OUT" | grep -q "scripts/nope-after-fence.php"; then
+if grep -q "scripts/nope-after-fence.php" <<<"$OUT"; then
   ok "a citation after an over-indented fence is still checked"
 else
   fail "the over-indented fence swallowed the rest of the file"
 fi
 # ...and the block's own contents are still skipped.
-if echo "$OUT" | grep -qE "[1-9][0-9]* line\(s\) inside fenced code"; then
+if grep -qE "[1-9][0-9]* line\(s\) inside fenced code" <<<"$OUT"; then
   ok "the real block's lines are counted as skipped"
 else
   fail "no fenced-line count"
@@ -335,17 +335,17 @@ R3="$TMP/fence-closer"; make_root "$R3" trees
   printf 'After both: `scripts/nope-after-closer.php`.\n'
 } > "$R3/docs/c.md"
 OUT3="$(run_guard "$R3")"
-if echo "$OUT3" | grep -q "scripts/nope-inside-a.php"; then
+if grep -q "scripts/nope-inside-a.php" <<<"$OUT3"; then
   fail "a tilde fence closed a backtick block"
 else
   ok "a tilde fence is content inside a backtick block"
 fi
-if echo "$OUT3" | grep -q "scripts/nope-inside-b.php"; then
+if grep -q "scripts/nope-inside-b.php" <<<"$OUT3"; then
   fail "a shorter backtick run closed a longer block"
 else
   ok "a run shorter than the opener is content"
 fi
-if echo "$OUT3" | grep -q "scripts/nope-after-closer.php"; then
+if grep -q "scripts/nope-after-closer.php" <<<"$OUT3"; then
   ok "a closer of the same character and length does end the block"
 else
   fail "the matching closer did not end the block"
@@ -374,13 +374,13 @@ OUT4="$(run_guard "$R4")"
 # ⭐ THE HIDING DIRECTION, which is the dangerous one: under the mutant the
 # parity is inverted here and this citation falls INSIDE a block, so it
 # vanishes from the report entirely.
-if echo "$OUT4" | grep -q "scripts/nope-after-tagged.php"; then
+if grep -q "scripts/nope-after-tagged.php" <<<"$OUT4"; then
   ok "a tagged fence does not close the block, so later citations are still checked"
 else
   fail "a tagged fence closed the block and the rest of the file was swallowed"
 fi
 # ...and the converse: the line after the tagged fence is still inside.
-if echo "$OUT4" | grep -q "scripts/nope-inside-tagged.php"; then
+if grep -q "scripts/nope-inside-tagged.php" <<<"$OUT4"; then
   fail "a tagged fence closed the block early"
 else
   ok "the line after a tagged fence is still inside the block"
@@ -397,7 +397,7 @@ R2="$TMP/fence-open"; make_root "$R2" trees
   printf 'Gone: `scripts/nope-unreachable.php`.\n'
 } > "$R2/docs/u.md"
 OUT2="$(run_guard "$R2")"
-if echo "$OUT2" | grep -q "unclosed-fence"; then
+if grep -q "unclosed-fence" <<<"$OUT2"; then
   ok "an unclosed fence is reported"
 else
   fail "an unclosed fence was silently tolerated"
@@ -405,7 +405,7 @@ fi
 # ⭐ CONTROL: the citation inside the unclosed block is NOT reported,
 # which is correct -- it is inside a fence - so the finding above is the
 # only way a reader learns the rest of the file went unchecked.
-if echo "$OUT2" | grep -q "scripts/nope-unreachable.php"; then
+if grep -q "scripts/nope-unreachable.php" <<<"$OUT2"; then
   fail "a citation inside the unclosed block was reported"
 else
   ok "the unreachable citation is not reported, so the fence finding is the signal"
@@ -418,12 +418,12 @@ R="$TMP/snap"; make_root "$R" trees
 printf '# AI\n\n**Snapshot:** 2026-01-01\n' > "$R/docs/ai/README.md"
 printf '# CS\n\n**Snapshot:** 2026-11-28\n' > "$R/docs/ai/CURRENT_STATE.md"
 OUT="$(NOW=2026-12-01 DAYS=30 run_guard "$R")"
-if echo "$OUT" | grep -q "stale-snapshot"; then ok "stale one detected"; else fail "stale one missed"; fi
-if echo "$OUT" | grep -q "README.md.*2026-01-01"; then ok "prints the age"; else fail "age not printed"; fi
+if grep -q "stale-snapshot" <<<"$OUT"; then ok "stale one detected"; else fail "stale one missed"; fi
+if grep -q "README.md.*2026-01-01" <<<"$OUT"; then ok "prints the age"; else fail "age not printed"; fi
 if [ "$(echo "$OUT" | grep -c 'stale-snapshot')" = "1" ]; then ok "fresh one not reported"; else fail "fresh one reported too"; fi
 # the threshold is honoured
 OUT2="$(NOW=2026-12-01 DAYS=3650 run_guard "$R")"
-if echo "$OUT2" | grep -q "stale-snapshot"; then fail "threshold ignored"; else ok "threshold honoured"; fi
+if grep -q "stale-snapshot" <<<"$OUT2"; then fail "threshold ignored"; else ok "threshold honoured"; fi
 
 # ── 10. CRLF and LF produce the SAME report ──────────────────────────────
 CASES=$((CASES + 1))
@@ -443,7 +443,7 @@ printf '# C\r\n\r\nGone: `scripts/nope-crlf.php`. See [x](missing-crlf.md#h).\r\
 printf '# C\n\nGone: `scripts/nope-crlf.php`. See [x](missing-crlf.md#h).\n'       > "$R2/docs/c.md"
 OUT="$(run_guard "$R")"
 OUT2="$(run_guard "$R2")"
-if echo "$OUT" | grep -q "scripts/nope-crlf.php"; then ok "CRLF citation detected"; else fail "CRLF citation missed"; fi
+if grep -q "scripts/nope-crlf.php" <<<"$OUT"; then ok "CRLF citation detected"; else fail "CRLF citation missed"; fi
 if [ "$(echo "$OUT" | grep -cE '^  docs/c\.md:')" = "$(echo "$OUT2" | grep -cE '^  docs/c\.md:')" ]; then
   ok "CRLF and LF report the same number of findings"
 else
@@ -456,8 +456,8 @@ echo "case 11: an external link is counted, not fetched or reported"
 R="$TMP/ext"; make_root "$R" trees
 printf '# E\n\n[x](https://example.invalid/definitely-not-there)\n' > "$R/docs/e.md"
 OUT="$(run_guard "$R")"
-if echo "$OUT" | grep -q "1 external link(s) counted, never fetched"; then ok "counted"; else fail "not counted:"; echo "$OUT" | grep Scanned; fi
-if echo "$OUT" | grep -q "example.invalid"; then fail "reported an external link"; else ok "not reported"; fi
+if grep -q "1 external link(s) counted, never fetched" <<<"$OUT"; then ok "counted"; else fail "not counted:"; echo "$OUT" | grep Scanned; fi
+if grep -q "example.invalid" <<<"$OUT"; then fail "reported an external link"; else ok "not reported"; fi
 
 # ── 12. a truncated tree EXITS 1 ⚠⚠ ─────────────────────────────────────
 CASES=$((CASES + 1))
@@ -466,8 +466,8 @@ R="$TMP/empty"; mkdir -p "$R/scripts/docs" ; cp "$GUARD" "$R/scripts/docs-stalen
 mkdir -p "$R/docs"; printf '# One\n' > "$R/docs/one.md"
 OUT="$(run_guard "$R")"; RC=$?
 if [ "$RC" -eq 1 ]; then ok "exit 1"; else fail "exit $RC, want 1"; fi
-if echo "$OUT" | grep -q "refusing to report on an incomplete tree"; then ok "says why"; else fail "no reason given"; fi
-if echo "$OUT" | grep -q "^CLEAN"; then fail "reported CLEAN on an empty tree"; else ok "did not report clean"; fi
+if grep -q "refusing to report on an incomplete tree" <<<"$OUT"; then ok "says why"; else fail "no reason given"; fi
+if grep -q "^CLEAN" <<<"$OUT"; then fail "reported CLEAN on an empty tree"; else ok "did not report clean"; fi
 
 # ── 13. report mode exits 0 with findings; --strict exits 1 ──────────────
 CASES=$((CASES + 1))
@@ -486,7 +486,7 @@ R="$TMP/marker"; make_root "$R" trees
 printf '# M\n\nIllustrative: `Logger::resolveX()` is a stand-in. <!-- docs-guard: placeholder -->\nReal citation: `Logger::alsoGone()` on the NEXT line.\n' \
   > "$R/docs/m.md"
 OUT="$(run_guard "$R")"
-if echo "$OUT" | grep -q "Logger::resolveX"; then
+if grep -q "Logger::resolveX" <<<"$OUT"; then
   fail "the annotated span was still reported"
 else
   ok "annotated span not reported"
@@ -495,24 +495,24 @@ fi
 # make it file-scoped) and this assertion goes quiet — one annotation would
 # then excuse every citation after it. That is the quiet-silencer shape the
 # fence bug had, and it is worse than no marker at all.
-if echo "$OUT" | grep -q "Logger::alsoGone"; then
+if grep -q "Logger::alsoGone" <<<"$OUT"; then
   ok "the unannotated span on the next line is still reported"
 else
   fail "the annotation leaked past its own line"
 fi
 # ⚠ An excuse that does not appear in the output is indistinguishable from
 # a check that was never written.
-if echo "$OUT" | grep -qE "[1-9][0-9]* symbol span\(s\) excused by an in-doc"; then
+if grep -qE "[1-9][0-9]* symbol span\(s\) excused by an in-doc" <<<"$OUT"; then
   ok "the excuse is counted on its own line"
 else
   fail "an annotation silenced a span without appearing in the output"
 fi
-if echo "$OUT" | grep -qE "[1-9][0-9]* annotated placeholder"; then
+if grep -qE "[1-9][0-9]* annotated placeholder" <<<"$OUT"; then
   ok "and attributed in the breakdown"
 else
   fail "the breakdown does not attribute the annotation"
 fi
-if echo "$OUT" | grep -q "UNATTRIBUTED"; then
+if grep -q "UNATTRIBUTED" <<<"$OUT"; then
   fail "the not-checked breakdown stopped summing"
 else
   ok "the breakdown still sums"
@@ -525,12 +525,12 @@ R="$TMP/markerlink"; make_root "$R" trees
 printf '# ML\n\n[x](./gone.md) beside `Logger::nope()`. <!-- docs-guard: placeholder -->\n' \
   > "$R/docs/ml.md"
 OUT="$(run_guard "$R")"
-if echo "$OUT" | grep -q "gone.md"; then
+if grep -q "gone.md" <<<"$OUT"; then
   ok "a broken link on an annotated line is still reported"
 else
   fail "the annotation excused a broken link"
 fi
-if echo "$OUT" | grep -q "Logger::nope"; then
+if grep -q "Logger::nope" <<<"$OUT"; then
   fail "the annotated symbol span was reported"
 else
   ok "the symbol span on that line is excused"
@@ -546,17 +546,17 @@ OUT="$(run_guard "$R")"
 # ⚠ FAIL-CLOSED on the marker itself. A typo in an annotation must not
 # silence a citation: the quiet direction is the dangerous one, so an
 # unknown value is simply not a marker.
-if echo "$OUT" | grep -q "Logger::stillGone"; then
+if grep -q "Logger::stillGone" <<<"$OUT"; then
   ok "a misspelt value does not excuse"
 else
   fail "a misspelt annotation silenced a citation"
 fi
-if echo "$OUT" | grep -q "Logger::alsoStillGone"; then
+if grep -q "Logger::alsoStillGone" <<<"$OUT"; then
   ok "a valueless marker does not excuse"
 else
   fail "a valueless annotation silenced a citation"
 fi
-if echo "$OUT" | grep -qE "[1-9][0-9]* annotated placeholder"; then
+if grep -qE "[1-9][0-9]* annotated placeholder" <<<"$OUT"; then
   fail "an unknown value was counted as a placeholder"
 else
   ok "nothing was counted as excused"
@@ -574,19 +574,19 @@ OUT="$(run_guard "$R")"
 # (`stripos($hay, $member) === false`): "warn" is inside "warning", and
 # stripos ignores case. The failure direction was to MISS drift, so these
 # two assertions are the whole point of the exact match.
-if echo "$OUT" | grep -q "Logger::warn is not in"; then
+if grep -q "Logger::warn is not in" <<<"$OUT"; then
   ok "a prefix of a real member is reported"
 else
   fail "a prefix of a real member was satisfied by the longer name"
 fi
-if echo "$OUT" | grep -q "Logger::WARNING is not in"; then
+if grep -q "Logger::WARNING is not in" <<<"$OUT"; then
   ok "a wrong-case member is reported"
 else
   fail "a wrong-case member was satisfied case-insensitively"
 fi
 # ⚠ THE CONTROL. Without it, "always report" passes both assertions above
 # and the guard becomes noise on every correct citation in the corpus.
-if echo "$OUT" | grep -q "Logger::warning is not in"; then
+if grep -q "Logger::warning is not in" <<<"$OUT"; then
   fail "the real member was reported — exact matching is too strict"
 else
   ok "the real member is still accepted"
@@ -601,7 +601,7 @@ printf '# U\n\n`Hollow::anything()` names a file we cannot read.\n' > "$R/docs/u
 OUT="$(run_guard "$R")"
 # ⚠ A finding drawn from a file that was never read would be a confident
 # wrong answer, so the guard declines...
-if echo "$OUT" | grep -q "Hollow::anything"; then
+if grep -q "Hollow::anything" <<<"$OUT"; then
   fail "reported a finding from a file it could not read"
 else
   ok "declines rather than guessing"
@@ -609,12 +609,12 @@ fi
 # ...but ⭐ it must not count as CHECKED either, which is what the old
 # `$hay !== ''` guard did: the "symbols checked" total silently included
 # files that were never read.
-if echo "$OUT" | grep -qE "[1-9][0-9]* unreadable file"; then
+if grep -qE "[1-9][0-9]* unreadable file" <<<"$OUT"; then
   ok "counted with a reason"
 else
   fail "an unreadable file was not attributed in the breakdown"
 fi
-if echo "$OUT" | grep -q "UNATTRIBUTED"; then
+if grep -q "UNATTRIBUTED" <<<"$OUT"; then
   fail "the not-checked breakdown stopped summing"
 else
   ok "the breakdown still sums"
