@@ -77,7 +77,7 @@ run() {
   RC=$?
 }
 
-has()  { printf '%s\n' "$OUT" | grep -qF -- "$1"; }
+has()  { grep -qF -- "$1" <<<"$OUT"; }
 
 # ── contract-parity fixtures ─────────────────────────────────────────────
 # contract_root <name> <contract-body> <php-body>

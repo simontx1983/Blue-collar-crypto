@@ -59,7 +59,7 @@ replace() {
   ' "$2" "$3" "$4")
 }
 
-has()  { printf '%s\n' "$OUT" | grep -qF -- "$1"; }
+has()  { grep -qF -- "$1" <<<"$OUT"; }
 
 # run_strict <root> <args...>: like run, with every PHP notice enabled and
 # stderr kept apart in ERR, so a test can require that there is none.
@@ -404,7 +404,7 @@ OUT="$(cd "$R" && php -d error_reporting=-1 -d display_errors=1 -d auto_prepend_
 RC=$?
 ERR="$(cat "$TMP/stderr")"
 check "a PHP notice goes to stderr and --json stays valid" \
-  '[ "$RC" -eq 0 ] && json_ok && printf "%s" "$ERR" | grep -qF "impact-test-notice"'
+  '[ "$RC" -eq 0 ] && json_ok && grep -qF "impact-test-notice" <<<"$ERR"'
 
 # glob('*.ts') also returns a directory named like a module.
 R="$(new_root dir-named-ts)"
