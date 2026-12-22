@@ -2784,6 +2784,25 @@ Anonymous-friendly hashtag feed — the hot feed narrowed to a single tag.
 - **Cache:** `Cache-Control: private, max-age=15`; `Vary: Authorization, Cookie`
 - **Mapping:** Same `FeedRankingService` single brain (§F3) as `/feed/hot` — identical visibility gates (caution/risky shadow-limit, moderation hide, non-open group exclusion at the anonymous posture, the global `public_all` visibility gate, and *(v1.316)* the suspension rule, [Posts by a suspended member](#suspended-member-posts)). The candidate set is then narrowed to posts that carry `#<tag>` as a **whole word**, by PeepSo's own predicate (`PeepSo::hashtags_query_where`: content wrapped in spaces, tab/CR/LF/NBSP read as spaces, `LIKE '% #<tag> %'`, case-insensitive). It is the same predicate the public trending recount uses (`GET /hashtags/trending`), so the feed lists exactly the posts a tag's trending count counts. `#eth` does not match `#ethereum` or `#eth2`, and a tag followed directly by punctuation (`#eth.`) matches in neither (since v1.126; previously a bare substring `LIKE '%#<tag>%'`). The narrowing predicate can only remove posts from the gated set. ⚠ That gated set is read **as the viewer** (the §F-02 per-post gate gets the real viewer id), so for a **signed-in** viewer it is wider than `/feed/hot`'s anonymous one in exactly three ways: the viewer's **own** restricted posts (F-269), members-only posts (level 20, e.g. by an author whose `profile_visibility` is `members`) by any member, and friends-only posts (level 30) by the viewer's friends. Nothing at level 40 (`private`) by anyone else appears. The friend list is **empty in production today** (the peepso-friends plugin is not installed), so in practice no other member's friends-only post appears; the rule is stated for when a friend graph exists. For an anonymous viewer the gated set is `/feed/hot`'s exactly. *(Corrected in v1.180: this entry used to say the tag feed never surfaces a post `/feed/hot` would not, which was not true for a signed-in viewer.)*
 
+#### `GET /bcc/v1/articles`
+
+Every member's articles in one list, newest first *(v1.317)*.
+
+- **Auth:** Anonymous OR Bearer
+- **Query:** `cursor` (optional, opaque), `limit` (optional, 1 to 20, default 20; a number outside that range is refused, not clamped)
+- **Response 200:** `CursorEnvelope<FeedItem>`, as `/feed`. Every item is a `blog_excerpt` with `body.full_text: ""`; the text is on the article's own page (`GET /feed/:id`). No total count.
+- **Who is listed:** the rules of `scope=for_you`, plus:
+  - an article in a group only when it was marked public to everyone;
+  - not the accounts staff keep off public surfaces, as on `/feed/hot`;
+  - not the articles of a member who switched Blogs off on their profile (`show_blogs_on_profile`), for any reader, that member and admins included;
+  - an author's profile level applies to every reader, admins included.
+- **Search opt-out:** members who asked to stay out of search engines are listed. Their article pages answer `indexable: false`, and a sitemap must leave them out.
+- **Short pages:** a page can hold fewer than `limit` items, and none, while `has_more` is `true`. Follow `next_cursor`; don't read an empty page as the end.
+- **Errors:** `bcc_invalid_request` 400 (`limit` out of range, unknown `cursor`), `bcc_unavailable` 503 when the articles, the Blogs switches, the accounts staff keep off public surfaces, or a list under "Feed read failure" could not be read. A suspension that can't be read shows the post, as on every feed.
+- **Rate limit:** none route-specific
+- **Cache:** `Cache-Control: private, max-age=15` · `Vary: Authorization, Cookie`, signed-out readers included. A client may share the signed-out answer between signed-out readers only.
+- **Mapping:** `ArticlesEndpoint` → `FeedRankingService::getArticles`
+
 #### `GET /bcc/v1/feed/:id`
 
 Single-activity permalink read (v1.33 backfill — shipped with the post-detail page). Backs the post-detail page and shared links. Two sibling route patterns share one handler, and their input domains are disjoint by construction so neither collides with the other or with `/feed/hot` / `/feed/tag`:
@@ -2817,7 +2836,7 @@ Single-activity permalink read (v1.33 backfill — shipped with the post-detail 
 
 #### Feed read failure (v1.188)
 
-<a id="feed-read-failure-vnext"></a>Applies to every route that reads a feed: `GET /feed`, `/feed/hot`, `/feed/tag`, `/feed/:id` (numeric and shortcode), `/groups/:id/feed`, `/pages/:id/feed`, `/users/:handle/activity`, `/users/:handle/blog` *(v1.197)* and `/feed/cold-start`. On `/feed/cold-start` the reads covered are the `hot_posts` block and, *(v1.197)*, each listed operator's `recent_action`.
+<a id="feed-read-failure-vnext"></a>Applies to every route that reads a feed: `GET /feed`, `/feed/hot`, `/feed/tag`, `/feed/:id` (numeric and shortcode), `/groups/:id/feed`, `/pages/:id/feed`, `/users/:handle/activity`, `/users/:handle/blog` *(v1.197)*, `/articles` *(v1.317)* and `/feed/cold-start`. On `/feed/cold-start` the reads covered are the `hot_posts` block and, *(v1.197)*, each listed operator's `recent_action`.
 
 - **When:** the database read that finds the page's posts did not run (a dropped connection, a failed query). Before v1.188 that answered **200 with `items: []`** (or **404** on a permalink), which a client could not tell from "nobody has posted".
 - *(v1.216)* **Also when** a list that a signed-in viewer's reads exclude could not be read: the viewer's §K1 block lists (who they block, who blocks them), or the §K1-C moderation-hidden list when no last-known-good copy of it exists. On `/feed/:id`'s shortcode route, also when the code lookup did not run. Before v1.216 a failed block read answered **200 with `items: []`** (or **404** on a permalink), and a hidden list with no last-good copy was a **500**. On `/feed/hot` the hidden list is read for anonymous readers too; the block lists are read only for a signed-in reader, so an anonymous reader is never failed by them.
@@ -10830,6 +10849,14 @@ Ships with bcc-trust #1066. No route or status change.
 - **Every read of an article** has the new key `body.reading_minutes`; the author's edit read (`GET /posts/:id`) has it at the top level.
 - **Unchanged:** feeds, group feeds, quotes and notifications send no article text.
 - **Clients:** show the text when `full_text` isn't empty, otherwise the summary. Treat both new keys as optional until the server that sends them is live.
+
+### v1.317 — 2026-12-22 — additive — every member's articles in one list
+
+Ships with bcc-trust #1071. Needs the bcc-core release that has bcc-core #232; on an older one the route answers `bcc_unavailable` 503.
+
+- **New route `GET /articles`** (§4.3): public, newest first, `cursor` and `limit` (1 to 20). Items are the usual `blog_excerpt` FeedItem, as summaries.
+- **Who is listed:** the rules of the feeds. Also left out: accounts staff keep off public surfaces, and members who switched Blogs off. Members who opted out of search engines are listed.
+- **Unchanged:** every other route.
 
 ### v1.316 — 2026-12-22 — behaviour change — photo ids are sent as text, and a suspended member's posts leave the feeds
 
