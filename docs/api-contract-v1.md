@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.312 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.313 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -3216,10 +3216,11 @@ The member's PeepSo photo albums (§3.1 Photos tab → Albums sub-tab), privacy-
   }
   ```
   No pagination block. `privacy` ∈ `public|site_members|friends_only|only_me`; `privacy_label` server-rendered (§A2). `cover_url` is `""` when unresolvable. System-album titles remapped to BCC vocabulary ("Stream Photos" → "Floor Photos").
-- **Errors:** `bcc_not_found` (slug missing) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.91)*.
+- **Photo audience** *(v1.313)*: Each photo follows the audience of the post it came from, as the profile's Activity and Blog tabs apply it; `photo_count` and `cover_url` cover only the photos this viewer may see, and the owner sees every photo. When that audience cannot be read, every viewer except the owner gets `bcc_unavailable` **503**, `private, no-store`, never an empty or shorter album.
+- **Errors:** `bcc_not_found` (slug missing) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.91)* · `bcc_unavailable` **503** — the photos or their audience could not be read (retryable, `private, no-store`) *(v1.313)*.
   - ⚠ **Two layers, and only the outer one 403s.** The PROFILE gate refuses the whole route when the owner's `profile_visibility` does not admit the viewer. Per-ALBUM visibility is unchanged: albums the viewer cannot see are still **silently filtered, never 403**. So "never 403" remains true of album-level access and is no longer true of the route as a whole.
 - **Cache:** `Cache-Control: private, max-age=30` + `Vary: Authorization, Cookie` *(Vary since v1.166 — the list is filtered for the viewer, so a browser must not serve one member's copy to the next member who signs in on it)*
-- **Mapping:** `PeepSoAlbumRepository::getAlbumsByOwner` filtered through `PeepSoAlbumAccess::canView` (+ `PeepSoFriendGate`); cover via `PhotoRepository::resolvePhotoUrl`. Handler `UserAlbumsEndpoint::getList` (route `UserAlbumsEndpoint.php:54`).
+- **Mapping:** `PeepSoAlbumRepository::getAlbumsByOwner` filtered through `PeepSoAlbumAccess::canView` (+ `PeepSoFriendGate`); photo audience via `PeepSoAlbumAccess::visibleSourcePostIds` *(v1.313)*; cover via `PhotoRepository::resolvePhotoUrl`. Handler `UserAlbumsEndpoint::getList` (route `UserAlbumsEndpoint.php:54`).
 
 #### `GET /bcc/v1/users/:slug/albums/:album_id/photos`
 
@@ -3235,10 +3236,11 @@ Photos inside a single album (§3.1 Photos drill-down). Album access is re-check
   }
   ```
   No pagination block. `photo_url` is `""` when unresolvable (S3 fallback). `source_post` is `{ id, url }` deep-linking the parent post, or `null`.
-- **Errors:** `bcc_not_found` — slug missing, `album_id` ≤ 0, album not owned by the user, OR album exists but viewer lacks access (all collapse to one 404 message to avoid leaking existence) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.91)*
+- **Photo audience** *(v1.313)*: Each photo follows the audience of the post it came from, as the profile's Activity and Blog tabs apply it; `photo_count` and `cover_url` cover only the photos this viewer may see, and the owner sees every photo. When that audience cannot be read, every viewer except the owner gets `bcc_unavailable` **503**, `private, no-store`, never an empty or shorter album.
+- **Errors:** `bcc_not_found` — slug missing, `album_id` ≤ 0, album not owned by the user, OR album exists but viewer lacks access (all collapse to one 404 message to avoid leaking existence) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.91)* · `bcc_unavailable` **503** — the photos or their audience could not be read (retryable, `private, no-store`) *(v1.313)*
   - ⚠ **The 404-collapse is deliberately NOT extended to the profile gate, and the distinction is the point.** ALBUM existence must not leak, so every album-level failure stays a 404. PROFILE existence is already public (the member directory and the slug resolver both expose it), so the profile gate answers 403 — consistent with `GET /users/:handle` — and tells the frontend to render "this profile is private" instead of "no such person". Different objects, different disclosure rules.
 - **Cache:** `Cache-Control: private, max-age=30` + `Vary: Authorization, Cookie` *(Vary since v1.166 — the list is filtered for the viewer, so a browser must not serve one member's copy to the next member who signs in on it)*
-- **Mapping:** `PeepSoAlbumRepository::findOneByIdAndOwner` → `PeepSoAlbumAccess::canView` → `PhotoRepository::findByAlbumId`; per-photo URL via `PhotoRepository::resolvePhotoUrl`. Handler `UserAlbumPhotosEndpoint::getList` (route `UserAlbumPhotosEndpoint.php:52`).
+- **Mapping:** `PeepSoAlbumRepository::findOneByIdAndOwner` → `PeepSoAlbumAccess::canView` → `PhotoRepository::findByAlbumId`; photo audience via `PeepSoAlbumAccess::visibleSourcePostIds` *(v1.313)*; per-photo URL via `PhotoRepository::resolvePhotoUrl`. Handler `UserAlbumPhotosEndpoint::getList` (route `UserAlbumPhotosEndpoint.php:52`).
 
 ### 4.5 Watching
 
@@ -8113,19 +8115,19 @@ Watchers-tab data plane — people watching this entity. Offset-paginated to mat
 
 #### `GET /bcc/v1/creators/:slug/gallery`
 
-Paginated NFT collection gallery for a creator page (`/c/[slug]`). **Supersedes the §8 "deferred" note** — this endpoint is fully wired in V1, registered, and consumed by `useCreatorGallery`. Stale-while-revalidate: reads the cached/paginated rows immediately and, if the visible page has any expired row (or the creator is never-indexed but has wallets), dispatches one rate-limited (5-min per-post transient) async refresh.
+Paginated NFT collection gallery for a creator page (`/c/[slug]`). **Supersedes the §8 "deferred" note** — this endpoint is fully wired in V1, registered, and consumed by `useCreatorGallery`. Read-only: it returns the stored rows and never starts a refresh; the four-hourly `bcc_refresh_collections` cron refreshes them *(corrected in v1.313)*.
 
 - **Auth:** Anonymous OR Bearer (response currently viewer-agnostic).
-- **Path:** `slug` — `[A-Za-z0-9][A-Za-z0-9_-]{0,99}`, resolves to a `peepso-page` with `_bcc_page_type = nft` (numeric slug → ID lookup).
+- **Path:** `slug` — `[A-Za-z0-9][A-Za-z0-9_-]{0,99}`, resolves to a published `peepso-page` with `_bcc_page_type = nft` that a signed-out visitor may see (numeric slug → ID lookup, same check) *(v1.313)*.
 - **Query:** `page` (default 1, **max 20** — over → 400) · `per_page` (default 12, max 50, over clamps) · `sort` ∈ `total_volume`(default)`|floor_price|unique_holders|total_supply|collection_name`
 - **Response 200:**
   ```json
   { "items": [ { "id": 88, "contract_address": "0xbc4c…f13d", "chain_slug": "ethereum", "chain_name": "Ethereum", "name": "Bored Apes", "image_url": "https://…", "image_fallback_url": null, "total_supply": 10000, "floor_price_label": "12.34 ETH", "total_volume_label": "987.7K ETH volume", "unique_holders_label": "5,421 holders", "explorer_url": "https://etherscan.io/address/0xbc4c…f13d" } ], "pagination": { "page": 1, "per_page": 12, "total": 7, "total_pages": 1, "has_more": false }, "is_stale": false, "last_refreshed_at": "2026-06-09T18:02:11Z" }
   ```
-  Per §A2, floor/volume/holders are **pre-formatted display strings** (render verbatim, no `Intl.NumberFormat` in TS); each `null` when missing/zero. `name` falls back to a truncated contract; `image_url`/`explorer_url`/`total_supply` nullable. `is_stale` true when the visible page has an expired row (refresh already dispatched). `last_refreshed_at` is the newest `fetched_at` across the page (`null` when empty). V1 fetcher coverage: ETH + Solana; other chains return empty arrays ("Coming soon").
-- **Errors:** `bcc_invalid_request` 400 (empty slug or `page > 20`) · `bcc_not_found` 404 (slug not an `nft` page)
+  Per §A2, floor/volume/holders are **pre-formatted display strings** (render verbatim, no `Intl.NumberFormat` in TS); each `null` when missing/zero. `name` falls back to a truncated contract; `image_url`/`explorer_url`/`total_supply` nullable. `is_stale` true when the visible page has an expired row, or when the creator has wallets but no stored collections yet; it does not mean a refresh was started. `last_refreshed_at` is the newest `fetched_at` across the page (`null` when empty). V1 fetcher coverage: ETH + Solana; other chains return empty arrays ("Coming soon").
+- **Errors:** `bcc_invalid_request` 400 (empty slug or `page > 20`) · `bcc_not_found` 404 "Creator not found." for any address, slug or id, that isn't a published creator page a signed-out visitor may see; the same for every viewer, because the answer is cached as public *(v1.313)*
 - **Cache:** `Cache-Control: public, max-age=30, stale-while-revalidate=60`.
-- **Mapping:** `CreatorGalleryEndpoint::handle` (route `CreatorGalleryEndpoint.php:80`) → `CollectionService::getForProject` → per-row `shapeRow` (§A2) → staleness sweep → `maybeDispatchRefresh`. FE `creator-gallery-endpoints.ts:getCreatorGallery`.
+- **Mapping:** `CreatorGalleryEndpoint::handle` (route `CreatorGalleryEndpoint.php:80`) → `CollectionService::getForProject` → per-row `shapeRow` (§A2) → staleness flag. FE `creator-gallery-endpoints.ts:getCreatorGallery`.
 
 ### 4.30 Disputes (file / community vote) & received endorsements
 
@@ -8155,6 +8157,7 @@ List the active votes on a page so the owner can pick which downvote to dispute.
   ```json
   { "data": [ { "id": 9912, "voter_name": "Dale R.", "vote_type": "downvote", "weight": 1.25, "reason": "", "date": "2026-05-15 14:23:47", "already_disputed": false } ], "_meta": {...} }
   ```
+  Names *(v1.313)*: `voter_name` follows the member's "Hide my real name" setting. It is `@handle` where the member hides their name or the setting can't be read (a member still sees their own name); the plain handle, without `@`, where the stored name is a sign-in name. `"Unknown"` when the member no longer exists or can't be read.
   `vote_type` ∈ `upvote|downvote`; `weight` 2dp; `date` UTC datetime or `null`; `already_disputed` from `DisputeRepository::getDisputedVoteIds`.
 - **Errors:** `forbidden` 403 (not owner/admin) · `trust_service_unavailable` 503
 - **Cache:** `no-store`. **Headers:** `X-WP-Total`, `X-WP-TotalPages`.
@@ -8170,6 +8173,7 @@ The disputes the caller has filed (page-owner view). Offset-paginated via header
   ```json
   { "data": [ { "id": 41, "vote_id": 9912, "page_id": 5521, "page_title": "Stakecito", "voter_name": "Dale R.", "reporter_name": "Owner", "reason": "…", "evidence_url": "", "status": "reviewing", "created_at": "…", "resolved_at": null } ], "_meta": {...} }
   ```
+  Names *(v1.313)*: `voter_name` and `reporter_name` each follow the member's "Hide my real name" setting. Each is `@handle` where the member hides their name or the setting can't be read (a member still sees their own name); the plain handle, without `@`, where the stored name is a sign-in name. When the member no longer exists or can't be read, `voter_name` is `"Unknown"` and `reporter_name` is `null`.
   `status` ∈ `reviewing|accepted|rejected|dismissed|timeout_no_quorum` (`timeout_no_quorum` is the Inconclusive terminal). The panel-era `accepts`/`rejects`/`panel_size`/`my_decision` fields are GONE — outcome is carried by `status`, and the closed tally is served **exclusively** by `GET /disputes/:id/vote` after close.
 - **Errors:** `forbidden` 403 (`page_id` for a page the caller doesn't own / isn't admin)
 - **Cache:** `no-store`. **Headers:** `X-WP-Total`, `X-WP-TotalPages`.
@@ -10934,6 +10938,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
+### v1.313 — 2026-12-22 — behaviour change — albums, the creator gallery and the dispute lists follow the site's audience and name rules
+
+Ships with bcc-trust #1059 and #1058. No change to a route, its parameters, a field or a type.
+
+- **Albums (#1059):** `GET /users/:slug/albums` and `GET /users/:slug/albums/:album_id/photos` (§4.4) show each photo to the audience of the post it came from. `photo_count` and `cover_url` count only what the viewer may see; the owner sees every photo. When the photos or that audience can't be read, everyone except the owner gets `bcc_unavailable` 503, which is new on both routes.
+- **Creator gallery (#1058):** `GET /creators/:slug/gallery` (§4.29) answers the existing `bcc_not_found` 404 for any address, slug or id, that isn't a published creator page a signed-out visitor may see. The answer is the same for every viewer, and the `Cache-Control` header is unchanged.
+- **Dispute lists (#1058):** the names in `GET /disputes/votes/:page_id` and `GET /disputes/mine` (§4.30) follow each member's "Hide my real name" setting, as on the rest of the site.
+- **Text corrected:** §4.29 still said that reading the gallery dispatches a refresh. It doesn't: `is_stale` describes the stored rows, and the four-hourly cron refreshes them.
+- **Clients:** treat the 503 on the two album routes as "try again", not as an empty album; the website already does. Nothing else to change.
+
 ### v1.312 — 2026-12-22 — behaviour change — photo and GIF captions are sent as plain text
 
 Ships with bcc-trust #1057. No change to a route, a parameter or a payload's shape.
@@ -13488,7 +13502,8 @@ the owner, on every per-user surface.
     guard covers two routes in each case.
 - **Not changed:** `GET /creators/:slug/gallery` stays `public` and **ungated**.
   A creator is a published NFT page, not a person's profile, so profile
-  visibility does not reach it.
+  visibility does not reach it. *(v1.313: the route now applies the page's own
+  visibility, as a signed-out visitor sees it; see §4.29.)*
 - 📌 **Erratum fixed in passing:** the `/users/:handle/shift-log` block carried
   **two** `**Errors:**` lines listing different sets. Folded into one.
 - ⚠ **Coordination:** the 403s and the header changes arrive with bcc-trust
