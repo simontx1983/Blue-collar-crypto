@@ -6,13 +6,14 @@ A standing set of agent roles that keeps BCC reliable, fast and maintainable. Th
 
 | Role | Definition | Finding prefix | Owns |
 |---|---|---|---|
-| Lead (coordinator) | the main session | – | backlog, assignment, merges, reports to the owner |
+| Lead (coordinator) | the main session | – | **file claims: no two agents edit the same files**; backlog, assignment, reports to the owner |
 | Code quality and architecture | `code-quality-auditor` | CQ | duplication, dead code, boundaries, contract drift |
 | Performance and scalability | `performance-engineer` | PF | browser to database, baselines, before/after figures |
 | QA and integration | `qa-engineer` | QA | whether real journeys work; confirms fixes |
 | Errors and reliability | `reliability-engineer` | RL | Sentry, error causes, monitoring gaps |
 | Cloudflare and infrastructure | `infrastructure-engineer` | IN | DNS, edge, caching layers, hosting limits |
-| Independent review | `independent-reviewer` | – | challenges findings and changes |
+| Independent review | `independent-reviewer` | – | challenges findings and changes; passes approved work to ops |
+| Ops | a session the owner opens | – | merges approved work and runs releases, each with the approvals in [HANDOFF.md](HANDOFF.md) |
 
 Building is done by `backend-implementer` and `frontend-implementer`. The rules in [HANDOFF.md](HANDOFF.md) (roles, approval gates, review format) apply unchanged.
 
@@ -23,10 +24,11 @@ Building is done by `backend-implementer` and `frontend-implementer`. The rules 
 3. **Audits are read-only.** No edits outside your own report, no commits, no messages on PRs.
 4. **Live site:** only the signed-out GETs a visitor could make, about one a second. Never a load test, a form, a sign-up or an `Authorization` header. Staging shares its database connection limit with the live site, so go gently there too.
 5. **No secrets or member data** in output, reports or commands. Read setting *names*, never values.
-6. **One heavy local job at a time**, agreed with the lead.
-7. **A zero result needs a positive control.** Show that the search can find something before you call code dead or a problem absent.
-8. **"It's fine" is a valid finding** when you can show it. Don't invent work.
-9. Never bypass a refusal. Report it to the lead.
+6. **Edit only the files the lead has claimed for you.** Need another one? Ask first. The lead checks the claims, every open PR and the live worktrees before granting it.
+7. **One heavy local job at a time**, agreed with the lead.
+8. **A zero result needs a positive control.** Show that the search can find something before you call code dead or a problem absent.
+9. **"It's fine" is a valid finding** when you can show it. Don't invent work.
+10. Never bypass a refusal. Report it to the lead.
 
 ## Finding format
 
@@ -46,6 +48,8 @@ Building is done by `backend-implementer` and `frontend-implementer`. The rules 
 2. Roles investigate in parallel and write one report each. They message each other directly when their work overlaps.
 3. `independent-reviewer` tries to disprove every P0 and P1 before it reaches the owner.
 4. The lead merges duplicates into the backlog and ranks it.
-5. Each fix: confirm the problem, take a baseline, smallest fix, targeted tests, independent review, then a re-check of the original problem by a role that didn't build it.
+5. Each fix: file claim, confirm the problem, take a baseline, smallest fix, targeted tests, draft PR.
+6. The lead sends the PR to the review agent. Once approved, the review agent sends it to ops with the PR number and head SHA. Ops runs the merge gate and merges (decision R19).
+7. A role that didn't build the fix re-checks the original problem, and the lead releases the claim.
 
 **The backlog and the audit reports are private** (`.claude/handoffs/engineering-team/`, gitignored), because this repo is public and findings can include security detail. Work in flight still goes in [CURRENT_STATE.md](CURRENT_STATE.md).

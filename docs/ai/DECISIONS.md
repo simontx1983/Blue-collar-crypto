@@ -137,6 +137,7 @@ This page is a decision log assembled on 2026-11-25. It draws on:
 | R16 | One pass per page: scan the whole page, list every fix, then one PR, one review round and one question to the owner | 2026-12-16 | Strings of one-line PRs cost a full review and test round each | owner ruling; [HANDOFF.md](HANDOFF.md) |
 | R17 | Small frontend repairs with no new wording, look or behaviour go live after the required reviews (R18) and green tests without asking the owner, who is told afterwards. Anything members would see needs the owner's yes first. R10 is unchanged | 2026-12-16 | The owner's attention goes to what members see | owner ruling; [HANDOFF.md](HANDOFF.md) |
 | R18 | Every change gets one review; only sign-in, wallets, money, private member data and security changes get a second one. This replaces "two reviews for every bcc-frontend PR". The owner's approval gates are unchanged | 2026-12-16 | Second reviews are kept for the areas where a mistake costs most | owner ruling; [HANDOFF.md](HANDOFF.md) |
+| R19 | The coordinator's main job is that no two agents edit the same files. Finished work goes to the review agent, and the review agent passes approved work to ops, who merges it and runs releases. When no ops session is open, the coordinator asks the owner. The review counts (R18), the merge gate and the owner's approval gates are unchanged | 2026-12-22 | Several agents work in parallel; one clear line from build to release | owner ruling; [ENGINEERING_TEAM.md](ENGINEERING_TEAM.md) |
 
 ## Superseded: do not re-introduce
 
