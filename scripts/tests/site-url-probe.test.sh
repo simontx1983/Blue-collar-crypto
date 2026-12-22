@@ -193,7 +193,7 @@ no_request() { # <name> <want> <env> <base> <secret>
     bash "$PROBE" 2>&1
   ); rc=$?
   ALL_OUTPUT="${ALL_OUTPUT}${out}"
-  if [ "$rc" = "$want" ] && ! printf '%s' "$out" | grep -q 'SHOULD_NEVER_BE_REACHED'; then
+  if [ "$rc" = "$want" ] && ! grep -q 'SHOULD_NEVER_BE_REACHED' <<<"$out"; then
     printf '  ok    %-58s exit %s\n' "$name" "$rc"; PASSED=$((PASSED + 1))
   else
     printf '  FAIL  %-58s exit %s (wanted %s, or a request was made)\n' "$name" "$rc" "$want"
@@ -277,16 +277,16 @@ control "unconditional constant compare breaks staging" \
 # ── Nothing sensitive may reach the output ───────────────────────────────
 echo "─────────────────────────────────────────────────────────────────────────"
 leak=0
-if printf '%s' "$ALL_OUTPUT" | grep -q "$FIXTURE_SECRET"; then
+if grep -q "$FIXTURE_SECRET" <<<"$ALL_OUTPUT"; then
   echo "  FAIL  the secret appeared in probe output"; leak=1
 fi
-if printf '%s' "$ALL_OUTPUT" | grep -q "$FIXTURE_REQUEST_ID"; then
+if grep -q "$FIXTURE_REQUEST_ID" <<<"$ALL_OUTPUT"; then
   echo "  FAIL  _meta.request_id appeared in probe output"; leak=1
 fi
-if printf '%s' "$ALL_OUTPUT" | grep -q 'X-Bcc-Internal'; then
+if grep -q 'X-Bcc-Internal' <<<"$ALL_OUTPUT"; then
   echo "  FAIL  the authorization header appeared in probe output"; leak=1
 fi
-if printf '%s' "$ALL_OUTPUT" | grep -q '"data"'; then
+if grep -q '"data"' <<<"$ALL_OUTPUT"; then
   echo "  FAIL  a raw response body appeared in probe output"; leak=1
 fi
 if [ "$leak" = "0" ]; then

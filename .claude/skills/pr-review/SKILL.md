@@ -26,6 +26,7 @@ This file is the single source for every agent: Claude Code loads it as a skill,
    - **Backend:** §1–§9, or run the `arch-guardrails-reviewer` subagent.
    - **Frontend:** §2 (no business logic, typed client, no `as any`, reduced motion, memoized feed cards, keyboard), or run the `frontend-reviewer` subagent.
    - **REST or view-model shapes:** `/api-contract-guard`; builder, contract and `types.ts` move together (§3).
+   - **REST, on-chain writer, cron or user input:** check input, permissions, throttling and what the answer reveals, and say in the review what you found. Outside sign-in, wallets, money, private member data and security this is the only review it gets.
    - **Check claims against the real code.** Grep the server builder, not a test fixture. A hand-made fixture can agree with a bug.
    - **Tests must be able to fail.** Ask which line each test would catch if reverted. Watch for file-level stubs that leak into other suites (they need separate processes). A test that only calls a method directly can't see how WordPress wires it.
 5. **Check that CI tested this head on current `main`.**
@@ -64,13 +65,13 @@ This file is the single source for every agent: Claude Code loads it as a skill,
    - **Verified:** what you checked and how (commands, line numbers);
    - **CI:** the run, its result, and the base it tested;
    - **Not verified:** what you did not run, and why;
-   - **Still owed:** what is not yours to give. That covers the owner's approval for a high-risk change (HANDOFF.md gate 2: auth, permissions, wallets, financial, sensitive member data, security) and a security review for REST, auth, wallet, on-chain writer, cron or user-input changes.
+   - **Still owed:** what is not yours to give. That covers the owner's approval for a high-risk change (HANDOFF.md gate 2: auth, permissions, wallets, financial, sensitive member data, security) and the second (security) review of a sign-in, wallet, money, private member data or security change.
 9. **Post it as a comment:** `gh pr comment <N> -R simontx1983/<repo> --body-file review.md`.
    - Never `gh pr review`.
    - Never edit a posted review, even for a typo: post a new one. An edited review fails the gate.
    - No task-list checkboxes: ticking one is an edit.
-10. **Run the gate and report.** `php scripts/review-record-check.php <repo> <N>` from the umbrella. Send the coordinator the verdict, the comment URL, and anything stale or still owed. A FAIL that only lacks a second frontend reviewer is expected.
-11. **Clean up a review-only worktree** you created, once its PR is merged or closed and the worktree is clean. Before removing it, list **every** junction inside it, not just `node_modules`, and unlink each with `cmd //c rmdir <path>`. `git worktree remove` follows junctions and deletes their targets (CONVENTIONS.md §8).
+10. **Run the gate and report.** `php scripts/review-record-check.php <repo> <N>` from the umbrella. Send the coordinator the verdict, the comment URL, and anything stale or still owed. A FAIL that only lacks the second reviewer of a risky change is expected.
+11. **Delete the review worktree** you created once its PR is merged or closed, from the umbrella root: `python scripts/agent/retire-worktree.py "<worktree>"` (a dry run), then the same with `--apply`. Never a plain `git worktree remove`: it follows junctions and deletes their targets (CONVENTIONS.md §8). If the tool refuses, report why and leave the folder.
 
 ## Delta reviews after a coordinator commit
 

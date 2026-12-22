@@ -272,7 +272,7 @@ Re-joining:
 - **Primary Hall:** a member may set one (`bcc_primary_hall_group_id`). Posts in it notify that Hall's members, up to a cap.
 - **Provisioning:** chain registration creates its canonical Hall. Reads never provision Halls. The periodic scanner and provisioning cron are retired. Admins may create additional Halls, including topic Halls.
 - **Onboarding:** shows only the BCC Hall. Entering it writes no membership; the explicit Join lives on the Hall page.
-- **Frontend:** Halls live under `/communities` (`/halls` redirects). One card component shows per-kind stats; for a Hall these are Members · Posts 7d · Validators.
+- **Frontend:** the Halls list is Explore's first tab, Chain Halls (`/explore`); `/halls` and `/communities?tab=halls` redirect there. A Hall's own page stays at `/communities/<slug>`. One card component shows per-kind stats; for a Hall these are Members · Posts 7d · Validators.
 
 **Group stats.** `GroupActivityHeatService` provides `posts_last_7d`, `active_members_7d`, heat and member counts.
 

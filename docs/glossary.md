@@ -245,7 +245,7 @@ Seeded into `bcc_chains` by `bcc-trust/includes/database/schema-chains.php`. The
 | Slug | Name | Token | Type |
 |---|---|---|---|
 | ethereum | Ethereum | ETH | evm |
-| polygon | Polygon | MATIC | evm |
+| polygon | Polygon | POL | evm |
 | arbitrum | Arbitrum One | ETH | evm |
 | optimism | Optimism | ETH | evm |
 | base | Base | ETH | evm |

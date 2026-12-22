@@ -37,9 +37,10 @@ These docs are canonical on GitHub at <https://github.com/simontx1983/Blue-colla
 2. **Isolate your work.**
    - One branch per change off a fresh `origin/main`, in a worktree under the **umbrella's** `.claude/worktrees/`. That applies to every repo; never use `%TEMP%`.
    - Never commit to `main`.
+   - Delete the worktrees you opened as the last step of every job, only with `python scripts/agent/retire-worktree.py "<worktree>"` (dry run, then `--apply`). On Windows a plain `git worktree remove` can delete the main checkouts ([CONVENTIONS.md §8](docs/ai/CONVENTIONS.md#8-worktrees-and-shared-checkouts)).
    - Never switch branches in the shared checkouts: the plugin directories, `bcc-frontend/` and the umbrella root.
 3. **Review and approval** ([HANDOFF.md](docs/ai/HANDOFF.md)).
-   - Every PR gets an independent review from an agent that didn't write it (two for bcc-frontend), recorded as a PR comment in the standard format. A review passed between sessions doesn't count until it is posted on the PR. The coordinator merges only after `php scripts/review-record-check.php <repo> <pr>` passes.
+   - Every PR gets an independent review from an agent that didn't write it, and a second one only when it changes sign-in, wallets, money, private member data or security; each is recorded as a PR comment in the standard format. A review passed between sessions doesn't count until it is posted on the PR. Ops merges (HANDOFF.md "Who merges"), and only after `php scripts/review-record-check.php <repo> <pr>` passes.
    - **The project owner's explicit approval for that specific action is required for:**
      - plugin production deploys;
      - high-risk frontend merges (auth, permissions, wallets, financial, sensitive member data, security);
@@ -86,6 +87,6 @@ Before you stop:
 1. Push every branch.
 2. Fill in the **Handoff** section of each PR ([template](docs/ai/HANDOFF.md#the-handoff-section-every-pr-update-it-every-time-you-stop)).
 3. Update `docs/ai/CURRENT_STATE.md` if a workstream changed.
-4. Leave a clean worktree.
+4. Delete the worktrees you no longer need (rule 2), and leave the others clean.
 
 Anything not on GitHub or in `docs/ai/` is lost to the next agent.

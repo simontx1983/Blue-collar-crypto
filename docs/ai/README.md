@@ -53,6 +53,7 @@ The API contract is at v1.263.
 | [ROADMAP.md](ROADMAP.md) | planned and in-progress work |
 | [CURRENT_STATE.md](CURRENT_STATE.md) | the dated snapshot: open workstreams, held PRs, known doc drift |
 | [HANDOFF.md](HANDOFF.md) | how Claude and Codex (or any two agents) pass work to each other, and the approval gates |
+| [ENGINEERING_TEAM.md](ENGINEERING_TEAM.md) | the standing engineering roles (quality, performance, QA, reliability, infrastructure, review), their rules and finding format |
 
 ## Reading order
 

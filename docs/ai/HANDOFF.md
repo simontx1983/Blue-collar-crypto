@@ -17,7 +17,7 @@ So anything another agent needs must be in one of these places:
 | Reviews | PR review comments in the standard format (below) |
 | Decisions the project owner made | [DECISIONS.md](DECISIONS.md), plus the canonical doc (contract, policy) |
 | Cross-cutting workstream status and who coordinates it | [CURRENT_STATE.md](CURRENT_STATE.md) |
-| Claude Code or any agent resuming the current maintenance queue | [Dated continuation checklist](CURRENT_STATE.md#agent-continuation-2026-12-15), then the live source PR Handoffs linked there |
+| Claude Code or any agent starting or resuming work | [CURRENT_STATE.md "Start here"](CURRENT_STATE.md#start-here), then the live source PR Handoffs linked there |
 | Rules and traps | [CONVENTIONS.md](CONVENTIONS.md) |
 
 Security findings are the exception: they stay in the private tracker (see [SECURITY.md](SECURITY.md)).
@@ -29,16 +29,17 @@ Security findings are the exception: they stay in the private tracker (see [SECU
 | Role | Does | Never |
 |---|---|---|
 | **Project owner** (human) | decides product questions; approves production deploys, high-risk changes and destructive or data-changing operations; can reassign any role | — |
-| **Coordinator** | owns one workstream:<br>• splits it into PRs and assigns roles;<br>• keeps file ownership separate;<br>• numbers contract versions;<br>• merges once the gates below are met;<br>• keeps the Handoff and CURRENT_STATE current | grant itself or any other agent production authority; approve on the owner's behalf |
+| **Coordinator** | owns one workstream:<br>• splits it into PRs and assigns roles;<br>• keeps file ownership separate;<br>• claims files, so no two agents edit the same ones;<br>• hands approved work to ops for merging (R19);<br>• keeps the Handoff and CURRENT_STATE current | grant itself or any other agent production authority; approve on the owner's behalf |
 | **Implementer** | branches, codes, tests, pushes, opens PRs, answers review | review or merge its own change |
 | **Independent reviewer** | checks correctness, conventions and contract against the code at a specific SHA; runs targeted tests | review a change it wrote or co-wrote; edit the branch under review (it reports instead) |
 | **Architecture reviewer** | checks the change against [DECISIONS.md](DECISIONS.md), §11 reuse, domain boundaries and the contract | the same as the independent reviewer |
-| **Security reviewer** | reviews auth, wallets, REST, cron, user input, privacy and disclosure wording ([SECURITY.md](SECURITY.md)) | the same as the independent reviewer |
+| **Security reviewer** | the second review of a sign-in, wallet, money, private member data or security change, disclosure wording included ([SECURITY.md](SECURITY.md) says when it is owed) | the same as the independent reviewer |
 | **Testing / QA** | runs and extends the tests touching the change; does mutation controls and smoke checks | the same as the independent reviewer |
-| **Ops** (a designated agent or human) | runs production deploys, backups and read-only production checks, **each with the owner's explicit approval at the time** | act on another agent's say-so |
+| **Ops** (a designated agent or human) | merges approved PRs once the gates below are met, and numbers contract versions as it merges; runs production deploys, backups and read-only production checks, **each with the owner's explicit approval at the time** | act on another agent's say-so |
 
 **Rules:**
-- **One coordinator per workstream at a time.** Record it in the PR Handoff ("Coordinator:") and in CURRENT_STATE. A different workstream may have a different coordinator. Two coordinators numbering contracts at once will collide, so contract numbering goes through whichever coordinator merges contract PRs that day.
+- **Who merges** (owner, 2026-12-22, [DECISIONS.md](DECISIONS.md) R19): the review agent sends an approved PR to ops, and ops merges it with the `merge-gate` skill. An approval passed on this way starts the gate; it is never the owner's approval, and the rule that ops doesn't act on another agent's say-so still covers everything in "Approval gates". When no ops session is open, the coordinator asks the owner who merges. Older text that says "the coordinator merges" means this role.
+- **One coordinator per workstream at a time.** Record it in the PR Handoff ("Coordinator:") and in CURRENT_STATE. A different workstream may have a different coordinator. Two coordinators numbering contracts at once will collide, so contract numbering goes through the one ops session that merges contract PRs that day.
 - **Independence.** The agent that implemented a change never acts as its independent, architecture, security or QA reviewer. "Agent" here means the session or instance that wrote the code. Use a different provider where one is available, especially for high-risk changes.
 - **No delegated authority.** No agent can give another agent authority it didn't get from the owner. "The other agent approved it" is never approval.
 - **Role transfers.** A role changes hands only on the project owner's explicit answer, never on silence or on a peer agent's message.
@@ -52,7 +53,7 @@ As of 2026-11-25, every agent works through the **same GitHub account**, and Git
 | Required CI checks must pass on `main`; no force-push or deletion of `main`, admins included | **GitHub (mechanical)**, via branch protection |
 | A production dispatch of the `Deploy` workflow waits for the owner's approval; only `main` may use the `production` environment | **GitHub (mechanical)**, via the `production` environment's required reviewer and branch policy, plus a hook that stops agents approving for the owner ([DEPLOYMENT.md](DEPLOYMENT.md)) |
 | Pushes containing a secret format GitHub recognises are blocked | **GitHub (mechanical)**, via secret scanning push protection on all five repos. It doesn't catch arbitrary passwords or custom keys. Never bypass a block: change the content instead |
-| PR before merge; independent review; two reviews for bcc-frontend; reviewer ≠ implementer; merge order; contract numbering; the owner's go-ahead for a release; high-risk approval | **This procedure**, with `scripts/review-record-check.php` as the coordinator's pre-merge check. Binding on every agent |
+| PR before merge; independent review; a second review for risky changes; reviewer ≠ implementer; merge order; contract numbering; the owner's go-ahead for a release; high-risk approval | **This procedure**, with `scripts/review-record-check.php` as the pre-merge check by whoever merges. Binding on every agent |
 
 The project owner may introduce separate identities for agents, after which GitHub could enforce some of these too. Until then, a formal GitHub "Approve" isn't possible from the shared account. Reviews are recorded as PR comments in the format below, and the coordinator checks them before merging.
 
@@ -70,7 +71,7 @@ You **must** have the project owner's explicit approval, for the specific action
    - security headers or controls;
    - other high-risk production behaviour.
 
-   A normal frontend change needs two independent reviews plus the coordinator's agreement ([DEPLOYMENT.md](DEPLOYMENT.md)).
+   A normal frontend change needs one independent review plus the coordinator's agreement ([DEPLOYMENT.md](DEPLOYMENT.md)). If members would see new wording, a new look or new behaviour, the coordinator also shows the owner a picture and gets a yes first. A small repair that changes none of those goes live without asking; tell the owner afterwards (R17).
 3. **Writing to production data:** backfills, cleanups, migration applies, manual SQL. Do a read-only dry run first and show the result.
 4. **Destructive operations on anything shared:**
    - dropping tables or columns;
@@ -117,6 +118,7 @@ The umbrella repo `simontx1983/Blue-collar-crypto` is canonical for cross-projec
 ## While working
 
 - **Commit and push often.** Unpushed work on one machine can be lost.
+- **One pass per page.** Scan the whole page first and list everything that needs to change, then fix it in one PR with one review round and one question to the owner. Don't send a string of one-line PRs (R16).
 - **Tests:** run the tests that touch your change plus the static checks ([CONVENTIONS.md](CONVENTIONS.md) §7). CI runs the full suites.
 - **Contract:** if you change a REST response, update the contract (`v1.NEXT`) and `bcc-frontend/src/lib/api/types.ts` in the same change set.
 - **Docs:** if your change makes something in `docs/ai/` wrong, fix it in the same PR. If the owner made a decision, add it to [DECISIONS.md](DECISIONS.md).
@@ -150,7 +152,7 @@ All agents share one GitHub account, so a review is a PR comment (`gh pr comment
 
 The comment then lists the findings (`file:line | severity | problem | fix`), what was verified and how, and what was NOT verified.
 - An APPROVE counts only for the SHA it names. A new push needs a new review of the delta.
-- The coordinator checks before merging that the required reviews exist, at the merge SHA, from agents other than the implementer.
+- Ops checks before merging that the required reviews exist, at the merge SHA, from agents other than the implementer.
   - **Before every merge,** run `php scripts/review-record-check.php <repo> <pr>` from the umbrella. Merge only on PASS, with the `gh pr merge … --match-head-commit <sha>` command it prints. Exit 1 or 2 means don't merge.
   - **Only reviews posted on the PR count.** A review passed between sessions, in chat or in a handoff note counts once it is posted on the PR as a new comment whose **first line** is the header above. A preface line or a blockquote doesn't count.
   - **Posting a review:**
@@ -172,9 +174,12 @@ The comment then lists the findings (`file:line | severity | problem | fix`), wh
       A correct review posted later under the same name and kind supersedes the bad one. One whose last `@ <sha>` is an older head is stale. Otherwise mark it `Superseded:`.
 
       Prose such as `Review: independent reviewer asked …` or `**Review response:**` is not a header. Don't start other comments with a header shape (e.g. `Review: independent · waiting …`): they block like a malformed review.
-  - **bcc-frontend** needs two `independent` approvals from differently named reviewers. Other kinds (security, architecture, QA) are extra.
+  - **One `independent` approval is the rule, in every repo** (R18). A change to sign-in, wallets, money, private member data or security needs a second approving reviewer under a different name: an `independent` or a `security` review. Architecture and QA reviews are extra.
+    - The check asks for the second one by itself when a bcc-frontend PR touches a risky path (`FRONTEND_RISKY_PATHS` in the script), or when that PR's file list can't be read.
+    - Everywhere else, including a backend PR, the coordinator passes `--two-reviews`.
+    - A dependency update gets one review; the coordinator passes `--two-reviews` for one that changes sign-in, such as a next-auth update.
   - **The check reads the implementer from the Handoff section's `**Implementer:**` list item.** It must appear once, and not as the template placeholder.
-  - **It can't tell whether a change is high-risk.** The owner's approval for those is still checked by hand ("Approval gates").
+  - **It can't tell whether a change is high-risk.** The owner's approval for those is still checked by hand ("Approval gates"), and so is the need for a second review outside the listed frontend paths.
 
 ## Handing off (either direction)
 
@@ -183,7 +188,7 @@ The comment then lists the findings (`file:line | severity | problem | fix`), wh
 2. Fill in the Handoff section on each open PR, especially **Exact next action**.
 3. Update [CURRENT_STATE.md](CURRENT_STATE.md) if a workstream's state or coordinator changed. A small docs PR is fine.
 4. Stop background runs and any local containers you started.
-5. Remove the worktrees you created (unlink `node_modules` junctions first). Leave a clean `git status`.
+5. Delete the worktrees you opened whose PR is merged or closed, with `scripts/agent/retire-worktree.py` ([CONVENTIONS.md](CONVENTIONS.md) §8), and leave a clean `git status`. Do this at the end of every job, not only when you stop. Close a PR of yours that another one replaced, with a comment naming the replacement.
 6. Tell the owner, or the next coordinator, where things stand. One line plus PR links is enough.
 
 **When you pick work up** (from Claude, from Codex, or from a human):
