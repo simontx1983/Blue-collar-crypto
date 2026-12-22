@@ -2,7 +2,7 @@
 
 **Snapshot: 2026-12-22, about 05:30 UTC** (coordination, repo tips, work in flight and dated checks; the rest dates from 18 December). Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
-**Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes".
+**Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes". One exception (owner, 2026-12-22): the Articles page ([DECISIONS.md](DECISIONS.md) P26).
 
 ## Start here
 
@@ -42,6 +42,10 @@ Source tips, not deployment records. The API contract is at v1.311.
 
 - Site speed (fewer server calls, capacity) and security: Leader agent's workstream (see "Who coordinates"). Ask it which files its agents hold before you start nearby work.
 - Platform engineering audit, read-only, across all five repos. Roles and rules: [ENGINEERING_TEAM.md](ENGINEERING_TEAM.md). Findings are kept privately; fixes arrive as ordinary PRs.
+- Articles: one page for all members' articles, a readable article page, and Blogs renamed to Articles ([DECISIONS.md](DECISIONS.md) P25 to P28, S13, S14). Coordinated by Leader agent.
+  - Merged: core#232 (a feed of one kind of post), trust#1062, trust#1071 and umbrella#595 (the list route and its contract).
+  - Open: trust#1066 with umbrella#593 (an article's full text on its own page), then FE#677 and FE#679, which wait for the plugin release and the owner's go.
+  - After that: the daily limit, picture upload and the sitemap. Category and chain filters are a later build.
 
 ## Decided on 18 December (owner)
 

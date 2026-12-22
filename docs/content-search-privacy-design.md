@@ -398,6 +398,15 @@ enforcement and tests remain open** (checklist CL-87).
 | `public_group` | Yes | Yes | No | No |
 | `public_all` | Yes | Yes | Yes | Yes |
 
+**Articles (2026-12-22).** For an article, the last column covers the title and
+excerpt. The full text on its own page follows the group (project decision of
+2026-11-12: posts in a group follow the group's rules). Someone outside a
+closed, NFT or secret group reads the summary, `public_all` included. In an open
+group they read the full text when the author's blog tab lists the article for
+them. Members of every group the article is tagged to read it in full. Rule:
+contract, `GET /feed/:id` (bcc-trust#1066, with its contract entry in
+umbrella#593).
+
 - **Member stream** remains subject to existing moderation, blocking, suspension,
   deletion, and hidden-content exclusions — "all" never means bypassing those.
 - `public_group` stays confined to the group's public stream; it does **not**
