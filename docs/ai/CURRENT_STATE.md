@@ -1,6 +1,6 @@
 # Current state
 
-**Snapshot: 2026-12-22, about 05:30 UTC** (coordination, repo tips, work in flight and dated checks; the rest dates from 18 December). Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-22, about 05:30 UTC** (coordination, repo tips, work in flight and dated checks; the rest dates from 18 December). The Articles lines: 2026-12-22, about 21:30 UTC. Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 **Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes". One exception (owner, 2026-12-22): the Articles page ([DECISIONS.md](DECISIONS.md) P26).
 
