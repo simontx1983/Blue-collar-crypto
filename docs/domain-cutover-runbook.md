@@ -365,7 +365,7 @@ curl -sI https://cms.bluecollarcrypto.io/wp-json/bcc/v1/ranks | grep -i 'server\
 # www redirects to apex
 curl -sI https://www.bluecollarcrypto.io/ | grep -i location
 
-# CORS preflight — expect 204, Allow-Credentials: true, echoed origin, Vary: Origin
+# CORS preflight — expect 204, echoed origin, Vary: Origin, and no Allow-Credentials header
 curl -si -X OPTIONS https://cms.bluecollarcrypto.io/wp-json/bcc/v1/ranks \
   -H 'Origin: https://bluecollarcrypto.io' \
   -H 'Access-Control-Request-Method: GET' | grep -i 'access-control\|vary\|HTTP/'

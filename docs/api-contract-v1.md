@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.311 · 2026-12-19 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.312 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1851,10 +1851,10 @@ FeedItem) plus a `status` field:
 
 **Rules:**
 
-- `caption` is `string | null`. `null` when the user posted photo-only (no text). Server-sanitized identically to status post bodies (PeepSo's `htmlspecialchars + strip_content`). Cap: 500 chars after trim.
+- `caption` is `string | null`. `null` when the user posted photo-only (no text). Server-sanitized on save, identically to status post bodies (PeepSo's `htmlspecialchars + strip_content`). Cap: 500 chars after trim.
 - `photo_url` is the canonical full image URL. Empty string `""` on degraded reads (S3-only photos with no fallback URL, or a race where the activity row landed before `save_images` finished); the frontend gracefully omits the image when the URL is empty.
 - `alt` is `string | null`. The author-supplied screen-reader description for the photo, written in the composer at upload time and editable via §4.18 `PATCH /photos/:pho_id/alt` after the fact. Stored in BCC's `bcc_photo_alts` sidecar (PeepSo's `peepso_photos` has no native alt column). Server-sanitised: HTML stripped, whitespace trimmed and collapsed, hard length cap of 500 chars. `null` when the photo has no alt row (legacy uploads pre-§3.3.9 alt write, or a user who didn't fill the field). **Frontend MUST render `<img alt="">`** when `alt` is `null` so the photo is treated as decorative; when `alt` is a non-empty string, render `<img alt={alt}>` — that string IS the photo's accessible name.
-- `mentions` is the §3.3.12 `Mention[]` overlay extracted from `caption`. Range offsets reference the raw stored caption, not post-render content (§3.3.12 invariant). Always present (`[]` when no mentions, including photo-only posts where caption is `null`).
+- `mentions` is the §3.3.12 `Mention[]` overlay extracted from `caption`. Range offsets reference `caption` as sent, not post-render content (§3.3.12 invariant). *(v1.312)* `caption` is plain text, cleaned the same way as a status post's `text`: it holds what the member typed, can contain `<` and `&`, and is never HTML. Always present (`[]` when no mentions, including photo-only posts where caption is `null`).
 - Allowed mime types at upload time: `image/jpeg`, `image/png`, `image/webp`, `image/gif`. The hard size cap is 5 MB (matches the avatar/cover validator).
 - **V1 deferred** (separate from now-shipped alt): multi-photo posts (`files: string[]`), photo-edit, lightbox/zoom render, S3-stored photo URLs. The body shape is stable; future fields will be additive.
 
@@ -1879,7 +1879,7 @@ FeedItem) plus a `status` field:
 - `caption` is `string | null`. `null` when GIF-only (no text). Same shape as photo caption — 500-char cap, server-sanitized.
 - `gif_url` is the canonical Giphy CDN URL. The GIF lives on Giphy's infrastructure; BCC stores only the URL via PeepSo's `peepso_giphy` post_meta. Frontend renders `<img src={gif_url}>` directly.
 - `provider` is `"giphy"` in V1. Field is forward-stable; future providers (Tenor, custom sticker packs) will extend this enum. Frontend MAY use this for "Powered by …" attribution if it surfaces provider branding on the rendered card (V1 does NOT — attribution lives only inside the picker).
-- `mentions` is the §3.3.12 `Mention[]` overlay extracted from `caption`. Range offsets reference the raw stored caption, not post-render content (§3.3.12 invariant). Always present (`[]` when GIF-only or no mentions in caption).
+- `mentions` is the §3.3.12 `Mention[]` overlay extracted from `caption`. Range offsets reference `caption` as sent, not post-render content (§3.3.12 invariant). *(v1.312)* `caption` is plain text, cleaned the same way as a status post's `text`: it holds what the member typed, can contain `<` and `&`, and is never HTML. Always present (`[]` when GIF-only or no mentions in caption).
 - The GIF post_kind is **enabled-gated** — PeepSo admin's `giphy_posts_enable` toggle controls whether the composer surfaces a GIF picker affordance at all. The integration config is exposed at §4.16 `GET /integrations/giphy`.
 - **V1 deferred:** GIF in comments (`/posts/:feed_id/comments` would need its own giphy support — separate slice), GIF stickers in chat, multi-GIF posts, GIF-on-photo overlays. All deliberately out of scope.
 
@@ -1908,7 +1908,7 @@ FeedItem) plus a `status` field:
 - `handle` — the mentionee's BCC handle at *response time*. Frontends route to `/u/:handle` for the link target. Re-resolved per-response so a handle change shows up after the mention was emitted.
 - `display_name` — the mentionee's display name at *response time*. Re-rendered (not the literal `(<name>)` token captured at write-time) so a renamed user reads correctly in old posts.
 - `avatar_url` — for hovercard / popover usage. Frontends MAY display.
-- `range` — `[start, end]` byte offsets into the **raw stored body text** (`status.body.text`, `photo.body.caption`, `gif.body.caption`, or `Comment.body`). End-exclusive (`text.substring(start, end)` == the wire-format token `@peepso_user_<id>(name)`).
+- `range` — `[start, end]` offsets, in UTF-16 code units (what JavaScript's `substring` counts), into the **body text as sent** (`status.body.text`, `photo.body.caption`, `gif.body.caption`, or `Comment.body`), before any client-side formatting. "Raw" in the invariant below means this text. *(changed in v1.312 — was: byte offsets into the raw stored body text.)* End-exclusive (`text.substring(start, end)` == the wire-format token `@peepso_user_<id>(name)`).
 
 **§3.3.12 INVARIANT — range offsets are authoritative against RAW stored content, never post-render content.**
 
@@ -10934,6 +10934,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
+### v1.312 — 2026-12-22 — behaviour change — photo and GIF captions are sent as plain text
+
+Ships with bcc-trust #1057. No change to a route, a parameter or a payload's shape.
+
+- **What changes:** `photo.body.caption` and `gif.body.caption` go through the same clean-up as `status.body.text`. A web address, a `<` or an `&` in a caption reads as the member typed it.
+- **Mention positions (§3.3.12):** `range` counts in the caption as sent. The field rule now also says what the server has always sent: offsets in UTF-16 code units, into the body text of the response.
+- **Clients:** show `caption` as text, never as markup. The signed-out hot feed can carry an old caption for up to 5 minutes after the release.
+- **Also noted:** the `/messages/new` member pin is `?to_handle` (bcc-frontend #673). The v1.135 entry is kept as written, with a note.
+
 ### v1.311 — 2026-12-19 — behaviour change — `GET /members` chip counts can trail by up to 60s, except the listed type's
 
 Ships with bcc-trust #1053. No change to the route, its parameters or the payload's shape.
@@ -12899,7 +12908,7 @@ Ships with bcc-trust's F-305/F-301 change. User decision 2026-11-12.
 Ships with bcc-trust #644 (F-246 backend + F-300) and bcc-core #113, both merged.
 
 - **`GET /me/conversations/{id}/messages` (additive):** `conversation.can_reply` `{allowed, unlock_hint, reason_code}` — the reply path's exact gates, so the composer can say "can't reply" (with the right copy) before the user writes instead of failing on send. Reason codes are the existing `can_message` set.
-- **Member cards (behaviour change):** `permissions.can_message` is now the signed-in viewer's live DM gate to that member (was always `not_applicable`), batched per page on list surfaces (`/members`, followers, watchers, watching). `self_action_blocked` on the viewer's own card. Anonymous viewers unchanged. Feeds the `/messages/new` recipient picker and its `?to_user` pin.
+- **Member cards (behaviour change):** `permissions.can_message` is now the signed-in viewer's live DM gate to that member (was always `not_applicable`), batched per page on list surfaces (`/members`, followers, watchers, watching). `self_action_blocked` on the viewer's own card. Anonymous viewers unchanged. Feeds the `/messages/new` recipient picker and its `?to_user` pin *(v1.312: the pin is now `?to_handle`)*.
 - **`GET /me/conversations` and `GET /me/conversations/{id}/messages` (behaviour change):** a failed DM read is `bcc_unavailable` 503 instead of an empty list; the thread is not marked read in that case.
 - **Clients:** render `bcc_unavailable` on these two reads as a retryable load failure, never the empty state; read `can_reply` (absent = allowed) and the member-card `can_message` in the composer and the recipient picker.
 
