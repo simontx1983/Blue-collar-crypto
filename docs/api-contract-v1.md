@@ -2777,7 +2777,7 @@ Anonymous-friendly hashtag feed — the hot feed narrowed to a single tag.
 Every member's articles in one list, newest first *(v1.NEXT)*.
 
 - **Auth:** Anonymous OR Bearer
-- **Query:** `cursor` (optional, opaque), `limit` (optional, 1 to 20, default 20; `0` or more than 20 is refused, not clamped)
+- **Query:** `cursor` (optional, opaque), `limit` (optional, 1 to 20, default 20; a number outside that range is refused, not clamped)
 - **Response 200:** `CursorEnvelope<FeedItem>`, as `/feed`. Every item is a `blog_excerpt` with `body.full_text: ""`; the text is on the article's own page (`GET /feed/:id`). No total count.
 - **Who is listed:** the rules of `scope=for_you`, plus:
   - an article in a group only when it was marked public to everyone;
