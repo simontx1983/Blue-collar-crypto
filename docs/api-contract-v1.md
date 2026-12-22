@@ -1778,7 +1778,7 @@ two rendering contexts (Floor vs. Blog tab). Body shape stabilized
   Blog-tab context responses ship the full body.
 - `updated_at` *(v1.NEXT)*: when the article was last changed, ISO-8601
   UTC. On `GET /feed/:id` only: `null` there when the reader gets the
-  summary; absent on every other read.
+  summary or no date is stored; absent on every other read.
 - `reading_minutes` *(v1.NEXT)*: int, on every read of an article. Whole
   minutes at 200 words a minute, rounded up; pictures and link addresses
   don't count. `0` when there is no text. It measures the whole article,
@@ -2803,7 +2803,7 @@ Single-activity permalink read (v1.33 backfill — shipped with the post-detail 
 - **An article's text** *(v1.NEXT)*: for a `blog_excerpt` this reader may read in full, `body.full_text` is the whole text and `body.updated_at` its last change. Otherwise `full_text` is `""`, `updated_at` is `null`, and the title and excerpt are sent as before. A client then shows the summary and doesn't guess why. An article embedded in a quote or repost never carries its text.
   - **The author switched Blogs off** on their profile (`show_blogs_on_profile`): the summary. The switch doesn't apply to the author or site admins; the next rule does.
   - **Otherwise the whole text**, when one of these holds: the article is in no group; the reader is an active member of **every** group it is tagged to; the author's blog tab (`GET /users/:handle/blog`) lists it for this reader. The last one helps in open groups only: someone outside a closed, NFT or secret group gets the summary, whatever the article's visibility.
-  - **A read that fails:** memberships or the list of non-open groups unreadable, the summary; the article's own group tags unreadable, the 404 below; the blog tab's read did not run, the 503 below.
+  - **A read that fails:** a Blogs switch that can't be read counts as switched off. A rule whose memberships or list of non-open groups can't be read doesn't hold, so the reader gets the summary unless another of the three rules gives the whole text. The article's own group tags unreadable: the 404 below. The blog tab's read did not run: the 503 below.
   - The answer can differ per reader. Only the signed-out answer may go into a copy shared between signed-out readers.
 - **Rooms that lift the shadow-limit** *(v1.211, F-451)*: a post in a room that shows a caution- or risky-tier member's posts (NFT holder rooms, see `GET /groups/{id}/feed`) opens by link for that room's **active** members, as in the room and in `scope=groups`.
   - Active means status `member*`: a ban wins over a stale member row, and pending or invited rows don't count.
