@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.314 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.315 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -554,7 +554,7 @@ Encodes §O3 + §O3.1. Appears on User view-models.
 **Shape REPLACED at v1.59 (Rank redesign Phase 5).** The canonical
 member-facing Rank progression block. Appears on the **own** User
 view-model (not on others' profiles); built by `RankStateService::progressionFor`. *(The standalone
-`GET /me/progression` route was removed in v1.NEXT; the embed is the
+`GET /me/progression` route was removed in v1.315; the embed is the
 only surface.)*
 
 `member_state` discriminates the two variants. **New Member is an
@@ -886,7 +886,7 @@ Appears on Feed item view-models and on Card view-models that support reactions.
 
 ⚠ **Correction (v1.78).** This section previously said *"The frontend never derives the kind set from `post_kind` — it reads `kind_grammar`."* That is no longer true, and the staleness is load-bearing rather than cosmetic: the frontend reads **neither**. The `kind_grammar`/`counts`/`viewer_reaction` trio is still hydrated on the wire but is unread by the client, which is precisely why "name a grammar" looked like a sufficient fix for §4.32.15 and is not. The trio remains contract for wire fidelity.
 
-**`solid` is the only trust reaction; `vouch`/`stand_behind` are attestations, not reactions.** `solid` is a lightweight ack (powers the "solids" stat) and confers no trust on its own. Vouching for a person/entity is **not a post reaction** — it moved to the trust-attestation layer (§J): the byline **Vouch** toggle and the §J.6 profile actions cast a `vouch` (or `stand_behind`) *attestation* against the target's self-page via `POST /me/attestations`, and those move the trust score through `AttestationScoreSynthesis`. The `vouch` and `stand_behind` **reaction** kinds were retired when vouch relocated to the attestation layer — `POST /reactions` itself was removed in v1.NEXT. Do not confuse the retired reaction with the live §J attestation of the same name.
+**`solid` is the only trust reaction; `vouch`/`stand_behind` are attestations, not reactions.** `solid` is a lightweight ack (powers the "solids" stat) and confers no trust on its own. Vouching for a person/entity is **not a post reaction** — it moved to the trust-attestation layer (§J): the byline **Vouch** toggle and the §J.6 profile actions cast a `vouch` (or `stand_behind`) *attestation* against the target's self-page via `POST /me/attestations`, and those move the trust score through `AttestationScoreSynthesis`. The `vouch` and `stand_behind` **reaction** kinds were retired when vouch relocated to the attestation layer — `POST /reactions` itself was removed in v1.315. Do not confuse the retired reaction with the live §J attestation of the same name.
 
 **Shape (trust grammar):**
 
@@ -2928,7 +2928,7 @@ Full User view-model.
   since_label, facts}`), `identity_meta` (label/value strip),
   `stats` (platform-tagged stats strip), `shift_log` (`{days,
   summary, month_ticks}` — the standalone
-  `/users/:handle/shift-log` route was removed in v1.NEXT; this is the
+  `/users/:handle/shift-log` route was removed in v1.315; this is the
   only shift-log surface, and any permitted viewer of the profile gets it), `activity_breakdown` (five-bucket §N9 breakdown),
   `live_shift` (recent-activity events for the hero panel), `tabs`
   (counts strip). `reviews` and `disputes` ship as empty arrays in
@@ -5916,7 +5916,7 @@ Paginated message history. `{id}` is either the conversation root msg id OR any 
 - `is_inline_notice` is `true` for system rows (`peepso-message-notic` post_type) — "Phillip joined the conversation," "Admin left." Frontend renders these with an austere centered treatment (no avatar, no bubble).
 - `sender_blocked_by_viewer` (v1.87) — `true` when the viewer has blocked that message's author. **Always present.**
 - ⚠ **When it is `true`, `body` is the fixed string `Message from someone you have blocked`, NOT the real text** (v1.87). `id`, `author`, `posted_at` and `is_inline_notice` are unaffected. The real text is reachable only through `GET …/messages/{message_id}/reveal` below, on an explicit per-message request — so a blocked sender's words never enter the viewer's browser unless the viewer asks for them. See **Blocked senders** below for why this changed within v1.87's own development.
-- **Side effect:** marks every unread message in the conversation as viewed for the viewer (`mrec_viewed = 1`). This is the only way a thread is marked read (the separate `POST /me/conversations/{id}/read` route was removed in v1.NEXT), which keeps the typical "open thread → mark read" flow to one round-trip. **Not** on a `bcc_unavailable` response: a thread that could not be read is not marked read and the unread badge is not decremented (v1.135).
+- **Side effect:** marks every unread message in the conversation as viewed for the viewer (`mrec_viewed = 1`). This is the only way a thread is marked read (the separate `POST /me/conversations/{id}/read` route was removed in v1.315), which keeps the typical "open thread → mark read" flow to one round-trip. **Not** on a `bcc_unavailable` response: a thread that could not be read is not marked read and the unread badge is not decremented (v1.135).
 - **Errors:** `bcc_unauthorized 401`, `bcc_not_found 404`, `bcc_unavailable 503` (since v1.135, F-300: the messages could not be read; retryable — render an error with retry, **not** "No messages yet". Before, a failed read answered an empty `items` and still marked the thread read).
 - **Cache:** `private, no-store`.
 
@@ -6556,7 +6556,7 @@ Set new display order for the viewer's selections.
 
 ### 4.22 User endorsements — given direction (§J.6)
 
-Public read of pages a specific user has endorsed. The inverse of the attestation roster (which shows attestations RECEIVED by a user via `GET /entities/user_profile/:id/attestations`). The row shape is hydrated server-side by `EndorsementService::hydrateEndorsementItems`. *(The caller's own `GET /endorsements/mine` and `/endorsements/mine/stats` were removed in v1.NEXT.)*
+Public read of pages a specific user has endorsed. The inverse of the attestation roster (which shows attestations RECEIVED by a user via `GET /entities/user_profile/:id/attestations`). The row shape is hydrated server-side by `EndorsementService::hydrateEndorsementItems`. *(The caller's own `GET /endorsements/mine` and `/endorsements/mine/stats` were removed in v1.315.)*
 
 Anonymous-readable per §J trust-graph doctrine: attestation data is public-by-design. The per-page endorser list is already public via the entity card; this endpoint is the same data sliced by user.
 
@@ -10770,7 +10770,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 - **Notifications endpoints (§I1)** — fully wired:
   - `GET /me/notifications` — cursor-paginated list scoped to `not_module_id = BCC_NOTIFICATION_MODULE_ID` (= 9000). Server-rendered messages + server-built `link` per type per §A2.
   - `POST /me/notifications/mark-read` — single (`{id: N}`) + bulk (`{}`) in one route. Idempotent.
-  - `NotificationDispatcher` subscribes to `bcc_review_published`, `bcc_card_watched` (and its legacy alias `bcc_card_watched` during the §1.1.1 deprecation window), `bcc_rank_awarded`. Writes through `PeepSoNotificationWriter` (bcc-core) — single-graph rule per §I1. *(The `bcc_reaction_added` subscription was removed in v1.NEXT: its only emitter, `POST /reactions`, no longer exists.)*
+  - `NotificationDispatcher` subscribes to `bcc_review_published`, `bcc_card_watched` (and its legacy alias `bcc_card_watched` during the §1.1.1 deprecation window), `bcc_rank_awarded`. Writes through `PeepSoNotificationWriter` (bcc-core) — single-graph rule per §I1. *(The `bcc_reaction_added` subscription was removed in v1.315: its only emitter, `POST /reactions`, no longer exists.)*
 - **Celebrations endpoints (§O1.2 out-of-band path)** — fully wired:
   - `GET /me/celebrations/pending` — reads the single-slot `wp_usermeta.bcc_pending_celebration` stash. Frontend polls 60s + on window focus.
   - `POST /me/celebrations/consume` — clears the stash. Idempotent.
@@ -10789,7 +10789,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-15 — removal — nine unused routes removed
+### v1.315 — 2026-12-22 — removal — nine unused routes removed
 
 Ships with bcc-trust #1004. No shape or status change to any remaining route.
 
