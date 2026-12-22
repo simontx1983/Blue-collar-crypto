@@ -1,11 +1,11 @@
 ---
 name: merge-gate
-description: The coordinator's procedure for merging a BCC pull request in any of the five repos. It covers the approval and order checks, the review gate, a fresh CI run against current main, the merge itself, waiting for main CI and the staging deploy, and numbering a contract entry at merge. Coordinator only; use before every merge.
+description: The procedure for merging a BCC pull request in any of the five repos. It covers the approval and order checks, the review gate, a fresh CI run against current main, the merge itself, waiting for main CI and the staging deploy, and numbering a contract entry at merge. For the merging role (ops, HANDOFF.md "Who merges"); use before every merge.
 ---
 
 # Merging a pull request (coordinator)
 
-This file is the single source for every agent: Claude Code loads it as a skill, and Codex reads it through `AGENTS.md`. **Only the coordinator merges** ([HANDOFF.md](../../../docs/ai/HANDOFF.md) "Roles"). The rules live in HANDOFF.md ("Approval gates", "Review format") and [CONVENTIONS.md](../../../docs/ai/CONVENTIONS.md) §3, §5 and §6. This file is the procedure. Stop at the first step that fails, and report it.
+This file is the single source for every agent: Claude Code loads it as a skill, and Codex reads it through `AGENTS.md`. **Only ops merges**, or whoever the owner names when no ops session is open ([HANDOFF.md](../../../docs/ai/HANDOFF.md) "Who merges"); steps below that say "the coordinator" are that role's. The rules live in HANDOFF.md ("Approval gates", "Review format") and [CONVENTIONS.md](../../../docs/ai/CONVENTIONS.md) §3, §5 and §6. This file is the procedure. Stop at the first step that fails, and report it.
 
 Below, `R` is `simontx1983/<repo>` and `N` is the PR number.
 
@@ -81,7 +81,7 @@ Below, `R` is `simontx1983/<repo>` and `N` is the PR number.
 
 ## Numbering a contract entry (umbrella, at merge)
 
-The coordinator numbers contract entries in merge order, one at a time (CONVENTIONS.md §3). Main carries other unnumbered `v1.NEXT` entries: **number only this PR's own markers**.
+Whoever merges numbers contract entries in merge order, one at a time (CONVENTIONS.md §3). Main carries other unnumbered `v1.NEXT` entries: **number only this PR's own markers**.
 
 0. **Work in a detached worktree** of the PR head under the umbrella's `.claude/worktrees/` (yours, for example `.claude/worktrees/new-main/`), never in the shared checkout: `git fetch origin pull/N/head` then `git worktree add --detach <dir> FETCH_HEAD`.
    - **If the branch is behind `main`,** merge `origin/main` into it first (a merge commit, never a rebase). When both sides added a changelog entry, keep both, with this PR's entry on top. Without this, the verify in step 4 fails whenever `main` gained an entry since the branch point.

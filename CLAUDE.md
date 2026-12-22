@@ -84,7 +84,7 @@ until the duplicate scan is complete.
 - Every PR gets an independent review by an agent that did not write
   it, and a second one only when it changes sign-in, wallets, money,
   private member data or security; each is recorded as a PR comment in
-  the standard format; the coordinator merges. Claude and Codex are peers — either
+  the standard format; the review agent passes it to ops, who merges. Claude and Codex are peers — either
   can coordinate, implement or review; one coordinator per workstream
   ([HANDOFF.md](docs/ai/HANDOFF.md)). **Plugin production deploys,
   high-risk frontend merges (auth, permissions, wallets, financial,
@@ -109,7 +109,7 @@ until the duplicate scan is complete.
   `/api-contract-guard` (before declaring a REST/view-model change
   done — a contract break is P0), `/frontend-feature`, `/code-cleanup`,
   `/peepso-write-guard`, `/ux-review`, `/pr-review` (before posting
-  any review), `/merge-gate` (coordinator, before any merge).
+  any review), `/merge-gate` (ops, before any merge).
   `/security-review` (built-in
   command) before merging anything touching REST, auth, wallet linking,
   on-chain writers, cron, or user input. It is a check, not by itself a

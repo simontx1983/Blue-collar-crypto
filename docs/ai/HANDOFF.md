@@ -29,16 +29,17 @@ Security findings are the exception: they stay in the private tracker (see [SECU
 | Role | Does | Never |
 |---|---|---|
 | **Project owner** (human) | decides product questions; approves production deploys, high-risk changes and destructive or data-changing operations; can reassign any role | — |
-| **Coordinator** | owns one workstream:<br>• splits it into PRs and assigns roles;<br>• keeps file ownership separate;<br>• numbers contract versions;<br>• merges once the gates below are met;<br>• keeps the Handoff and CURRENT_STATE current | grant itself or any other agent production authority; approve on the owner's behalf |
+| **Coordinator** | owns one workstream:<br>• splits it into PRs and assigns roles;<br>• keeps file ownership separate;<br>• claims files, so no two agents edit the same ones;<br>• hands approved work to ops for merging (R19);<br>• keeps the Handoff and CURRENT_STATE current | grant itself or any other agent production authority; approve on the owner's behalf |
 | **Implementer** | branches, codes, tests, pushes, opens PRs, answers review | review or merge its own change |
 | **Independent reviewer** | checks correctness, conventions and contract against the code at a specific SHA; runs targeted tests | review a change it wrote or co-wrote; edit the branch under review (it reports instead) |
 | **Architecture reviewer** | checks the change against [DECISIONS.md](DECISIONS.md), §11 reuse, domain boundaries and the contract | the same as the independent reviewer |
 | **Security reviewer** | the second review of a sign-in, wallet, money, private member data or security change, disclosure wording included ([SECURITY.md](SECURITY.md) says when it is owed) | the same as the independent reviewer |
 | **Testing / QA** | runs and extends the tests touching the change; does mutation controls and smoke checks | the same as the independent reviewer |
-| **Ops** (a designated agent or human) | runs production deploys, backups and read-only production checks, **each with the owner's explicit approval at the time** | act on another agent's say-so |
+| **Ops** (a designated agent or human) | merges approved PRs once the gates below are met, and numbers contract versions as it merges; runs production deploys, backups and read-only production checks, **each with the owner's explicit approval at the time** | act on another agent's say-so |
 
 **Rules:**
-- **One coordinator per workstream at a time.** Record it in the PR Handoff ("Coordinator:") and in CURRENT_STATE. A different workstream may have a different coordinator. Two coordinators numbering contracts at once will collide, so contract numbering goes through whichever coordinator merges contract PRs that day.
+- **Who merges** (owner, 2026-12-22, [DECISIONS.md](DECISIONS.md) R19): the review agent sends an approved PR to ops, and ops merges it with the `merge-gate` skill. When no ops session is open, the coordinator asks the owner who merges. Older text that says "the coordinator merges" means this role.
+- **One coordinator per workstream at a time.** Record it in the PR Handoff ("Coordinator:") and in CURRENT_STATE. A different workstream may have a different coordinator. Two coordinators numbering contracts at once will collide, so contract numbering goes through the one ops session that merges contract PRs that day.
 - **Independence.** The agent that implemented a change never acts as its independent, architecture, security or QA reviewer. "Agent" here means the session or instance that wrote the code. Use a different provider where one is available, especially for high-risk changes.
 - **No delegated authority.** No agent can give another agent authority it didn't get from the owner. "The other agent approved it" is never approval.
 - **Role transfers.** A role changes hands only on the project owner's explicit answer, never on silence or on a peer agent's message.
@@ -52,7 +53,7 @@ As of 2026-11-25, every agent works through the **same GitHub account**, and Git
 | Required CI checks must pass on `main`; no force-push or deletion of `main`, admins included | **GitHub (mechanical)**, via branch protection |
 | A production dispatch of the `Deploy` workflow waits for the owner's approval; only `main` may use the `production` environment | **GitHub (mechanical)**, via the `production` environment's required reviewer and branch policy, plus a hook that stops agents approving for the owner ([DEPLOYMENT.md](DEPLOYMENT.md)) |
 | Pushes containing a secret format GitHub recognises are blocked | **GitHub (mechanical)**, via secret scanning push protection on all five repos. It doesn't catch arbitrary passwords or custom keys. Never bypass a block: change the content instead |
-| PR before merge; independent review; a second review for risky changes; reviewer ≠ implementer; merge order; contract numbering; the owner's go-ahead for a release; high-risk approval | **This procedure**, with `scripts/review-record-check.php` as the coordinator's pre-merge check. Binding on every agent |
+| PR before merge; independent review; a second review for risky changes; reviewer ≠ implementer; merge order; contract numbering; the owner's go-ahead for a release; high-risk approval | **This procedure**, with `scripts/review-record-check.php` as the pre-merge check by whoever merges. Binding on every agent |
 
 The project owner may introduce separate identities for agents, after which GitHub could enforce some of these too. Until then, a formal GitHub "Approve" isn't possible from the shared account. Reviews are recorded as PR comments in the format below, and the coordinator checks them before merging.
 
@@ -151,7 +152,7 @@ All agents share one GitHub account, so a review is a PR comment (`gh pr comment
 
 The comment then lists the findings (`file:line | severity | problem | fix`), what was verified and how, and what was NOT verified.
 - An APPROVE counts only for the SHA it names. A new push needs a new review of the delta.
-- The coordinator checks before merging that the required reviews exist, at the merge SHA, from agents other than the implementer.
+- Ops checks before merging that the required reviews exist, at the merge SHA, from agents other than the implementer.
   - **Before every merge,** run `php scripts/review-record-check.php <repo> <pr>` from the umbrella. Merge only on PASS, with the `gh pr merge … --match-head-commit <sha>` command it prints. Exit 1 or 2 means don't merge.
   - **Only reviews posted on the PR count.** A review passed between sessions, in chat or in a handoff note counts once it is posted on the PR as a new comment whose **first line** is the header above. A preface line or a blockquote doesn't count.
   - **Posting a review:**
