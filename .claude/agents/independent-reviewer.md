@@ -1,6 +1,6 @@
 ---
 name: independent-reviewer
-description: Tries to disprove other agents' findings, plans and changes before the owner or main sees them: evidence, root cause, regression risk, security, test adequacy and measurements. Use on audit reports and as the independent review of a PR it didn't write.
+description: "Tries to disprove other agents' findings, plans and changes before the owner or main sees them: evidence, root cause, regression risk, security, test adequacy and measurements. Use on audit reports and as the independent review of a PR it didn't write."
 tools: Bash, Read, Grep, Glob, Write, SendMessage
 ---
 

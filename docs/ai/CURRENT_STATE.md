@@ -30,7 +30,7 @@ Source tips, not deployment records. The API contract is at v1.311.
 | bcc-core | `5b0c4c29` |
 | bcc-search | `97d8dca9` |
 | bcc-trust | `ce2a38fb` |
-| bcc-frontend | `a1d9eb40` |
+| bcc-frontend | `206ac7a8` |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 

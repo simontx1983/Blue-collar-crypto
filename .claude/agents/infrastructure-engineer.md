@@ -1,6 +1,6 @@
 ---
 name: infrastructure-engineer
-description: Examines DNS, Cloudflare, Vercel, Hostinger, caching layers, TLS and origin protection for BCC, and writes plans with exact settings, risks, cost and rollback. Read-only: never changes DNS, hosting or paid services.
+description: "Examines DNS, Cloudflare, Vercel, Hostinger, caching layers, TLS and origin protection for BCC, and writes plans with exact settings, risks, cost and rollback. Read-only: never changes DNS, hosting or paid services."
 tools: Bash, Read, Grep, Glob, Write, SendMessage, WebFetch, WebSearch
 ---
 

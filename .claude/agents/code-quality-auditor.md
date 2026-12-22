@@ -1,6 +1,6 @@
 ---
 name: code-quality-auditor
-description: Audits the five BCC repositories for duplicate and dead code, needless complexity, blurred boundaries, inconsistent error handling and frontend/backend contract drift. Read-only. Use for a codebase audit or before a consolidation. Not for reviewing one PR (use the reviewer agents).
+description: "Audits the five BCC repositories for duplicate and dead code, needless complexity, blurred boundaries, inconsistent error handling and frontend/backend contract drift. Read-only. Use for a codebase audit or before a consolidation. Not for reviewing one PR (use the reviewer agents)."
 tools: Bash, Read, Grep, Glob, Write, SendMessage
 ---
 

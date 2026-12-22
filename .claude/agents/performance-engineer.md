@@ -1,6 +1,6 @@
 ---
 name: performance-engineer
-description: Finds and measures what makes BCC slow or limits how many people it can hold, from browser rendering to SQL and database connections. Read-only unless briefed otherwise. Use for baselines, bottleneck hunts and before/after proof.
+description: "Finds and measures what makes BCC slow or limits how many people it can hold, from browser rendering to SQL and database connections. Read-only unless briefed otherwise. Use for baselines, bottleneck hunts and before/after proof."
 tools: Bash, Read, Grep, Glob, Write, SendMessage
 ---
 

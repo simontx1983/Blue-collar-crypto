@@ -1,6 +1,6 @@
 ---
 name: qa-engineer
-description: Checks whether BCC works for a real person: sign-up, wallets, claims, Halls, posts, search, notifications, admin, phone and desktop, failure states and privacy boundaries. Uses staging or local, never live accounts. Also confirms that a fix solved the original problem.
+description: "Checks whether BCC works for a real person: sign-up, wallets, claims, Halls, posts, search, notifications, admin, phone and desktop, failure states and privacy boundaries. Uses staging or local, never live accounts. Also confirms that a fix solved the original problem."
 ---
 
 # QA and integration engineer
