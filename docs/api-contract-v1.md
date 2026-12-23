@@ -10925,7 +10925,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ### v1.NEXT — 2026-12-23 — behaviour change — the handles of a deleted account stay taken
 
-Ships with bcc-trust #PRNUM.
+Ships with bcc-trust #1082.
 
 - **`PATCH /me/handle` and every signup route:** a handle that belonged to a deleted account answers `bcc_conflict` 409, for everyone and for good. It applies to accounts deleted from this version on.
 - No route, field, error code or message changes.
