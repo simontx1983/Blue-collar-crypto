@@ -10966,7 +10966,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ### v1.NEXT — behaviour change — a block counts in both directions in comment threads and reactions
 
-Ships with bcc-trust #TBD. No new route, field or error code. The rule is §4.13, [Blocks in a thread](#thread-blocks).
+Ships with bcc-trust #1102. No new route, field or error code. The rule is §4.13, [Blocks in a thread](#thread-blocks).
 
 - **Posts by a blocked member** take no comments or reactions from the other side: thread, new comment and reaction answer the existing `bcc_not_found` 404, for admins too.
 - **Comments by a blocked member** under other posts and under announcements are left out of the list and of `reply_count`. Site admins get every comment, and so does the page's operator under an announcement. A moderator of a community who has blocked a member does not get that member's comments there either, unless they are a site admin.
