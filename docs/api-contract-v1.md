@@ -1773,8 +1773,10 @@ two rendering contexts (Floor vs. Blog tab). Body shape stabilized
 - *(v1.324)* `title`, `excerpt` and `full_text` are the text as the
   author typed it (`full_text` is Markdown). They are never HTML and may
   hold `<`, `>` and `&`; a client must not insert them as HTML. Spaces at
-  the start and end are dropped, and a title is one line without percent
-  codes such as `%20`. This holds on every read of an article.
+  the start and end are dropped. A title is one line: a line break or
+  several spaces in a row become one space. *(v1.NEXT)* It keeps every `%`,
+  also one with letters or digits behind it. This holds on every read of an
+  article.
 - **Floor context responses ship `full_text: ""`** — the server
   deliberately strips the body to keep Floor payloads small
   (20 items × 60KB body would be ~1.2MB). `BlogService::hydrateForPostId`
@@ -7474,7 +7476,8 @@ the gate.
 - **Response 200:** `{ "data": { "ok": true, "feed_id": "feed_2210184" } }`
 - **Errors:** `bcc_unauthorized` 401 · `bcc_feature_disabled` 403 ·
   `bcc_rate_limited` 429 (10 / 10 min / viewer) · `bcc_invalid_request`
-  400 · `bcc_not_found` 404 (missing, **or (v1.99) not owner, not
+  400 · `bcc_not_found` 404 (missing, *(v1.NEXT)* already in the trash,
+  **or (v1.99) not owner, not
   admin, and the caller cannot see the post at all**; same "Post not
   found." body) · `bcc_forbidden` 403 (not owner, not admin, on a post
   the caller can see) · `bcc_internal_error` 500 (trash failure)
@@ -7528,12 +7531,13 @@ Owner blog **partial update** (§D6 PR-B). Registered as `WP_REST_Server::EDITAB
 
 - **Auth:** `current_user_can('read')` at the route; service enforces `post_author === viewer`.
 - **Content-Type:** `application/json`. **Path:** `id` (int).
-- **Body (all optional):** `title`, `excerpt`, `content`, `category`, `tags`, `chain_tags`, `disclosure`, `sources`, `cover_image_id`, `status` — same per-field validation/caps as `POST /posts kind=blog`. Three-state tunnels: `tags`/`chain_tags`/`sources` omitted=unchanged, `[]`=clear, non-empty=replace; `disclosure` omitted=unchanged (internal `__noop__` sentinel), `null`=clear, object=replace; `cover_image_id` omitted=unchanged, `0`=un-pin, positive=replace; `title` omitted=unchanged, `""`=clear; `category` empty="no change"; `status` drives `transition_post_status` → `BlogStatusTransitionHandler` (draft→publish fires `bcc_blog_post_created`; publish→draft keeps the activity row, so the feed id, reactions, reports and moderation state stay with the article; while it is not published, no feed, profile tab or link shows it; only permanent deletion removes the row *(v1.314)*); `wp_save_post_revision` runs before mutation.
+- **Body (all optional):** `title`, `excerpt`, `content`, `category`, `tags`, `chain_tags`, `disclosure`, `sources`, `cover_image_id`, `status` — same per-field validation/caps as `POST /posts kind=blog`. Three-state tunnels: `tags`/`chain_tags`/`sources` omitted=unchanged, `[]`=clear, non-empty=replace; `disclosure` omitted=unchanged (internal `__noop__` sentinel), `null`=clear, object=replace; `cover_image_id` omitted=unchanged, `0`=un-pin, positive=replace; `title` omitted=unchanged, `""`=clear; `category` empty="no change"; `status` drives `transition_post_status` → `BlogStatusTransitionHandler` (draft→publish fires `bcc_blog_post_created`; publish→draft keeps the activity row, so the feed id, reactions, reports and moderation state stay with the article; while it is not published, no feed, profile tab or link shows it, and *(v1.NEXT)* the cached signed-out hot feed drops it at once; only permanent deletion removes the row *(v1.314)*); `wp_save_post_revision` runs before mutation.
 - **Body (group target, v1.96 — §D6 group blogs):** `group_id` (int, optional) and `visibility` (string, optional). ⚠⚠ **THE GROUP IS IMMUTABLE ONCE PUBLISHED.** On a published blog any **change** to `group_id` is `bcc_invalid_request` 400, with the current group echoed in `error.data.group_id`. Its group decided who was notified, who may comment and who sees it on the author's profile; re-pointing it would silently re-stage all three for a different audience. **An EQUAL value is a no-op, not an error**, so a client that echoes the whole view-model back is not punished for including the field. A **draft's** group may still change — it has notified nobody and sits on no surface — and the change is re-gated. ⚠ **Absent and `0` are different:** omitted leaves the target alone, `0` takes a draft out of its group. Use `has_param` semantics, not a `0` default. **Publishing re-runs the group gate**: if the author has left the group or lost permission since saving, nothing is written — the post **stays a draft**, keeps its parked target, and the gate's own error is returned (`bcc_not_found` / `bcc_permission_denied` / `bcc_forbidden`). Surface that as "could not publish", never as "saved".
-- **Backslashes** *(v1.319)*: `title`, `excerpt`, `content`, `disclosure` and `sources` keep their backslashes. *(v1.324)* `title`, `excerpt` and `content` also keep every `<`, `>` and `&`, HTML tags included, as text (§3.3.8); the length caps count what was sent. `POST /posts` (`kind=blog`) does the same.
+- **Backslashes** *(v1.319)*: `title`, `excerpt`, `content`, `disclosure` and `sources` keep their backslashes. *(v1.324)* `title`, `excerpt` and `content` also keep every `<`, `>` and `&`, HTML tags included, as text (§3.3.8); the length caps count what was sent, without spaces at the start and end, and a title after its line breaks and repeated spaces have become one space. `POST /posts` (`kind=blog`) does the same.
+- **Rate limit** *(v1.NEXT)*: 20 edits a minute and 120 an hour per member, checked right after the sign-in check. Over either, `bcc_rate_limited` 429; `error.data.retry_after_seconds` says how long to wait (§1.4.4).
 - **Response 200:** `{ "ok": true, "post_id": 4012, "status": "publish" }` (`status` reflects the post-update state).
 - ⚠ *v1.NEXT:* **publishing a parked group draft can be answered 503 `bcc_unavailable`**, "Could not publish to the group. Your post is still a draft.", when the publish went back to draft after the write. That happens when the group details could not be saved, when the group could not be read, or when the group gate refused inside the publish itself after the request's own check had passed (for example, the membership ended in between). The request's **other field changes ARE saved**; only the status stays `draft`, with the group target kept. Retryable: send `status: "publish"` again. Surface it as "could not publish", never as "saved". Before v1.NEXT this answered 200 with `"status": "publish"` while the post was a draft. A post that stayed published is answered `200` only when it reads back as in a group. Otherwise, including when the group read cannot be trusted, the answer is 503 `bcc_unavailable`, "Could not publish to the group. Try again in a moment.". ⚠ A failed save of the group details is detected once the bcc-core release carrying core #203 is live; see the §10 entry.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_forbidden` 403 (a publish-time group gate only — see above) · `bcc_not_found` 404 (missing / not a blog / **not the author — v1.99, was `bcc_forbidden` 403**) · `bcc_invalid_request` 400 (any field validation failure; echoes `{max}`/`{category}`/`{chain_id}`) · `bcc_unavailable` 503 · *(v1.NEXT)* `bcc_unavailable` 503 when a parked group draft's publish went back to draft, or stayed published without being confirmed in a group (above)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_forbidden` 403 (a publish-time group gate only — see above) · `bcc_not_found` 404 (missing / not a blog / **not the author — v1.99, was `bcc_forbidden` 403**) · `bcc_invalid_request` 400 (any field validation failure; echoes `{max}`/`{category}`/`{chain_id}`) · *(v1.NEXT)* `bcc_rate_limited` 429 (above) · `bcc_unavailable` 503 · *(v1.NEXT)* `bcc_unavailable` 503 when a parked group draft's publish went back to draft, or stayed published without being confirmed in a group (above)
 - **Cache:** `no-store`.
 - **Mapping:** `PostsEndpoint::updateBlog` (route `PostsEndpoint.php:298`, EDITABLE) → `PostsService::updateBlog`. FE `blog-endpoints.ts:updateBlog` (PATCH).
 
@@ -7554,6 +7558,9 @@ server-side only.
 - **Auth:** **none required.** Anonymous views count (product decision), so
   there is no auth gate — only a throttle. A signed-in reader is identified
   from the session; a signed-out one is bucketed by coarsened network.
+- **Not counted** *(v1.NEXT)*: a post that is not published (a draft, or in
+  the trash) or that moderation has hidden, for views and profile visits.
+  Counts from before stay, and it counts again once it is back.
 - **Body:**
   - `source` (**required**) — one of `feed` | `hot` | `tag` | `profile` |
     `group` | `direct`. ⛔ There is deliberately **no `cold-start` value**:
@@ -10930,6 +10937,20 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-23 — behaviour change — small repairs around articles, views and review replies
+
+Ships with bcc-trust #1091. No new route, field or error code.
+
+- **`PATCH /posts/:id`** has a limit of its own per member: 20 edits a minute and 120 an hour. Over either, it answers `bcc_rate_limited` 429 with `error.data.retry_after_seconds`. Before, it had no limit.
+- **Unpublishing an article** takes it off the server's cached signed-out hot feed at once, as a delete does. Before, it could stay there for up to about fifteen minutes (v1.314). A browser or proxy that already holds the page may show it a few minutes longer.
+- **`DELETE /feed/:feed_id`** for a post that is already in the trash answers `bcc_not_found` 404 "Post not found."; it was `bcc_internal_error` 500.
+- **`POST /posts/:id/view`** counts nothing for a post that is not published or is hidden by moderation. It still answers 204.
+- **An article's title** keeps every `%`. Before, a `%` with two characters of 0-9 and a-f behind it was removed with them ("a 5%fee" became "a 5e").
+- **A review reply** (`POST` and `PATCH /reviews/{id}/reply`) keeps its backslashes.
+- **Pictures:** a picture in an article's text that a dispute names in its `evidence_url` stays when the article or the edit would have removed it (v1.319).
+- **Correction to v1.324:** the length caps of `title`, `excerpt` and `content` do not count spaces at the start and end, and a title is counted after its line breaks and repeated spaces have become one space.
+- **Clients:** nothing to change. An editor may tell the member to try again later on the 429.
 
 ### v1.324 — 2026-12-23 — behaviour change — an article's text comes back as its author typed it
 
