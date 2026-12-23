@@ -1770,6 +1770,11 @@ two rendering contexts (Floor vs. Blog tab). Body shape stabilized
   (`/u/:handle?tab=blog`, `/v/:slug` blog sub-tab if applicable)
   and, *(v1.318)* for a reader who may have it, on the article's own
   page (`GET /feed/:id`, which has the rule).
+- *(v1.NEXT)* `title`, `excerpt` and `full_text` are the text as the
+  author typed it (`full_text` is Markdown). They are never HTML and may
+  hold `<`, `>` and `&`; a client must not insert them as HTML. Spaces at
+  the start and end are dropped, and a title is one line without percent
+  codes such as `%20`. This holds on every read of an article.
 - **Floor context responses ship `full_text: ""`** — the server
   deliberately strips the body to keep Floor payloads small
   (20 items × 60KB body would be ~1.2MB). `BlogService::hydrateForPostId`
@@ -7501,7 +7506,7 @@ Owner blog **partial update** (§D6 PR-B). Registered as `WP_REST_Server::EDITAB
 - **Content-Type:** `application/json`. **Path:** `id` (int).
 - **Body (all optional):** `title`, `excerpt`, `content`, `category`, `tags`, `chain_tags`, `disclosure`, `sources`, `cover_image_id`, `status` — same per-field validation/caps as `POST /posts kind=blog`. Three-state tunnels: `tags`/`chain_tags`/`sources` omitted=unchanged, `[]`=clear, non-empty=replace; `disclosure` omitted=unchanged (internal `__noop__` sentinel), `null`=clear, object=replace; `cover_image_id` omitted=unchanged, `0`=un-pin, positive=replace; `title` omitted=unchanged, `""`=clear; `category` empty="no change"; `status` drives `transition_post_status` → `BlogStatusTransitionHandler` (draft→publish fires `bcc_blog_post_created`; publish→draft keeps the activity row, so the feed id, reactions, reports and moderation state stay with the article; while it is not published, no feed, profile tab or link shows it; only permanent deletion removes the row *(v1.314)*); `wp_save_post_revision` runs before mutation.
 - **Body (group target, v1.96 — §D6 group blogs):** `group_id` (int, optional) and `visibility` (string, optional). ⚠⚠ **THE GROUP IS IMMUTABLE ONCE PUBLISHED.** On a published blog any **change** to `group_id` is `bcc_invalid_request` 400, with the current group echoed in `error.data.group_id`. Its group decided who was notified, who may comment and who sees it on the author's profile; re-pointing it would silently re-stage all three for a different audience. **An EQUAL value is a no-op, not an error**, so a client that echoes the whole view-model back is not punished for including the field. A **draft's** group may still change — it has notified nobody and sits on no surface — and the change is re-gated. ⚠ **Absent and `0` are different:** omitted leaves the target alone, `0` takes a draft out of its group. Use `has_param` semantics, not a `0` default. **Publishing re-runs the group gate**: if the author has left the group or lost permission since saving, nothing is written — the post **stays a draft**, keeps its parked target, and the gate's own error is returned (`bcc_not_found` / `bcc_permission_denied` / `bcc_forbidden`). Surface that as "could not publish", never as "saved".
-- **Backslashes** *(v1.319)*: `title`, `excerpt`, `content`, `disclosure` and `sources` keep their backslashes. The HTML cleaning of `excerpt` and `content` is as before: inside an HTML tag, `\"` is stored as `"`.
+- **Backslashes** *(v1.319)*: `title`, `excerpt`, `content`, `disclosure` and `sources` keep their backslashes. *(v1.NEXT)* `title`, `excerpt` and `content` also keep every `<`, `>` and `&`, HTML tags included, as text (§3.3.8); the length caps count what was sent. `POST /posts` (`kind=blog`) does the same.
 - **Response 200:** `{ "ok": true, "post_id": 4012, "status": "publish" }` (`status` reflects the post-update state).
 - ⚠ *v1.NEXT:* **publishing a parked group draft can be answered 503 `bcc_unavailable`**, "Could not publish to the group. Your post is still a draft.", when the publish went back to draft after the write. That happens when the group details could not be saved, when the group could not be read, or when the group gate refused inside the publish itself after the request's own check had passed (for example, the membership ended in between). The request's **other field changes ARE saved**; only the status stays `draft`, with the group target kept. Retryable: send `status: "publish"` again. Surface it as "could not publish", never as "saved". Before v1.NEXT this answered 200 with `"status": "publish"` while the post was a draft. A post that stayed published is answered `200` only when it reads back as in a group. Otherwise, including when the group read cannot be trusted, the answer is 503 `bcc_unavailable`, "Could not publish to the group. Try again in a moment.". ⚠ A failed save of the group details is detected once the bcc-core release carrying core #203 is live; see the §10 entry.
 - **Errors:** `bcc_unauthorized` 401 · `bcc_forbidden` 403 (a publish-time group gate only — see above) · `bcc_not_found` 404 (missing / not a blog / **not the author — v1.99, was `bcc_forbidden` 403**) · `bcc_invalid_request` 400 (any field validation failure; echoes `{max}`/`{category}`/`{chain_id}`) · `bcc_unavailable` 503 · *(v1.NEXT)* `bcc_unavailable` 503 when a parked group draft's publish went back to draft, or stayed published without being confirmed in a group (above)
@@ -10841,6 +10846,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-23 — behaviour change — an article's text comes back as its author typed it
+
+Ships with bcc-trust #1078. No new route or field.
+
+- **Every read of an article:** `title`, `excerpt` and `full_text` are the text as the author typed it (`full_text` is Markdown). They are never HTML and may hold `<`, `>` and `&`; a client must not insert them as HTML. Before, the cleaning on save dropped words around a `<` ("5 < 6", code samples, addresses in angle brackets), and `>` and `&` came back as `&gt;` and `&amp;`, so Markdown quotes did not work.
+- **`POST /posts` (`kind=blog`) and `PATCH /posts/:id`:** HTML tags in these three fields are now kept as text instead of being removed. The length caps count what was sent.
+- **The report queue's preview** of an article is the same plain text.
+- **Articles saved before** read back right too, without the words that were already dropped. One where the author had typed an entity of an entity, such as `&amp;lt;`, now shows `<`.
+- **Clients:** nothing to change for a client that shows these fields as text or Markdown without raw HTML.
 
 ### v1.319 — 2026-12-22 — behaviour change — pictures in an article's text go with the article or the edit
 
