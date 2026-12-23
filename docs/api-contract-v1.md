@@ -177,7 +177,7 @@ The canonical envelope's `message` is presentation; the *behavior fork* is on `c
 - **A 429 that no rate limit caused** carries no injected `Retry-After`, `X-RateLimit-*` or `retry_after_seconds`. For example, `bcc_captcha_required` on `POST /auth/login`: re-submit with a token straight away.
 - *(since v1.193, F-391)* **The trust engine's own limits carry it too:** `POST /me/watching/watch`, `DELETE /me/watching/:follow_id`, `POST /bcc-trust/v1/device-fingerprint`, `POST /bcc-trust/v1/x/verify-share`, and on `POST /posts` `kind=review` the daily downvote cap and the per-account review limit. A signed-in member is limited per account AND per network, so the wait is until a retry would pass both.
 
-Unless an entry in §4 says otherwise, a limit counts per member when signed in and per network (never a single address) when signed out. *(v1.NEXT)* The trust engine's own limits named above count a signed-in member per account AND per network: both must allow the request, and the stricter one wins. The server never returns 429 from cached read paths (cached responses bypass throttling).
+Unless an entry in §4 says otherwise, a limit counts per member when signed in and per network (never a single address) when signed out. *(v1.NEXT)* The trust engine's own limits named above count a signed-in member per account AND per network: both must allow the request. The network's number is higher, normally four times the member's. A copy served by a browser or a shared cache does not count, because the request never reaches the server; an answer the server takes from its own cache can count.
 
 **Self-scoped writes (since v1.115, F-134) — per ACCOUNT only.** Every signed-in write to the caller's own state under `/me/*` that §4 does not give its own rate limit — profile, profile fields, prefs, privacy, onboarding, handle, mark-read, celebrations, highlights, primary hall, push-subscription revoke, review removal, and since v1.NEXT tours seen, avatar and cover removal and the operator profile (its logo upload has its own limit) — shares **one bucket of 120 ATTEMPTS / 60 s per account**, keyed on the account and never on the IP (calls come from the frontend server's few IPs). Every attempt counts, successful or not. A tripped bucket answers `429 bcc_rate_limited`. Routes with their own documented limit (account email/password/recovery, uploads, reports, joins, blocks, …) keep it and are not counted here. `PATCH /me/handle` has further limits of its own — see its §4 entry.
 
@@ -204,7 +204,7 @@ User-relationship errors (blocked, muted) use `bcc_blocked` (403). The frontend 
 | `bcc_blocked` | 403 | Client error | Blocked or muted by counter-party (do not explain) |
 | `bcc_not_found` | 404 | Resource state | Resource does not exist or is hidden from this viewer |
 | `bcc_conflict` | 409 | Resource state | State collision (claim already won, batch already closed) |
-| `bcc_rate_limited` | 429 | Transient | Per-user / per-IP rate limit hit (optionally `data.retry_after_seconds`) |
+| `bcc_rate_limited` | 429 | Transient | A rate limit was hit: per member signed in, per network signed out (§1.4.4) (optionally `data.retry_after_seconds`) |
 | `bcc_internal` / `bcc_internal_error` | 500 | Transient | Unhandled server error — never exposes internals. Both spellings are emitted (`bcc_internal_error` is the dominant one, ~47 handlers); clients MUST treat both as retryable-transient. |
 | `bcc_upstream_unavailable` | 502 | Transient | Upstream chain RPC / indexer down |
 
@@ -2943,7 +2943,8 @@ Personalized "who to follow" recommender. **Relevance/affinity-based, NOT popula
 - **Exclusions (security-sensitive):** self; already-following (**exact, whatever the size of the viewer's follow graph**, v1.146: checked over the final candidates, so a viewer following more than 200 members is never suggested one of them); caution/risky reputation tier; active suspensions; mutual blocks (either direction); and any candidate who hid their watching graph (`watching_hidden`). *(v1.218, F-454)* When the caution/risky list (with no usable last-good copy) or either block list cannot be read, the route answers `items: []`: no suggestions rather than suggestions without those exclusions.
 - **Visibility (v1.168):** suggestions are discovery, so they apply the member directory's rule (PeepSo's privacy-aware user search; admins see everyone, as on the profile gate): a member is never suggested, nor shown in a `mutual_follows` reason's `avatars`, unless that rule admits the viewer. The rule covers profile visibility, banned or unvalidated accounts, blocks in either direction, and `hide_from_search`. It is applied before the cut, on the scored candidates and on the cold-start top-up, so a hidden member never takes a slot. A response may hold fewer than `limit` items. No shape change.
 - **Cold-start fallback:** when fewer than `limit` candidates survive scoring + exclusions (the dominant empty-graph case), the response tops up from the same civic recent-operators source the cold-start feed uses (recency + stable daily shuffle, NOT ranked), with `suggestion_reason: null`.
-- **Errors:** `bcc_unauthorized` (anonymous)
+- **Errors:** `bcc_unauthorized` (anonymous) · `bcc_rate_limited` 429 *(v1.NEXT)*, answered `no-store`
+- **Rate limit:** 30/min per member *(v1.NEXT)*
 - **Cache:** `Cache-Control: private, max-age=120`; `Vary: Authorization, Cookie` (per-viewer personalization — no shared cache)
 - **Mapping:** candidate union from `peepso_user_followers` (reciprocity + 2nd-degree mutual counts) and `peepso_group_members` (every group both joined: Halls, holder, delegator and member-made groups). *(v1.307)* `bcc_onchain_delegations` is no longer read. Member view-model fields composed via `UserViewService::getSummary` with the shared `MemberSummaryPrefetcher` batch (no parallel hydration).
 
@@ -3417,7 +3418,7 @@ Starts watching a card (= creates a PeepSo follow + `bcc_watch_meta` row).
   - `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.168)* — `target_kind: member` only: the member's `profile_visibility` does not admit this viewer, or the account is suspended. Checked before anything is written. Page kinds watch a page, not a person: the profile gate does not apply to them; the secret-page rule below does.
   - `bcc_not_found` **404** "Target not found." — no such member, or a page kind whose `target_id` is not a published page. *(since v1.192)* Also a SECRET page (`peepso_page_privacy = 2`) the viewer may not see (its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`): exactly the missing-page answer, checked before anything is written, so nothing is followed and the owner is not notified. *(The missing-target 404 predates v1.192; it was undocumented.)*
   - `bcc_rate_limited`
-- **Rate limit:** 30/min per member and per network, both must allow *(v1.NEXT)*. 30 is the base: a member's standing can raise or lower their own number
+- **Rate limit:** 30/min per member, and about 120/min for everyone on the same network together; both must allow *(v1.NEXT)*. 30 is the base: a member's standing can raise or lower their own number
 - **Cache:** `Cache-Control: no-store`
 - **Mapping:**
   - Side effects: PeepSo follow created, `bcc_watch_meta` row inserted, `bcc_card_watched` event emitted (§A3 async — request returns before subscribers run). `bcc_card_watched` is the only event emitted — the legacy `bcc_card_pulled` event was removed per §4.5.1.
@@ -3440,7 +3441,7 @@ Stops watching a card (= PeepSo unfollow).
   }
   ```
 - **Errors:** `bcc_not_found`, `bcc_unauthorized`, `bcc_rate_limited`
-- **Rate limit:** 30/min per member and per network, both must allow *(v1.NEXT)*. 30 is the base: a member's standing can raise or lower their own number. A bucket of its own, not the one watching uses
+- **Rate limit:** 30/min per member, and about 120/min for everyone on the same network together; both must allow *(v1.NEXT)*. 30 is the base: a member's standing can raise or lower their own number. A bucket of its own, not the one watching uses
 - **Cache:** `Cache-Control: no-store`
 - **Mapping:** PeepSo unfollow + cascade `bcc_watch_meta`. **Does not** edit any prior feed post per §C3.
 
@@ -6191,7 +6192,7 @@ Cast a new attestation. Idempotent on `(attestor_user_id, target_kind, target_id
   - `bcc_attestation_self` (422) — attestor and target identity match
   - `bcc_attestation_ineligible` (403) — tier/standing gate failed; `error.unlock_hint` carries the plain-English path forward
   - `bcc_attestation_bandwidth_exhausted` (409) — only for `kind=stand_behind` when slots are full; body includes a `slot_holders[]` array so the FE can render the "drop one to add one" picker server-supplied
-  - `bcc_rate_limited` (429) — per-user attestation throttle tripped
+  - `bcc_rate_limited` (429) — more than 10 a minute per member, in one bucket shared with `POST /bcc-trust/v1/endorse` and `POST /bcc-trust/v1/revoke-endorsement` *(v1.NEXT)*
   - `bcc_attestation_fraud_blocked` (403) — fingerprint dedup or fraud orchestrator denied
 - **Cache:** `private, no-store`. Mutation endpoint.
 - **Audit:** lands a row in `bcc_trust_activity` per the Destructive Mutation Hardening recipe — `action ∈ {attestation_vouch_created, attestation_stand_behind_created}`.
@@ -7034,7 +7035,7 @@ Endorse a PeepSo page. Thin controller → `EndorsementService::endorsePage` (ow
 - **Query/Body:** `page_id` (**required**, int, `absint`) · `context` (optional, string, default `"general"`, **enum `["general"]`**, `sanitize_key`) · `reason` (optional, string, capped) · `fingerprint` (optional, passthrough anti-fraud signal)
 - **Response 200:** `{ "success": true, "data": { "action": "endorse", "page_id": int, "vote": null, "endorsement": { "endorsement_id": int, "page_title": string, "context": string, "weight": number } | null, "score": <PageScore>, "votes_up": int, "votes_down": int, "endorsement_count": int } }`. FE reads `endorsement_count` and ignores server-only fraud fields.
 - **Errors:** `bcc_invalid_request` (400) · `bcc_unauthorized` (401) · `bcc_endorse_self` (403) · `bcc_conflict` (409, already endorsed) · `bcc_fraud_locked` (403) · `bcc_rate_limited` (429) · `bcc_permission_denied` (403, soft gate — message + `error.data.unlock_hint` per §1.4.5) · `bcc_internal` (500)
-- **Rate limit:** 10/min per member, one bucket shared with `POST /bcc-trust/v1/revoke-endorsement` *(v1.NEXT)*
+- **Rate limit:** 10/min per member, one bucket shared with `POST /bcc-trust/v1/revoke-endorsement` and `POST /bcc/v1/me/attestations` (§J.2) *(v1.NEXT)*
 - **Mapping:** `TrustRestController::endorse` → `AttestationService::cast` (Slice E cutover, §J.11 — was `EndorsementService::endorsePage`; entity endorse now casts a `vouch` attestation on the `*_card` target, which folds into `attestation_bonus`). The PUBLIC contract (request/response/error vocabulary) is UNCHANGED: the response shape is preserved verbatim by `buildEndorseResponse`, and `TrustRestController::mapEndorseError` maps the attestation eligibility codes back to this endpoint's documented codes. (`bcc_conflict` 409 is now unreachable — re-endorse is idempotent → 200.) FE `endorse-endpoints.ts:endorsePage`. Canonical UX gate is the server-rendered `permissions.can_endorse` + `unlock_hint`; the 4xx codes are the race/direct-call fallback.
 
 #### `POST /bcc-trust/v1/revoke-endorsement`
@@ -7045,7 +7046,7 @@ Revoke a previously-given endorsement. Same controller/service split and respons
 - **Query/Body:** `page_id` (**required**, int, `absint`) · `context` (optional, string, default `"general"`, `sanitize_key`; no enum restriction here)
 - **Response 200:** identical envelope/shape to `/endorse` with `"action": "revoke_endorsement"`; `endorsement` is `null`, `endorsement_count` reflects the post-revoke count.
 - **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429) · `bcc_not_found` (404, endorsement not found) · `bcc_internal` (500)
-- **Rate limit:** 10/min per member, one bucket shared with `POST /bcc-trust/v1/endorse` *(v1.NEXT)*
+- **Rate limit:** 10/min per member, one bucket shared with `POST /bcc-trust/v1/endorse` and `POST /bcc/v1/me/attestations` (§J.2) *(v1.NEXT)*
 - **Mapping:** `TrustRestController::revoke_endorsement` → `AttestationService::revokeByTarget` (Slice E cutover — was `EndorsementService::revokePageEndorsement`; revokes the viewer's active `vouch` attestation on the entity, re-folding the score). Response shape + error vocabulary preserved (idempotent: a missing row is a no-op 200). FE `endorse-endpoints.ts:revokeEndorsement`.
 
 #### `POST /bcc-trust/v1/device-fingerprint`
@@ -10937,9 +10938,10 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 Ships with the bcc-trust PR that adds the limits. No route or field changes.
 
 - **`GET /feed/hot` and `GET /feed/tag`** each answer `bcc_rate_limited` (429, `no-store`) past 60 requests a minute: per member signed in, per network signed out.
+- **`GET /suggestions/users`** answers `bcc_rate_limited` (429, `no-store`) past 30 requests a minute per member.
 - **These writes now count in the shared bucket for own writes** (120 a minute per account, §1.4.4): `POST /me/tours-seen`, `DELETE /me/profile/avatar`, `DELETE /me/profile/cover`, `PATCH /me/operator-profile`, `PATCH` and `DELETE /me/operator-profile/pages/:page_id`, `DELETE /me/operator-profile/logo`.
-- **Numbers taken out, no behaviour change:** `GET /feed`, `GET /suggestions/users`, `GET /me/watching` (its search keeps the limit under `q`), `GET /me/watching/summary`, `GET /cards/:type/:id`, `GET /users/:handle` and `GET /hashtags/trending`.
-- **Entries corrected to what the server does, no behaviour change:** `POST /me/watching/watch`, `DELETE /me/watching/:follow_id`, `POST /bcc-trust/v1/endorse`, `POST /bcc-trust/v1/revoke-endorsement`, `GET /auth/nonce`, `DELETE /nft-selections`, `GET /users/:handle/endorsements`, and in §1.4.4 how a limit counts.
+- **Numbers taken out, no behaviour change:** `GET /feed`, `GET /me/watching` (its search keeps the limit under `q`), `GET /me/watching/summary`, `GET /cards/:type/:id`, `GET /users/:handle` and `GET /hashtags/trending`.
+- **Entries corrected to what the server does, no behaviour change:** `POST /me/watching/watch`, `DELETE /me/watching/:follow_id`, `POST /bcc-trust/v1/endorse`, `POST /bcc-trust/v1/revoke-endorsement`, `POST /me/attestations` (these three share one bucket), `GET /auth/nonce`, `DELETE /nft-selections`, `GET /users/:handle/endorsements`, and in §1.4.4 how a limit counts.
 - **Clients:** a 429 is not an empty answer. Say that there were too many requests and wait for `Retry-After`.
 
 ### v1.325 — 2026-12-23 — additive — the plain group join's ban refusal carries `reason_code: "opt_out_active"` (F-662)
