@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.317 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.319 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1750,7 +1750,8 @@ two rendering contexts (Floor vs. Blog tab). Body shape stabilized
     "tickers": ["ATOM", "AKT"],
     "note": "Author holds ATOM and AKT."
   },
-  "cover_image_url": "https://example.com/wp-content/uploads/2026/05/cover.jpg"
+  "cover_image_url": "https://example.com/wp-content/uploads/2026/05/cover.jpg",
+  "reading_minutes": 6
 }
 ```
 
@@ -1766,12 +1767,22 @@ two rendering contexts (Floor vs. Blog tab). Body shape stabilized
 - `full_text` is the complete post body (markdown source, capped at
   `BLOG_FULL_TEXT_MAX_LENGTH = 60_000`). Rendered when this FeedItem
   appears in **Blog tab contexts**
-  (`/u/:handle?tab=blog`, `/v/:slug` blog sub-tab if applicable).
+  (`/u/:handle?tab=blog`, `/v/:slug` blog sub-tab if applicable)
+  and, *(v1.318)* for a reader who may have it, on the article's own
+  page (`GET /feed/:id`, which has the rule).
 - **Floor context responses ship `full_text: ""`** — the server
   deliberately strips the body to keep Floor payloads small
   (20 items × 60KB body would be ~1.2MB). `BlogService::hydrateForPostId`
   accepts an `$includeFullText` flag wired to `false` from the Floor
-  hydrator. Blog-tab context responses ship the full body.
+  hydrator. Group feeds, quotes and notifications ship `""` too.
+  Blog-tab context responses ship the full body.
+- `updated_at` *(v1.318)*: when the article was last changed, ISO-8601
+  UTC. On `GET /feed/:id` only: `null` there when the reader gets the
+  summary or no date is stored; absent on every other read.
+- `reading_minutes` *(v1.318)*: int, on every read of an article. Whole
+  minutes at 200 words a minute, rounded up; pictures and link addresses
+  don't count. `0` when there is no text. It measures the whole article,
+  also where only the summary is sent.
 - **Same `post_kind`, same FeedItem, two rendering surfaces** —
   there is **no separate blog post type or CPT** (§D6). Blog posts
   live as `peepso-post` wp_posts with `_bcc_activity_module='blog'`
@@ -1817,6 +1828,7 @@ FeedItem) plus a `status` field:
   "cover_image_url": "https://example.com/wp-content/uploads/2026/05/cover.jpg",
   "cover_image_id": 4930,
   "sources": ["https://example.com/source"],
+  "reading_minutes": 6,
   "status": "publish"
 }
 ```
@@ -2803,9 +2815,15 @@ Single-activity permalink read (v1.33 backfill — shipped with the post-detail 
 - **Response 200:** a single §3.3 `FeedItem` (bare object in the §1.4 envelope — NOT a `CursorEnvelope`), same hydration pipeline as `/feed`, plus `indexable` (below)
 - **`indexable`** *(v1.293, F-518)*: `bool`, on this route only (both patterns); no list feed carries it. `true` when a search engine may index this post's page.
   - The post's author must pass the rule a profile's `indexable` follows (§4.4): so a member who opted out of search engines, or whose profile is not listed for any other reason by that rule, has their posts kept out too.
+  - *(v1.318)* An article also needs a signed-out reader to get its whole text ("An article's text" below). Whoever asks, the answer is the signed-out one.
   - A quote or repost also needs the author of the original it embeds (`repost_of`). When no original is shown, only the post's author counts. A signed-out reader, which is what a search engine is, gets every original anyone signed out may see.
   - `false` whenever a read behind it fails, or the item names no member author.
   - Clients set the post page's robots tag and structured data from it and never derive it. A server older than this entry omits the field.
+- **An article's text** *(v1.318)*: for a `blog_excerpt` this reader may read in full, `body.full_text` is the whole text and `body.updated_at` its last change. Otherwise `full_text` is `""`, `updated_at` is `null`, and the title and excerpt are sent as before. A client then shows the summary and doesn't guess why. An article embedded in a quote or repost never carries its text.
+  - **The author switched Blogs off** on their profile (`show_blogs_on_profile`): the summary. The switch doesn't apply to the author or site admins; the next rule does.
+  - **Otherwise the whole text**, when one of these holds: the article is in no group; the reader is an active member of **every** group it is tagged to; the author's blog tab (`GET /users/:handle/blog`) lists it for this reader. The last one helps in open groups only: someone outside a closed, NFT or secret group gets the summary, whatever the article's visibility.
+  - **A read that fails:** a Blogs switch that can't be read counts as switched off. A rule whose memberships or list of non-open groups can't be read doesn't hold, so the reader gets the summary unless another of the three rules gives the whole text. The article's own group tags unreadable: the 404 below. The blog tab's read did not run: the 503 below.
+  - The answer can differ per reader. Only the signed-out answer may go into a copy shared between signed-out readers.
 - **Rooms that lift the shadow-limit** *(v1.211, F-451)*: a post in a room that shows a caution- or risky-tier member's posts (NFT holder rooms, see `GET /groups/{id}/feed`) opens by link for that room's **active** members, as in the room and in `scope=groups`.
   - Active means status `member*`: a ban wins over a stale member row, and pending or invited rows don't count.
   - A post tagged into several rooms opens through any such room the viewer is in.
@@ -2814,7 +2832,7 @@ Single-activity permalink read (v1.33 backfill — shipped with the post-detail 
 - **Errors:** `bcc_not_found` 404 — covers both "no such activity" and "not visible to this viewer" (§O4.1 caution/risky author exclusion, except as above, §K1 mutual-block invisibility, §K1-C moderation hide, and — v1.94 — a `review` whose vote is no longer active (§3.3.2), and — v1.207 — a SECRET page's announcement the viewer may not see (§4.32.8), and — v1.NEXT — a `page_claim` post read by anyone other than its own claimant (§3.3.13), and — v1.316 — a post by a member whose suspension is in force, read by anyone but the member or a site admin ([Posts by a suspended member](#suspended-member-posts)), all collapse to 404; no existence oracle) · `bcc_unavailable` **503** *(v1.188)* when the post could not be read. This is NOT a 404: the post may well exist, so a client must offer a retry, not "post not found". *(v1.216)* The same 503 when the viewer's block lists or the moderation-hidden list could not be read, and, on the shortcode route, when the code lookup did not run. Those are read before the post (the shortcode route reads the lists before it resolves the code), so the 503 is identical for an id or code that exists and one that doesn't. see [Feed read failure](#feed-read-failure-vnext) below
 - **Rate limit:** none route-specific
 - **Cache:** `Cache-Control: private, max-age=15` · `Vary: Authorization, Cookie`
-- **Mapping:** `FeedEndpoint::feedItem` → `FeedRankingService::getActivityById` (same §F3 single brain + `FeedHydrationPipeline` as the list surfaces). FE post-detail page / quick-view modal.
+- **Mapping:** `FeedEndpoint::feedItem` → `FeedRankingService::getActivityById` (same §F3 single brain + `FeedHydrationPipeline` as the list surfaces); an article's text via `BlogService::articlePageText`. FE post-detail page / quick-view modal.
 
 #### Feed read failure (v1.188)
 
@@ -3089,7 +3107,7 @@ The member's long-form blog posts (§D6 blog tab), newest-first, cursor-paginate
   ⚠ **Do not confuse this with the `profile_private` 403 below.** That one is §F-02 profile-level privacy refusing the whole profile to this viewer. The section switch is narrower: the profile stays readable and only this tab's contents do not.
 - **Path:** `handle`
 - **Query:** `cursor` (optional, opaque base64url `{t,id}`, same family as `/feed`) · `limit` (optional, default 20, min 1, max 50 — **refused above 50**, not clamped)
-- **Response 200:** `CursorEnvelope<FeedItem>` — same shape as `/feed`: `data = { items: FeedItem[] (§3.3), pagination: { next_cursor: string|null, has_more: bool } }`, scoped to `act_user_id = handle AND act_module_id = 'blog'`. The blog body carries the full `full_text` (the Floor variant omits it): `{ excerpt, full_text, wp_post_id, title, category (string|null), tags (string[]), chain_tags ([{id, slug, name, color, icon_url}]), disclosure ({tickers, note}|null), cover_image_url (string|null), cover_image_id (int|null), sources (string[]) }`.
+- **Response 200:** `CursorEnvelope<FeedItem>` — same shape as `/feed`: `data = { items: FeedItem[] (§3.3), pagination: { next_cursor: string|null, has_more: bool } }`, scoped to `act_user_id = handle AND act_module_id = 'blog'`. The blog body carries the full `full_text` (the Floor variant omits it): `{ excerpt, full_text, wp_post_id, title, category (string|null), tags (string[]), chain_tags ([{id, slug, name, color, icon_url}]), disclosure ({tickers, note}|null), cover_image_url (string|null), cover_image_id (int|null), sources (string[]), reading_minutes (int, v1.318) }`.
 - **Errors:** `bcc_not_found` (handle missing) · `bcc_invalid_request` **400** (an out-of-range or non-integer bound — refused, never clamped; the declared maximum does not bind in the route schema, so the handler enforces it — see the `/members` entry) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.91)* — the owner's `profile_visibility` does not admit this viewer, **or the account is suspended** *(v1.112)* · `bcc_unavailable` **503** *(v1.197)* when the blog posts could not be read, answered `private, no-store` rather than under the cache header below: see [Feed read failure](#feed-read-failure-vnext). Before, that answered an empty tab (`items: []`) for a member who has written blogs. A Blogs section the owner has switched off (above) still answers its documented empty: that gate runs before the read.
 - **Cache:** `Cache-Control: private, max-age=15`; `Vary: Authorization, Cookie`
 - **Mapping:** `BlogService::getUserBlog` → `PeepSoActivityRepository::getActivities` (over-fetch-by-1 `has_more`, moderation-hidden excluded per §K1-C); body via `BlogService::hydrateForPostId(..., includeFullText: true)`. Handler `UsersEndpoint::blog` (route `UsersEndpoint.php:191`); the section gate itself lives in `BlogService::getUserBlog` via `ProfileSectionVisibility::hides`, NOT in the route — a route gate would be bypassed by any second caller.
@@ -7416,7 +7434,8 @@ the gate.
 - **Path:** `feed_id` — `feed_<act_id>` (`[a-z0-9_]+`, strictly parsed;
   anything else → `bcc_invalid_request`).
 - **Behavior:** `wp_trash_post()` on the activity's linked wp_post —
-  reversible; every feed/permalink read filters `post_status='publish'`
+  reversible, except for the post's pictures *(v1.319)*;
+  every feed/permalink read filters `post_status='publish'`
   so the post disappears from all surfaces immediately. Deletion
   reverses the post's Rank contribution evidence
   (`bcc_post_deleted` → `RankEvidenceIngestor::reverse('post', post_id)`);
@@ -7466,7 +7485,7 @@ Owner-only blog edit-read for the §D6 composer's `?edit=<id>` cold-load. Return
 - **Path:** `id` (int, the wp_post id).
 - **Response 200:**
   ```json
-  { "excerpt": "…", "full_text": "…", "wp_post_id": 4012, "title": "…", "category": "analysis", "tags": ["staking"], "chain_tags": [{ "id": 3, "slug": "cosmos", "name": "Cosmos", "color": "#2E3148", "icon_url": "https://…" }], "disclosure": { "tickers": ["ATOM"], "note": "…" }, "cover_image_url": "https://…", "cover_image_id": 5120, "sources": ["https://… — staking paper"], "status": "draft" }
+  { "excerpt": "…", "full_text": "…", "wp_post_id": 4012, "title": "…", "category": "analysis", "tags": ["staking"], "chain_tags": [{ "id": 3, "slug": "cosmos", "name": "Cosmos", "color": "#2E3148", "icon_url": "https://…" }], "disclosure": { "tickers": ["ATOM"], "note": "…" }, "cover_image_url": "https://…", "cover_image_id": 5120, "sources": ["https://… — staking paper"], "reading_minutes": 6, "status": "draft" }
   ```
   Every field always present; unset fields resolve to `""`/`null`/`[]`. `cover_image_url` is the `large` thumbnail.
 - **`group` (v1.96 — §D6 group blogs):** the blog's group as `{ "id": 4231, "name": "Cosmos Validators", "slug": "cosmos-validators" }`, or `null` for a wall blog. The editor renders it **read-only on a published blog** (the group is immutable there — see `PATCH /posts/:id`) and editable while it is a draft. ⚠ For a DRAFT this reflects the **parked** target rather than a live group marker, because a draft is deliberately not attached yet — the parked value is the one publishing will use. No privacy gate applies: the read is already owner-only, and the name is returned even if the author has since LEFT the group, because publishing will then refuse and they need to know which group is refusing. `name`/`slug` fall back to `""` if the group row has gone.
@@ -7482,6 +7501,7 @@ Owner blog **partial update** (§D6 PR-B). Registered as `WP_REST_Server::EDITAB
 - **Content-Type:** `application/json`. **Path:** `id` (int).
 - **Body (all optional):** `title`, `excerpt`, `content`, `category`, `tags`, `chain_tags`, `disclosure`, `sources`, `cover_image_id`, `status` — same per-field validation/caps as `POST /posts kind=blog`. Three-state tunnels: `tags`/`chain_tags`/`sources` omitted=unchanged, `[]`=clear, non-empty=replace; `disclosure` omitted=unchanged (internal `__noop__` sentinel), `null`=clear, object=replace; `cover_image_id` omitted=unchanged, `0`=un-pin, positive=replace; `title` omitted=unchanged, `""`=clear; `category` empty="no change"; `status` drives `transition_post_status` → `BlogStatusTransitionHandler` (draft→publish fires `bcc_blog_post_created`; publish→draft keeps the activity row, so the feed id, reactions, reports and moderation state stay with the article; while it is not published, no feed, profile tab or link shows it; only permanent deletion removes the row *(v1.314)*); `wp_save_post_revision` runs before mutation.
 - **Body (group target, v1.96 — §D6 group blogs):** `group_id` (int, optional) and `visibility` (string, optional). ⚠⚠ **THE GROUP IS IMMUTABLE ONCE PUBLISHED.** On a published blog any **change** to `group_id` is `bcc_invalid_request` 400, with the current group echoed in `error.data.group_id`. Its group decided who was notified, who may comment and who sees it on the author's profile; re-pointing it would silently re-stage all three for a different audience. **An EQUAL value is a no-op, not an error**, so a client that echoes the whole view-model back is not punished for including the field. A **draft's** group may still change — it has notified nobody and sits on no surface — and the change is re-gated. ⚠ **Absent and `0` are different:** omitted leaves the target alone, `0` takes a draft out of its group. Use `has_param` semantics, not a `0` default. **Publishing re-runs the group gate**: if the author has left the group or lost permission since saving, nothing is written — the post **stays a draft**, keeps its parked target, and the gate's own error is returned (`bcc_not_found` / `bcc_permission_denied` / `bcc_forbidden`). Surface that as "could not publish", never as "saved".
+- **Backslashes** *(v1.319)*: `title`, `excerpt`, `content`, `disclosure` and `sources` keep their backslashes. The HTML cleaning of `excerpt` and `content` is as before: inside an HTML tag, `\"` is stored as `"`.
 - **Response 200:** `{ "ok": true, "post_id": 4012, "status": "publish" }` (`status` reflects the post-update state).
 - ⚠ *v1.NEXT:* **publishing a parked group draft can be answered 503 `bcc_unavailable`**, "Could not publish to the group. Your post is still a draft.", when the publish went back to draft after the write. That happens when the group details could not be saved, when the group could not be read, or when the group gate refused inside the publish itself after the request's own check had passed (for example, the membership ended in between). The request's **other field changes ARE saved**; only the status stays `draft`, with the group target kept. Retryable: send `status: "publish"` again. Surface it as "could not publish", never as "saved". Before v1.NEXT this answered 200 with `"status": "publish"` while the post was a draft. A post that stayed published is answered `200` only when it reads back as in a group. Otherwise, including when the group read cannot be trusted, the answer is 503 `bcc_unavailable`, "Could not publish to the group. Try again in a moment.". ⚠ A failed save of the group details is detected once the bcc-core release carrying core #203 is live; see the §10 entry.
 - **Errors:** `bcc_unauthorized` 401 · `bcc_forbidden` 403 (a publish-time group gate only — see above) · `bcc_not_found` 404 (missing / not a blog / **not the author — v1.99, was `bcc_forbidden` 403**) · `bcc_invalid_request` 400 (any field validation failure; echoes `{max}`/`{category}`/`{chain_id}`) · `bcc_unavailable` 503 · *(v1.NEXT)* `bcc_unavailable` 503 when a parked group draft's publish went back to draft, or stayed published without being confirmed in a group (above)
@@ -7826,6 +7846,7 @@ Multipart blog cover-image upload (§D6 PR-B). Wraps `wp_handle_upload` + `wp_in
 - **Form fields:** `cover_image` (file, **required**) — allowed MIME `image/jpeg|png|webp|gif`; hard cap **8 MiB**; MIME sniffed from contents (browser Content-Type not trusted); multi-file rejected.
 - **Rate limit:** burst seatbelt 5 / 60s / author (before disk write).
 - **Response 200:** `{ "ok": true, "attachment_id": 5120, "url": "https://…/cover.webp", "width": 1600, "height": 900 }` (`attachment_id` → `cover_image_id` on blog create/update).
+- **Pictures in an article's text** *(v1.319)*: An upload named in an article's text is removed when an edit takes it out of the text, when the article is deleted in the app, or when it is permanently deleted, unless anything else still uses it. Moving the article to draft, or a hide by staff, keeps it.
 - **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (missing field; multi-file; PHP upload error; empty; oversized `{max_bytes: 8388608}`; disallowed `{mime}`; unreadable image; dimensions too large `{max_pixels: 24000000}` *(v1.255)*) · `bcc_rate_limited` 429 · `bcc_unavailable` 503
 - **Cache:** `no-store`.
 - **Mapping:** `BlogCoverImageEndpoint::upload` (route `BlogCoverImageEndpoint.php:55`) → `BlogCoverImageWriter::upload`. FE `blog-endpoints.ts:uploadBlogCoverImage`.
@@ -10889,6 +10910,29 @@ Ships with bcc-trust #1069.
 - **`AdminHall.owner` (§4.34):** who owns the Hall: `ok`, `none` or `unknown`.
 - **Join requests (§4.7.3):** a closed group without an owner accepts requests. Its remaining managers and the site administrators are told.
 - No field changed or removed.
+
+### v1.319 — 2026-12-22 — behaviour change — pictures in an article's text go with the article or the edit
+
+Ships with bcc-trust #1065. No new route or field.
+
+- **Pictures in an article's text** (`POST /blog/cover-image`, §4.28): an upload named in an article's text is removed when an edit takes it out of the text, when the article is deleted in the app, or when it is permanently deleted, unless anything else still uses it. Moving the article to draft, or a hide by staff, keeps it. Before, these files stayed.
+  - It covers uploads of the article's author named in `content` or `excerpt`, at most 50 per edit or deletion. The rest stay, and so does a picture whose use could not be checked.
+  - `DELETE /feed/:feed_id` is still reversible for the post itself, but the removed pictures do not come back. The cover and the pictures of other posts already worked this way.
+- **Backslashes** (`PATCH /posts/:id`): `title`, `excerpt`, `content`, `disclosure` and `sources` keep their backslashes. Before, an edit dropped one level of them, which damaged code samples, and quotes in a disclosure note. The HTML cleaning of `excerpt` and `content` has not changed.
+  - `POST /posts` (`kind=blog`): `disclosure` and `sources` with this release; `title`, `excerpt` and `content` once the bcc-core release carrying core #233 is live.
+- **Missing feed item** (`PATCH /posts/:id`): when a published article's feed item could not be written at its first publish, the next edit that leaves it published writes it. It appears at the article's original date, and no publish notification is sent.
+- **Clients:** nothing to change.
+
+### v1.318 — 2026-12-22 — additive — an article's own page carries its text
+
+Ships with bcc-trust #1066. No route or status change.
+
+- **`GET /feed/:id`** (numeric and shortcode), for an article: `body.full_text` is the whole text for a reader who may have it, with the new `body.updated_at`. It was always `""` here before. Everyone else gets the title and excerpt, as before.
+  - The text is held back when the author switched Blogs off, and from readers outside the article's group unless the author's blog tab lists it for them. The full rule is in §4.3 at the route.
+  - **`indexable`** is now `false` for an article a signed-out reader gets only the summary of.
+- **Every read of an article** has the new key `body.reading_minutes`; the author's edit read (`GET /posts/:id`) has it at the top level.
+- **Unchanged:** feeds, group feeds, quotes and notifications send no article text.
+- **Clients:** show the text when `full_text` isn't empty, otherwise the summary. Treat both new keys as optional until the server that sends them is live.
 
 ### v1.317 — 2026-12-22 — additive — every member's articles in one list
 
