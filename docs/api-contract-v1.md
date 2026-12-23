@@ -2230,7 +2230,8 @@ Issues a single-use challenge nonce for wallet signing, for a **signed-in** memb
     "expires_at": "2026-11-12T14:33:00Z"
   }
   ```
-- **Errors:** `bcc_unauthorized` 401; `bcc_invalid_request` 400 (missing field, unsupported chain, bad wallet format) / **422** (unknown `purpose`); **`bcc_unavailable` 503** (a `confirm_*` purpose while the server's bcc-core predates purpose-bound challenges — retryable later; `verify` is unaffected); `bcc_rate_limited` 429.
+- **Errors:** `bcc_unauthorized` 401; `bcc_invalid_request` 400 (missing field, unsupported chain, bad wallet format) / **422** (unknown `purpose`); **`bcc_unavailable` 503** (a `confirm_*` purpose while the server's bcc-core predates purpose-bound challenges — retryable later; `verify` is unaffected); `bcc_rate_limited` 429. *(v1.NEXT)* For `verify` and an address that is not yet linked to the caller on that chain: an address that is not in the chain's own form (below) is `bcc_invalid_request` 400, and `bcc_unavailable` 503 while the server does not know that form.
+- **The chain's own address form *(v1.NEXT)*:** on chains whose addresses start with a prefix of the chain (`chain_type` `cosmos` and `thorchain`), a wallet is **added** only in that chain's form: `cosmos1…` on Cosmos Hub, `osmo1…` on Osmosis, `inj1…` on Injective, `thor1…` on THORChain. The same key has a different address on each of these chains, so a client asks the wallet for the address of the chain it is adding. `GET /auth/nonce` with `verify`, `POST /auth/wallet-link` and `POST /auth/wallet-signup` all apply it. It is not applied to `confirm_*` purposes, `GET /auth/wallet-nonce` or `POST /auth/wallet-login`, and `verify` does not apply it to an address the caller has already linked on that chain, because a first recovery email (`POST /me/account/recovery-email`) is proven with that text. So a wallet linked earlier keeps signing in, confirming account changes and adding a first recovery email as before.
 - **Rate limit:** 10/min/IP, 5/min/wallet
 - **Cache:** `Cache-Control: no-store`
 - **Message (since v1.106, F-25):** the text to sign is `Verify your wallet on Blue Collar Crypto (<host>). This request will not trigger a transaction or cost any fees. Code: <nonce> Chain: <slug>`. `<host>` is the public site's host: the canonical `BCC_FRONTEND_ORIGIN` entry, else `home_url()`'s host, so staging names its own host. If neither yields a host, the ` (<host>)` part is omitted (the rest of the text is unchanged). Clients sign the returned text **as is** and never build it themselves.
@@ -2268,7 +2269,8 @@ Verifies a signed nonce and links the wallet to the authenticated user.
   The same shape for every link, the first one included: no `user`, no `celebration`. `address` is the address as stored (for Polkadot, the canonical prefix-0 SS58 form). `wallet_type` echoes the request (default `"user"`).
 - **Errors** *(corrected in v1.256, F-524)*:
   - `bcc_unauthorized` 401 — not signed in.
-  - `bcc_invalid_request` 400 — `wallet_address` or `signature` missing; no live challenge for this address (expired, never issued, or already used: request a new one from `GET /auth/nonce`); the challenge's chain no longer exists.
+  - `bcc_invalid_request` 400 — `wallet_address` or `signature` missing; no live challenge for this address (expired, never issued, or already used: request a new one from `GET /auth/nonce`); the challenge's chain no longer exists; *(v1.NEXT)* the address is not in the chain's own form (see `GET /auth/nonce`).
+  - `bcc_unavailable` 503 *(v1.NEXT)* — the server does not know the chain's own address form. Nothing was used up or linked; retry later.
   - `bcc_conflict` 409 — the wallet is already linked, to this account or to another one.
   - `bcc_forbidden` 403 — the signature did not verify.
   - A suspended account gets `403` `account_suspended` (`503` `bcc_unavailable` when that can't be read), as for every account-identity write (see `GET /auth/session`).
@@ -2374,12 +2376,12 @@ Verifies a signed nonce, creates a new user (placeholder email if none supplied)
   }
   ```
 - **Errors:**
-  - `bcc_invalid_request` 400 — missing field, bad address; a typed `email` that isn't a valid address (*since v1.209 (F-458)*, including any address on the reserved `@noreply.bcc.local` domain); no live challenge for the address (expired, never issued, or already used).
+  - `bcc_invalid_request` 400 — missing field, bad address, or *(v1.NEXT)* an address that is not in the chain's own form (see `GET /auth/nonce`); a typed `email` that isn't a valid address (*since v1.209 (F-458)*, including any address on the reserved `@noreply.bcc.local` domain); no live challenge for the address (expired, never issued, or already used).
   - `bcc_invalid_handle` 400 / `bcc_handle_reserved` 409 / `bcc_conflict` 409 — handle validation per §B6.
   - `bcc_signature_invalid` 401 — signature verification failed.
   - `bcc_wallet_already_linked` 409 — wallet is already bound to an account. Frontend should route to `/login`.
   - `bcc_conflict` 409 — the supplied email already has an account. *(Since v1.175, F-294: checked **before** the challenge is consumed, so the same signature can be retried with another email; it used to spend the signature first. Since v1.182, an address another wallet sign-up holds **pending** is not "taken" and does not answer this.)*
-  - `bcc_unavailable` 503 *(since v1.175, F-294)* — the wallet link could not be written for a reason other than another account holding it. Nothing was created; retry the sign-up (a new nonce is needed). It used to answer `bcc_wallet_already_linked`, which sent the user to a wallet sign-in that then failed.
+  - `bcc_unavailable` 503 *(since v1.175, F-294)* — the wallet link could not be written for a reason other than another account holding it. Nothing was created; retry the sign-up (a new nonce is needed). It used to answer `bcc_wallet_already_linked`, which sent the user to a wallet sign-in that then failed. *(v1.NEXT)* Also while the server does not know the chain's own address form; the challenge is then not consumed.
   - `bcc_rate_limited` 429.
   - `bcc_internal_error` 500 — `wp_insert_user` failed.
 - **Rate limit:** IP-bucketed (`WALLET_SIGNUP_RATE_LIMIT`/min/IP).
@@ -10921,6 +10923,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — a wallet is added only in its own chain's address form
+
+- **`GET /auth/nonce` (purpose `verify`), `POST /auth/wallet-link`, `POST /auth/wallet-signup`:** on `cosmos` and `thorchain` type chains the address must start with the chain's own prefix. Another chain's form answers the existing `bcc_invalid_request` 400 ("Invalid wallet address format."). While the server does not know the chain's prefix, they answer `bcc_unavailable` 503. Nothing is consumed or created in either case. `GET /auth/nonce` does not ask this of an address the caller has already linked on that chain.
+- **Unchanged:** signing in, confirming an account change and adding a first recovery email, also with a wallet linked earlier in another form; every other chain type; all fields and messages.
+- **Holder and delegator checks:** a wallet linked earlier in another chain's form no longer counts for the chain it is linked on. The member's other wallets on that chain decide; without one the member is not eligible, and the regular check can end a community membership. The holder check also decides the regular re-check of holder claims and who may take a stance on a collection, so both follow the same rule.
+- **Clients:** none. The website already asks the wallet for the address of the chosen chain.
 
 ### v1.322 — 2026-12-22 — behaviour change — the clean-up of unfinished sign-ups asks for the sign-up marker
 
