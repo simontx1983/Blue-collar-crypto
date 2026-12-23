@@ -17,7 +17,7 @@
 > inventory now matches code-declared == live. Row counts below remain the 2026-06-25
 > snapshot unless noted.
 
-Prefix: `wp_`. Engine: InnoDB. **61** `wp_bcc_*` tables live — all active; no orphans.
+Prefix: `wp_`. Engine: InnoDB. **62** `wp_bcc_*` tables live — all active; no orphans.
 (Recounted 2026-08-04: the prior "48" was the 2026-07-23 reconcile snapshot and had
 gone stale as Rank Phases 1–5, validator messaging, and search analytics appended
 rows without bumping it. Rank Phase 6 itself is a net-zero swap —
@@ -28,8 +28,9 @@ rows without bumping it. Rank Phase 6 itself is a net-zero swap —
 `wp_bcc_trust_findings` + `wp_bcc_trust_finding_decisions`, 58 → 60.
 Rank helping emitters (2026-08-04) added `wp_bcc_trust_helpful_marks`,
 60 → 61. Validator relationships (2026-11-23) added
-`wp_bcc_validator_relationship_log`. The
-inventory below holds 60 Active rows + 1 RETIRED marker (`wp_bcc_user_ranks`).)
+`wp_bcc_validator_relationship_log`. The handles of deleted accounts
+(2026-12-23) added `wp_bcc_gone_handles`, 61 → 62. The
+inventory below holds 61 Active rows + 1 RETIRED marker (`wp_bcc_user_ranks`).)
 
 Row counts are exact (`SELECT COUNT(*)`) for orphan candidates and ambiguous
 tables; the rest are the InnoDB `information_schema` estimate (≈), adequate for a
@@ -125,6 +126,7 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_page_follows | 12 | User→page follow edges | TableRegistry::pageFollows | Active |
 | wp_bcc_watch_meta | 24 | Per-follow watch bookkeeping | TableRegistry::watchMeta | Active |
 | wp_bcc_watch_batches | 13 | Watch batch emission log | TableRegistry::watchBatches | Active |
+| wp_bcc_gone_handles | 0 | Handles of deleted accounts, as fingerprints, so nobody else can take one; one column, rows only added | TableRegistry::goneHandles / schema-gone-handles.php / GoneHandleRepository | Active |
 | wp_bcc_photo_alts | 1 | a11y alt-text sidecar 1:1 with peepso_photos.pho_id | TableRegistry::photoAlts | Active |
 | wp_bcc_blog_chain_tags | 3 | Many-to-many blog post ↔ chain tags | schema-blog-chain-tags.php | Active |
 | wp_bcc_content_reports | 0 | User content reports (moderation queue) | TableRegistry::contentReports | Active |
@@ -834,6 +836,19 @@ privacy guarantee.
 - viewer_hash · binary(16) · NO · PK (keyed HMAC, per-day salt — never an identity)
 - seen_at · datetime · NO
 - Indexes: PRIMARY (post_id,day,viewer_hash) [uq]; idx_seen_at (seen_at)
+
+#### wp_bcc_gone_handles
+The handles of deleted accounts. A handle on this list is reported taken to
+everyone, for good (`HandleService::isAvailable()`). One row per handle and
+nothing else: `fingerprint` is SHA-256 (hex) of `bcc-gone-handle:v1:` plus the
+handle in lower case. No handle, no user id, no date. `GoneHandles::remember()`
+writes at the start of an account's deletion: the current handle, every retired
+one, and the one in the login `u_<handle>`. Not written: `member-<id>`, and the
+handle of an account that never finished signing up. Rows are only added.
+A list that can't be read answers "taken". A request that arrives before the
+table exists creates it once.
+- fingerprint · char(64) · NO · PK
+- Indexes: PRIMARY (fingerprint) [uq]
 
 #### wp_bcc_trust_digest_sends
 F-618. One row per (member, weekly digest window) recording that the §I1 email digest
