@@ -3183,7 +3183,7 @@ Disputes this member has **filed** (§V1.5 disputes tab), offset-paginated. A di
     "hidden": false
   }
   ```
-  `status` ∈ `open|resolved|dismissed` (mapped from `bcc_disputes.status`: `reviewing` and `awaiting_staff` *(v1.NEXT)*→`open`, `accepted`/`rejected`/`timeout_no_quorum`→`resolved`, `dismissed`→`dismissed`; unknown → `open`). `status_label` carries the richer real outcome (`OPEN`/`ACCEPTED`/`REJECTED`/`NOT DECIDED`/`DISMISSED`). `subject` is the disputed page title, falling back to `"Page removed"`; `scope_label` is `PAGE`. Hidden behaves as reviews (`items: []`, totals `0`, `hidden: true`).
+  `status` ∈ `open|resolved|dismissed` (mapped from `bcc_disputes.status`: `reviewing` and `awaiting_staff` *(v1.NEXT)*→`open`, `accepted`/`rejected`/`timeout_no_quorum`→`resolved`, `dismissed`→`dismissed`; unknown → `open`). `status_label` carries the richer real outcome (`OPEN`/`ACCEPTED`/`REJECTED`/`NOT DECIDED`/`DISMISSED`, and *(v1.NEXT)* `CLOSED` when the downvote was already gone, see `downvote_gone` in §4.30). `subject` is the disputed page title, falling back to `"Page removed"`; `scope_label` is `PAGE`. Hidden behaves as reviews (`items: []`, totals `0`, `hidden: true`).
 - **Errors:** `bcc_not_found` (handle missing) · `bcc_invalid_request` **400** (an out-of-range or non-integer bound — refused, never clamped; the declared maximum does not bind in the route schema, so the handler enforces it — see the `/members` entry) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.91)* — the owner's `profile_visibility` does not admit this viewer, **or the account is suspended** *(v1.112)* · `bcc_unavailable` **503** *(v1.225, F-528)* — as on `/users/:handle/reviews`: the disputed pages' privacy could not be read (transient), or the member has disputes on more than 100 secret pages (**persistent** while they stay over that cap).
 - **Cache:** `Cache-Control: private, max-age=15`; `Vary: Authorization, Cookie`
 - **Pagination envelope:** offset (§1.5); `total_pages` is `0` on empty/hidden.
@@ -8146,7 +8146,7 @@ List the active votes on a page so the owner can pick which downvote to dispute.
   { "data": [ { "id": 9912, "voter_name": "Dale R.", "vote_type": "downvote", "weight": 1.25, "reason": "", "date": "2026-05-15 14:23:47", "already_disputed": false } ], "_meta": {...} }
   ```
   Names *(v1.313)*: `voter_name` follows the member's "Hide my real name" setting. It is `@handle` where the member hides their name or the setting can't be read (a member still sees their own name); the plain handle, without `@`, where the stored name is a sign-in name. `"Unknown"` when the member no longer exists or can't be read.
-  `vote_type` ∈ `upvote|downvote`; `weight` 2dp; `date` UTC datetime or `null`; `already_disputed` from `DisputeRepository::getDisputedVoteIds`.
+  `vote_type` ∈ `upvote|downvote`; `weight` 2dp; `date` UTC datetime or `null`; `already_disputed` from `DisputeRepository::getDisputedVoteIds`. An accepted dispute whose downvote was already gone doesn't count *(v1.NEXT)*: when the member gives the downvote again, `already_disputed` is `false` and it can be disputed again.
 - **Errors:** `forbidden` 403 (not owner/admin) · `trust_service_unavailable` 503
 - **Cache:** `no-store`. **Headers:** `X-WP-Total`, `X-WP-TotalPages`.
 - **Mapping:** `DisputeController::getDisputableVotes` (route `DisputeController.php:50`) → `TrustReadService::countActiveVotesForPage` + `getActiveVotesForPage`. FE `disputes-endpoints.ts:getDisputableVotes`.
@@ -8159,10 +8159,10 @@ The disputes the caller has filed (page-owner view). Offset-paginated via header
 - **Query:** `page` (default 1) · `per_page` (default 20, max 100) · `page_id` (optional — caller must own that page or be admin, else 403; closes a probe vector)
 - **Response 200:** `data` is a flat array of the shared `formatDispute` shape (v1.60 — **tally-free in every state**, C10):
   ```json
-  { "data": [ { "id": 41, "vote_id": 9912, "page_id": 5521, "page_title": "Stakecito", "voter_name": "Dale R.", "reporter_name": "Owner", "reason": "…", "evidence_url": "", "status": "reviewing", "awaiting_staff": false, "created_at": "…", "resolved_at": null } ], "_meta": {...} }
+  { "data": [ { "id": 41, "vote_id": 9912, "page_id": 5521, "page_title": "Stakecito", "voter_name": "Dale R.", "reporter_name": "Owner", "reason": "…", "evidence_url": "", "status": "reviewing", "awaiting_staff": false, "downvote_gone": false, "created_at": "…", "resolved_at": null } ], "_meta": {...} }
   ```
   Names *(v1.313)*: `voter_name` and `reporter_name` each follow the member's "Hide my real name" setting. Each is `@handle` where the member hides their name or the setting can't be read (a member still sees their own name); the plain handle, without `@`, where the stored name is a sign-in name. When the member no longer exists or can't be read, `voter_name` is `"Unknown"` and `reporter_name` is `null`.
-  `status` ∈ `reviewing|accepted|rejected|dismissed|timeout_no_quorum`. `awaiting_staff` (`bool`, *v1.NEXT*): the community vote is closed and staff have not decided yet; `status` still reads `reviewing`, because the dispute is still open. `timeout_no_quorum` is "No decision, the downvote stays". The panel-era `accepts`/`rejects`/`panel_size`/`my_decision` fields are GONE — outcome is carried by `status`, and the closed tally is served **exclusively** by `GET /disputes/:id/vote`, once staff have decided *(v1.NEXT)*.
+  `status` ∈ `reviewing|accepted|rejected|dismissed|timeout_no_quorum`. `awaiting_staff` (`bool`, *v1.NEXT*): the community vote is closed and staff have not decided yet; `status` still reads `reviewing`, because the dispute is still open. `downvote_gone` (`bool`, *v1.NEXT*): the member had taken the downvote back or changed it before the staff decision was carried out, so nothing was removed or kept, whatever `status` says; show such a dispute as closed, not as accepted or rejected. It is `false` until the decision is carried out, and also when it could not be read just now. `timeout_no_quorum` is "No decision, the downvote stays". The panel-era `accepts`/`rejects`/`panel_size`/`my_decision` fields are GONE — outcome is carried by `status`, and the closed tally is served **exclusively** by `GET /disputes/:id/vote`, once staff have decided *(v1.NEXT)*.
 - **Errors:** `forbidden` 403 (`page_id` for a page the caller doesn't own / isn't admin)
 - **Cache:** `no-store`. **Headers:** `X-WP-Total`, `X-WP-TotalPages`.
 - **Mapping:** `DisputeController::mine` (route `DisputeController.php:54`) → `DisputeRepository::countByReporter` + `getByReporterPaginated`. FE `disputes-endpoints.ts:getMyDisputes`.
@@ -8204,9 +8204,9 @@ The viewer's C10-safe state of a dispute's community vote. **Open poll: windows 
   `viewer.my_choice` ∈ `uphold|reject|null` (dispute vocabulary, mapped back from the engine's `for`/`against`); `my_effective_weight` `null` when no active ballot; `can_change` false once both changes are used; both booleans false during the 24h cooldown and for non-ballot-holders.
 - **Response 200 (closed)** *(v1.NEXT)*: same keys **plus** `closed_at` and `awaiting_staff` (`bool`).
   - `awaiting_staff: true`: the vote is closed and staff have not decided, or the decision is not carried out yet. `outcome` and `tally` are **absent**.
-  - `awaiting_staff: false` after the decision: `outcome` ∈ `upheld|rejected|inconclusive` is **what staff decided**, which can differ from the vote, and `tally: { "counted_voters": 12, "weight_uphold": 9.5, "weight_reject": 3.25 }` holds the members' votes (post-cluster-cap counted numbers — the §19 audit values, not raw casts).
+  - `awaiting_staff: false` after the decision: `outcome` ∈ `upheld|rejected|inconclusive` is **what staff decided**, which can differ from the vote, and `tally: { "counted_voters": 12, "weight_uphold": 9.5, "weight_reject": 3.25 }` holds the members' votes (post-cluster-cap counted numbers — the §19 audit values, not raw casts). `downvote_gone` (`bool`) comes with them and means the same as in `GET /disputes/mine`.
   - `outcome: null` and no `tally`: the dispute was dismissed.
-  - `awaiting_staff: false` with neither `outcome` nor `tally`: the state could not be read just now. Show no result.
+  - `awaiting_staff: false` with none of `outcome`, `tally` and `downvote_gone`: the state could not be read just now. Show no result.
 - **Errors:** `bcc_dispute_vote_not_found` 404 (dispute missing, or a panel-era terminal dispute that never had a poll). No throttle on the GET.
 - **Cache:** `Cache-Control: private, no-store`.
 - **Mapping:** `DisputeController::get_dispute_vote` (route `DisputeController.php:63`) → `DisputeVoteService::viewerState` → `PollService::viewerState` (+ closed tally from the persisted closure audit).
@@ -10964,9 +10964,12 @@ Ships with bcc-trust #1106. The project owner's decisions, 2026-12-23.
 - **`GET /disputes/mine`:** new `awaiting_staff` (`bool`), `true` while the vote is closed and staff have not decided. No new `status` value: it still reads `reviewing`. The dispute is still open: it counts in `disputes_open` (`GET /me/badges`), in `under_review` and `unresolved_claims_count` (§J.8), and against the limits on open disputes, and the same downvote can't be disputed again meanwhile. `GET /users/:handle/disputes` shows it as `open` / `OPEN`.
 - **`GET /disputes/:id/vote`, closed form:** new `awaiting_staff` (`bool`). `outcome` and `tally` are absent until staff have decided, and `outcome` is then the staff decision instead of the vote's own result. `null` for a dismissed dispute.
 - **The writer took the downvote back or changed it while the dispute was open:** nothing is left to remove or keep, and nobody is penalised.
+  - New `downvote_gone` (`bool`) says so in `GET /disputes/mine`, and in the closed form of `GET /disputes/:id/vote` together with `outcome` and `tally`. `GET /users/:handle/disputes` has the new `status_label` `CLOSED` for it; `status` stays `resolved`.
+  - The dispute counts for or against nobody: not for the Elite check, not for a backer's record.
+  - If the same member gives the downvote again, it can be disputed again: `already_disputed` is `false` in `GET /disputes/votes/:page_id`.
 - **A backer's record:** only a dispute that staff accepted counts in favour of the page. "No decision" and dismissed disputes count for or against nobody. Until this version both counted in favour, so an older record can change at its next recalculation.
 - **Unchanged:** who may vote, the ballots, the quorum and the time limits, every error code, `POST` and `DELETE /disputes/:id/vote`.
-- **Clients:** handle the missing `outcome` and `tally` of a closed vote that waits, and say "waiting for staff" from `awaiting_staff`. `bcc-frontend/src/lib/api/types.ts` follows with the website change.
+- **Clients:** handle the missing `outcome` and `tally` of a closed vote that waits, and say "waiting for staff" from `awaiting_staff` and "closed" from `downvote_gone`. `bcc-frontend/src/lib/api/types.ts` follows with the website change.
 
 ### v1.331 — 2026-12-23 — behaviour change — no commission while a validator's status reads `unknown`
 
