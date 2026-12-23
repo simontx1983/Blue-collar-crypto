@@ -2856,8 +2856,10 @@ Single-activity permalink read (v1.33 backfill — shipped with the post-detail 
 - **Who still sees them:** the member themselves and site admins, the same two exemptions as on the profile.
 - **Reposts:** an original by a suspended member counts as one the viewer may not read (§4.28): a plain repost of it is left out, and a quote stays with `repost_of_unavailable: true`.
 - **Comments and reactions** *(v1.NEXT)*: while the suspension lasts, the post's comment thread (`GET` and `POST /posts/:feed_id/comments`) and reactions on the post or its comments (`/feed/:id/stoke`, `/comments/:id/stoke`, `/feed/:id/helpful`, `/comments/:id/helpful`) answer the same `bcc_not_found` 404 as a missing post or comment. The member and site admins are excepted; a suspended member's own writes are still refused as everywhere (see `GET /auth/session`). They come back with the post.
+  - **On a group post** this includes someone outside the group: these routes answer them the 404 too, not the 403 that says to join the group.
   - **Taking back one's own reaction** still works. With nothing to take back, the `DELETE` answers the same 404.
 - **Not affected:** comments the member wrote under other members' posts; *(v1.NEXT)* reports, and deleting one's own comment.
+- **Announcements** *(v1.NEXT)*: an announcement's own page and its separate discussion (§4.32) stay open while its writer is suspended, because an announcement speaks for the validator page; only its entry in the feeds follows this rule.
 - **When the suspension cannot be read, the posts are shown**, as the profile is (v1.112), and *(v1.NEXT)* their threads and reactions stay open. This is never a 503 and never an empty page.
 - **Paging:** the rule never ends a feed: `next_cursor` and `has_more` still describe the page that was read. A page on which every post is left out this way is read past, up to three further pages, as a page emptied by blocks is. After that, or when a page held only plain reposts of such posts, it can come back empty with `has_more: true`, so a client keeps paging. `/feed/hot` is not read past: it may come back short or empty.
 - **`/feed/hot`:** the rule runs per request, after the shared server cache, for signed-out readers too. An anonymous copy already held by a browser or proxy lives as long as that route's `Cache-Control` allows.
@@ -10846,7 +10848,8 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 Ships with bcc-trust #1072. No new route, field or error code.
 
 - **While the suspension lasts,** the post's comment thread, new comments, and reactions on the post or its comments answer the same `bcc_not_found` 404 as a missing post or comment (§4.3, [Posts by a suspended member](#suspended-member-posts)). Everything is back when it ends. The member and site admins are excepted; a suspended member's own writes are still refused as everywhere. If the suspension cannot be read, nothing is withheld.
-- **Unchanged:** reports, deleting one's own comment, taking back one's own reaction, and the member's comments under other members' posts.
+- **On a suspended member's group post,** someone outside the group now gets this 404 on the comment and reaction routes, instead of the 403 that says to join the group.
+- **Unchanged:** reports, deleting one's own comment, taking back one's own reaction, the member's comments under other members' posts, and an announcement's own page and discussion.
 - **Documentation only:** the error lists of `/feed/:id/stoke` and `/feed/:id/helpful` now include the `bcc_not_found` 404 they already sent.
 - **Clients:** nothing to change; the 404 is the existing one.
 
