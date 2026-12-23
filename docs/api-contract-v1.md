@@ -5367,6 +5367,19 @@ Since Rank mirrors the feature-access **level** 1:1 (Apprentice=New, Journeyman=
 
 Three endpoints under `/bcc/v1/posts/:feed_id/comments`. Comments are a hybrid PeepSo-proxy: BCC reads `peepso_activities` directly via a join to `wp_posts` + `wp_users`; BCC writes route through PeepSo's `add_comment` so moderation, notification fan-out, and the `peepso_disable_comments` gate apply automatically.
 
+<a id="thread-blocks"></a>
+##### Blocks in a thread *(v1.NEXT)*
+
+A block counts in both directions in every discussion, whoever made it.
+
+- **A post by a blocked member:** its thread, a new comment and a reaction on it or its comments answer the same `bcc_not_found` 404 as a missing post or comment. As on the post's own page (`GET /feed/:id`), site admins are not excepted.
+- **A blocked member's comment under anyone else's post** is left out of the list, and out of `reply_count`. Replying to it, reacting to it or naming it in a `DELETE` answers as for a comment that does not exist. Site admins are excepted: they get the whole thread. A community's own moderators are not.
+- **Under an announcement** (§4.32) a blocked member's comments are left out in the same way, tombstones included. The page's operator and site admins get them all.
+- **A page is full** while there is more, and its cursor continues where it ended. A reply to a comment that is left out stays in the list; its `parent_id` then names a comment the client does not have, so it is shown at the top level.
+- **The same for everyone:** a post's `comment_count` and every reaction total. A `comment_count` can therefore be higher than the number of comments a reader gets.
+- **Still possible:** deleting one's own comment, taking back one's own reaction, and reporting.
+- **Order:** blocks are asked after every other access rule. If they cannot be read, the answer is a retryable `bcc_unavailable` 503, and only where the request would otherwise have been allowed. A `DELETE` keeps its 403 in that case.
+
 #### `GET /bcc/v1/posts/:feed_id/comments`
 
 Paginated list of visible comments on the parent post.
@@ -5386,9 +5399,10 @@ Paginated list of visible comments on the parent post.
   ```
 - **Errors:**
   - `bcc_invalid_request 400` — malformed `feed_id`.
-  - `bcc_not_found 404` — feed_id resolves to no activity, **or (v1.99) the viewer fails the holder-groups gate on a post they cannot see at all** (a secret group, or a members-only post in a group they are not in). Same body as the missing case ("Post not found."), so it never confirms the post exists. *(v1.323)* Also a post by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)).
+  - `bcc_not_found 404` — feed_id resolves to no activity, **or (v1.99) the viewer fails the holder-groups gate on a post they cannot see at all** (a secret group, or a members-only post in a group they are not in). Same body as the missing case ("Post not found."), so it never confirms the post exists. *(v1.323)* Also a post by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)). *(v1.NEXT)* Also a post by a member blocked either way ([Blocks in a thread](#thread-blocks)).
   - `bcc_forbidden 403` — viewer fails the holder-groups gate on a post they **can** see (e.g. a group-teaser post), so the "join the group" hint reveals nothing new.
-- **Cache:** `private, no-store`. Per-viewer (delete permission depends on identity).
+  - `bcc_unavailable 503` *(v1.NEXT)* — the blocks or the comments could not be read. Never an empty list. Retry.
+- **Cache:** `private, no-store`. Per-viewer (delete permission and blocks depend on identity).
 
 #### `POST /bcc/v1/posts/:feed_id/comments`
 
@@ -5413,14 +5427,14 @@ Create a comment on the parent post.
   }
   ```
 - **Errors:**
-  - `bcc_invalid_request 400` — malformed `feed_id`, empty body **with no media** (v1.44 — a body-less comment carrying `attachment_id`/`gif_url` is valid), body over cap; (v1.41) `attachment_id` resolves to no attachment / a non-image attachment, or `gif_url` is not a Giphy-host URL; (v1.42) `parent_id` is malformed, resolves to no live comment, or points at a comment on a different post.
+  - `bcc_invalid_request 400` — malformed `feed_id`, empty body **with no media** (v1.44 — a body-less comment carrying `attachment_id`/`gif_url` is valid), body over cap; (v1.41) `attachment_id` resolves to no attachment / a non-image attachment, or `gif_url` is not a Giphy-host URL; (v1.42) `parent_id` is malformed, resolves to no live comment, or points at a comment on a different post; *(v1.NEXT)* or at one the list leaves out for the caller ([Blocks in a thread](#thread-blocks)).
   - `bcc_unauthorized 401` — anonymous.
   - `bcc_forbidden 403` — gate fails on a post the caller can see, OR PeepSo refused (parent has `peepso_disable_comments`, parent owner blocked the commenter); (v1.41) `attachment_id` exists but is not owned by the caller. *(v1.99: gate failure on a post the caller cannot see at all is the `bcc_not_found 404` below.)*
   - `bcc_invalid_mention_target 400` — body contains `@peepso_user_<id>(name)` token for a user_id that fails the §3.3.12 `MentionPolicy` privacy filter. Error payload echoes `{user_id: <int>}` but does NOT leak the failure reason (privacy posture).
   - `bcc_too_many_mentions 400` — body contains more than `max` mention tokens. Error payload echoes `{max: 10}`.
   - `bcc_rate_limited 429` — burst seatbelt fired.
-  - `bcc_not_found 404` — feed_id resolves to no activity, **or (v1.99) the caller fails the gate on a post they cannot see at all**, or *(v1.323)* the post is by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)). Same body ("Post not found.") in every case.
-  - `bcc_unavailable 503` — PeepSo `add_comment` returned a falsey result for any other reason; *(v1.276, F-482)* or the post's comment setting could not be read. The setting is read after BCC's parent access gate and before both PeepSo's owner-level check and the write throttle, so this refusal spends no throttle slot. Retry.
+  - `bcc_not_found 404` — feed_id resolves to no activity, **or (v1.99) the caller fails the gate on a post they cannot see at all**, or *(v1.323)* the post is by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)), or *(v1.NEXT)* by a member blocked either way ([Blocks in a thread](#thread-blocks)). Same body ("Post not found.") in every case.
+  - `bcc_unavailable 503` — PeepSo `add_comment` returned a falsey result for any other reason; *(v1.276, F-482)* or the post's comment setting could not be read. The setting is read after BCC's parent access gate and before both PeepSo's owner-level check and the write throttle, so this refusal spends no throttle slot. *(v1.NEXT)* Or the blocks could not be read; that is answered right before the write, after the throttle. Retry.
 - **Side effects:**
   - PeepSo notifications fire to the parent post author + post followers. Mentions are notified by BCC's dispatcher (§4.10), not PeepSo's `Tags::after_save_comment` *(since v1.196, F-423)*.
   - `bcc_comment_created` event emitted on the §A3 bus (subscribers: NotificationDispatcher, future analytics).
@@ -5440,7 +5454,7 @@ Delete the viewer's own comment. Cross-author + admin moderation deletes are NOT
   - `bcc_invalid_request 400` — malformed feed_id or comment_id.
   - `bcc_unauthorized 401` — anonymous.
   - `bcc_forbidden 403` — viewer is not the author, and can see the parent post.
-  - `bcc_not_found 404` — comment doesn't exist or already trashed, **or (v1.99) it is someone else's comment on a post the viewer cannot see, or `feed_id` is not its parent**. Same body ("Comment not found.") in every case.
+  - `bcc_not_found 404` — comment doesn't exist or already trashed, **or (v1.99) it is someone else's comment on a post the viewer cannot see, or `feed_id` is not its parent**, *(v1.NEXT)* or one the list leaves out for the viewer ([Blocks in a thread](#thread-blocks)). Same body ("Comment not found.") in every case.
   - `bcc_internal_error 500` — `wp_trash_post` returned false.
 - **Side effects:**
   - The comment's `wp_post.post_status` transitions to `trash`. Subsequent `GET` lists exclude it (filtered on `post_status='publish'`).
@@ -7754,7 +7768,7 @@ Stoke — the forge-fire engagement toggle (v1.33 backfill). X-"like" model: one
   - `heat_stage` (int, ≥ 1) — the post's aggregate stoke heat tier
   - `viewer_has_stoked` (bool)
   - `stoke_count` (int) — public total
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 *(v1.323)*: the post is missing or this viewer cannot open it, which includes a post by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`, same posture as the other engagement writes) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 *(v1.323)*: the post is missing or this viewer cannot open it, which includes a post by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)) and *(v1.NEXT)* by a member blocked either way ([Blocks in a thread](#thread-blocks)) · `bcc_unavailable` 503 *(v1.NEXT)*: the blocks could not be read; retry · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`, same posture as the other engagement writes) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** none (toggles the stoke row only).
 - **Cache:** `no-store`.
 - **Mapping:** `StokeEndpoint::addStoke` / `removeStoke` → `StokeRepository`. FE `stoke-endpoints.ts`.
@@ -7826,7 +7840,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 - **Path:** `id` (int — the comment's raw act_id; the FE strips its `comment_` prefix client-side).
 - **Rate limit:** 60/min/user (key `comment_stoke`, shared across add/remove, separate bucket from post `stoke`).
 - **Response 200 (both verbs):** the comment's stoke pair only — `{ stoke_count, viewer_has_stoked }`. No reaction envelope, no `heat_stage`.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a published comment row — top-level post act_ids 404 here by design; *(v1.323)* or its parent post is by a member whose suspension is in force, [Posts by a suspended member](#suspended-member-posts)) · `bcc_permission_denied` 403 (parent post is group-scoped, viewer not a member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a published comment row — top-level post act_ids 404 here by design; *(v1.323)* or its parent post is by a member whose suspension is in force, [Posts by a suspended member](#suspended-member-posts); *(v1.NEXT)* or the post or the comment is by a member blocked either way, [Blocks in a thread](#thread-blocks)) · `bcc_unavailable` 503 *(v1.NEXT)*: the blocks could not be read; retry · `bcc_permission_denied` 403 (parent post is group-scoped, viewer not a member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** none (toggles the comment stoke row only).
 - **Cache:** `no-store`.
 - **Mapping:** `CommentStokeEndpoint::addStoke` / `removeStoke` → `CommentRepository::getCommentMeta` (parent resolve) + `StokeRepository`. FE `comment-endpoints.ts:setCommentStoke/removeCommentStoke` via `useCommentStoke`.
@@ -7839,7 +7853,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 - **Path:** `id` (int — raw activity id, same as `GET /feed/:id`).
 - **Rate limit:** 60/min/user (key `helpful_mark`, shared across add/remove and the comment variant).
 - **Response 200 (both verbs):** the mark pair only — `{ helpful_count (int, public total), viewer_has_marked (bool) }`. No reaction envelope.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 *(v1.323)*: the post is missing or this viewer cannot open it, which includes a post by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 *(v1.323)*: the post is missing or this viewer cannot open it, which includes a post by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)) and *(v1.NEXT)* by a member blocked either way ([Blocks in a thread](#thread-blocks)) · `bcc_unavailable` 503 *(v1.NEXT)*: the blocks could not be read; retry · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** `bcc_helpful_mark_added` (`userId, actId, markId`) / `bcc_helpful_mark_removed` on the §A3 bus. The ADD event drives Rank helping evidence; DELETE reverses it (`reverse('helpful_mark', markId)`).
 - **Cache:** `no-store`.
 - **Mapping:** `HelpfulMarkEndpoint::addPostMark` / `removePostMark` → `HelpfulMarkRepository`.
@@ -7852,7 +7866,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 - **Path:** `id` (int — the comment's raw act_id).
 - **Rate limit:** 60/min/user (key `helpful_mark`).
 - **Response 200 (both verbs):** `{ helpful_count, viewer_has_marked }`.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a comment row; *(v1.323)* or its parent post is by a member whose suspension is in force, [Posts by a suspended member](#suspended-member-posts)) · `bcc_permission_denied` 403 (parent post group-scoped, non-member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a comment row; *(v1.323)* or its parent post is by a member whose suspension is in force, [Posts by a suspended member](#suspended-member-posts); *(v1.NEXT)* or the post or the comment is by a member blocked either way, [Blocks in a thread](#thread-blocks)) · `bcc_unavailable` 503 *(v1.NEXT)*: the blocks could not be read; retry · `bcc_permission_denied` 403 (parent post group-scoped, non-member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500
 - **Side effects:** `bcc_helpful_mark_added` / `bcc_helpful_mark_removed` on the §A3 bus (same events as post marks).
 - **Cache:** `no-store`.
 - **Mapping:** `HelpfulMarkEndpoint::addCommentMark` / `removeCommentMark` → `CommentRepository::getCommentMeta` (parent resolve) + `HelpfulMarkRepository`.
@@ -8817,6 +8831,8 @@ Auth **optional**. The canonical chronological discussion for one announcement.
 - **Errors:** `404 bcc_not_found` (feature off, **or the announcement is not publicly
   readable**, or *(since v1.191)* it is on a SECRET page the viewer may not see:
   its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`) · `503 bcc_unavailable`
+- **Blocks** *(v1.NEXT)*: a reader does not get the comments of members blocked either
+  way ([Blocks in a thread](#thread-blocks)).
 
 ⚠⚠ **A thread on a non-public announcement is `404`, and that is true even for the
 operator.** §4.32.4's read-side rule hides the row's EXISTENCE, which is a different
@@ -8887,7 +8903,8 @@ in position as a tombstone.
 - **Success:** `200` with the tombstone shape — four keys, nothing else.
 - **Errors:** `403 bcc_forbidden` + `reason_code: not_comment_author` · `404 bcc_not_found`
   (feature off, no such comment, or the announcement is not publicly readable, or *(since
-  v1.191)* it is on a SECRET page the viewer may not see) ·
+  v1.191)* it is on a SECRET page the viewer may not see, or *(v1.NEXT)* the thread leaves
+  the comment out for this viewer, [Blocks in a thread](#thread-blocks)) ·
   `409 bcc_conflict` (already removed) · `503 bcc_unavailable`
 
 ⚠⚠ **`not_comment_author` IS THE PUBLIC REASON FOR EVERY REMOVAL DENIAL**, whoever asks.
@@ -10930,6 +10947,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — a block counts in both directions in comment threads and reactions
+
+Ships with bcc-trust #TBD. No new route, field or error code. The rule is §4.13, [Blocks in a thread](#thread-blocks).
+
+- **Posts by a blocked member** take no comments or reactions from the other side: thread, new comment and reaction answer the existing `bcc_not_found` 404, for admins too.
+- **Comments by a blocked member** under other posts and under announcements are left out of the list and of `reply_count`. Site admins get every comment, and so does the page's operator under an announcement. A moderator of a community who has blocked a member does not get that member's comments there either, unless they are a site admin.
+- **Unchanged:** `comment_count`, reaction totals, deleting one's own comment, taking back one's own reaction, and reporting.
+- **`GET /posts/:feed_id/comments`** now answers `bcc_unavailable` 503 when the comments cannot be read, instead of an empty list. The comment and reaction routes also answer it when the blocks cannot be read.
+- **Clients:** treat that 503 as retryable, and show a reply whose `parent_id` is not in the list at the top level.
 
 ### v1.324 — 2026-12-23 — behaviour change — an article's text comes back as its author typed it
 
