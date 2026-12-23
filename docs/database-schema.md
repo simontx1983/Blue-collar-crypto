@@ -841,7 +841,9 @@ privacy guarantee.
 The handles of deleted accounts. A handle on this list is reported taken to
 everyone, for good (`HandleService::isAvailable()`). One row per handle and
 nothing else: `fingerprint` is SHA-256 (hex) of `bcc-gone-handle:v1:` plus the
-handle in lower case. No handle, no user id, no date. `GoneHandles::remember()`
+handle in lower case. No handle, no user id, no date. The fingerprint has no
+key: somebody who can read this table can test whether a given handle belonged
+to a deleted account; nothing else is stored. `GoneHandles::remember()`
 writes at the start of an account's deletion: the current handle, every retired
 one, and the one in the login `u_<handle>`. Not written: `member-<id>`, and the
 handle of an account that never finished signing up. Rows are only added.
