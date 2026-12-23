@@ -10939,6 +10939,7 @@ Ships with bcc-core #239, bcc-core #242, bcc-trust #1076 and bcc-trust #1077. No
 - **`POST /me/holder-groups/:id/join`** (§4.7.1) and **`POST /me/validator-groups/:id/join`** (§4.7.8) answer `bcc_invalid_request` 400 for a community that is not published, members included, and `bcc_upstream_unavailable` 503 when that can't be read. Leaving through `/me/holder-groups/:id/leave` and `/me/validator-groups/:id/leave` still works.
 - **`MemberProfile.halls[].type`** can be `null`: a member's own row for such a community stays, without its kind.
 - **Clients:** nothing to change. The website already lists a row without a kind among the communities.
+
 ### v1.321 — 2026-12-22 — additive, behaviour change — messages of deleted members
 
 Ships with bcc-trust #1068. No new route; no field changed or removed.
