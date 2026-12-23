@@ -1567,7 +1567,7 @@ Feed items share an envelope and vary by `post_kind`.
 - `id` is a string in the form `feed_<int>` (the underlying activity ID is opaque to the client — using a string lets us migrate if needed).
 - `external_id` is the module-specific FK (e.g. `wp_posts.ID` for status / blog / review backings, `bcc_watch_batches.id` for `watch_batch` posts (table name retains its legacy `watch_batches` form per §4.5.1), `bcc_onchain_claims.id` for `page_claim`, `0` for system-authored signals). Used by server-side hydrators and by the client as a stable React key. Treat as opaque.
 - `scope_tags` lists which feed-mode tabs (§N6) this post is eligible for. Used for client-side optimistic filtering when switching tabs without refetching.
-- `comment_count` is the number of visible (non-trashed) comments on the post at response-time. Server-computed via one batched COUNT(*) GROUP BY across the page. Clients MUST treat this as a count badge — the actual list is fetched separately via §4.13. `0` when there are no comments. ⚠ **Optional, not always present:** it is **omitted** for the `announcement` kind, whose discussion lives in its own comment type — §4.32.15 requires the real count or none, never the activity count this field is hydrated from. *(Corrected in v1.NEXT; the line said "Always present", which predates §4.32.15.)*
+- `comment_count` is the number of visible (non-trashed) comments on the post at response-time. Server-computed via one batched COUNT(*) GROUP BY across the page. Clients MUST treat this as a count badge — the actual list is fetched separately via §4.13. *(v1.NEXT)* It leaves out what the reader's thread leaves out ([Blocks in a thread](#thread-blocks)). `0` when there are no comments. ⚠ **Optional, not always present:** it is **omitted** for the `announcement` kind, whose discussion lives in its own comment type — §4.32.15 requires the real count or none, never the activity count this field is hydrated from. *(Corrected in v1.NEXT; the line said "Always present", which predates §4.32.15.)*
 - `view_count` *(v1.NEXT)* — how many times the post has been read, as an integer. ⭐ **Present ONLY when the figure may be shown; otherwise the key is ABSENT.** Not `0`, not `null` — absent. A client renders nothing when the key is missing and must not substitute a zero.
   - **The floor is 10.** Below ten views nothing is published. Two reasons point the same way: "3 views" under a member's name is a statement about how few people read them, on a surface they cannot opt out of; and a single-digit count is also the least reliable one, since views de-duplicate per reader per post per 30 minutes, so at that size the figure is mostly one reader's refresh habit.
   - ⚠⚠ **An absent key is deliberately ambiguous, and a client must not try to resolve it.** Four different situations produce it: the post is under the floor, the server could not read the figure, the viewer may not see engagement signal on that post (a non-member of the group it was posted in), or the post is not a kind that carries one. Telling them apart would publish the very number the floor withholds — a `null` that meant "under ten" says the post has between one and nine views. All four mean *show nothing*.
@@ -5376,7 +5376,9 @@ A block counts in both directions in every discussion, whoever made it.
 - **A blocked member's comment under anyone else's post** is left out of the list, and out of `reply_count`. Replying to it, reacting to it or naming it in a `DELETE` answers as for a comment that does not exist. Site admins are excepted: they get the whole thread. A community's own moderators are not.
 - **Under an announcement** (§4.32) a blocked member's comments are left out in the same way, tombstones included. The page's operator and site admins get them all.
 - **A page is full** while there is more, and its cursor continues where it ended. A reply to a comment that is left out stays in the list; its `parent_id` then names a comment the client does not have, so it is shown at the top level.
-- **The same for everyone:** a post's `comment_count` and every reaction total. A `comment_count` can therefore be higher than the number of comments a reader gets.
+- **`comment_count` is this reader's:** on a feed item, a post and an announcement it leaves out the comments the reader's thread leaves out. Whoever gets the whole thread gets the whole count: signed out, site admins, and the page's operator under an announcement. One exception: `GET /feed/hot` is one shared page, so its items carry the signed-out count for every reader.
+- **If only the count's own read fails,** a feed item says `0`, as it always did, and the page still loads. The announcement reads answer their `bcc_unavailable` 503.
+- **The same for everyone:** every reaction total, and a post's own analytics.
 - **Still possible:** deleting one's own comment, taking back one's own reaction, and reporting.
 - **Order:** blocks are asked after every other access rule. If they cannot be read, the answer is a retryable `bcc_unavailable` 503, and only where the request would otherwise have been allowed. A `DELETE` keeps its 403 in that case.
 
@@ -8624,10 +8626,11 @@ Auth **optional**. The public list — published public data only.
 | `cursor` | string | — | opaque; tagged `ann_active` or `ann_archived` per `state` |
 
 - **Cache:** `Cache-Control: no-store` · `Vary: Authorization, Cookie` *(since v1.191, for
-  SECRET pages; still no TTL)* — see "Freshness" below.
+  SECRET pages, and since v1.NEXT for `comment_count`; still no TTL)* — see "Freshness" below.
 
-⚠⚠ **Identical for every viewer, including the resolved operator** (§4.32.11), with one
-exception: a SECRET page. No `capabilities`, no `status`, no `body`, and no
+⚠⚠ **Identical for every viewer, including the resolved operator** (§4.32.11), with two
+exceptions: a SECRET page, and *(v1.NEXT)* `comment_count`, which leaves out what the reader's
+thread leaves out ([Blocks in a thread](#thread-blocks)). No `capabilities`, no `status`, no `body`, and no
 draft/scheduled/`blocked` row.
 
 - **SECRET pages** *(since v1.191)*: a page with `peepso_page_privacy = 2` that the viewer
@@ -10954,7 +10957,8 @@ Ships with bcc-trust #TBD. No new route, field or error code. The rule is §4.13
 
 - **Posts by a blocked member** take no comments or reactions from the other side: thread, new comment and reaction answer the existing `bcc_not_found` 404, for admins too.
 - **Comments by a blocked member** under other posts and under announcements are left out of the list and of `reply_count`. Site admins get every comment, and so does the page's operator under an announcement. A moderator of a community who has blocked a member does not get that member's comments there either, unless they are a site admin.
-- **Unchanged:** `comment_count`, reaction totals, deleting one's own comment, taking back one's own reaction, and reporting.
+- **`comment_count`** on feed items, posts and announcements says how many comments the reader gets: the same are left out, for the same readers. `GET /feed/hot` keeps the signed-out count for every reader. The public announcement list and rotator are therefore no longer identical for every viewer in this one field; both were already `no-store`.
+- **Unchanged:** reaction totals, a post's analytics, deleting one's own comment, taking back one's own reaction, and reporting.
 - **`GET /posts/:feed_id/comments`** now answers `bcc_unavailable` 503 when the comments cannot be read, instead of an empty list. The comment and reaction routes also answer it when the blocks cannot be read.
 - **Clients:** treat that 503 as retryable, and show a reply whose `parent_id` is not in the list at the top level.
 
