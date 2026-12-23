@@ -133,7 +133,8 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_user_reports | 2 | Member-on-member reports | UserReportRepository | Active |
 | wp_bcc_hidden_activities | 0 | Moderator-hidden activity ids | TableRegistry::hiddenActivities | Active |
 | wp_bcc_target_divergence_state | 5 | §J.8 divergence-state notifier sidecar (prior-state memory) | TableRegistry::targetDivergenceState | Active |
-| wp_bcc_disputes | 1 | Vote disputes (status, adjudication) — decided by open community polls (Rank Phase 6) | Disputes domain (DisputeRepository) | Active |
+| wp_bcc_disputes | 1 | Vote disputes (status, adjudication) — members vote in open community polls (Rank Phase 6), staff confirm every result | Disputes domain (DisputeRepository) | Active |
+| wp_bcc_dispute_decisions | 0 | The staff decision on a dispute, one per dispute | Disputes domain (DisputeDecisionRepository) | Active |
 | wp_bcc_trust_polls | 0 | Generic meaningful-voting poll engine — one row per poll over a subject (Rank Phase 6; `dispute` is the first poll_type; one OPEN poll per subject via STORED generated `open_lock` + unique index) | TableRegistry::polls / schema-polls.php / PollRepository | Active |
 | wp_bcc_trust_ballots | 0 | Per-voter poll ballots — one row per CAST (recast/withdraw close a row; §16.6 weight snapshot copied verbatim; close-time cluster-audit columns; one ACTIVE ballot per voter per poll via `active_lock`) | TableRegistry::ballots / schema-ballots.php / BallotRepository | Active |
 | wp_bcc_push_subscriptions | 3 | Web-push VAPID subscriptions per user/device | TableRegistry::pushSubscriptions | Active |
@@ -1050,8 +1051,11 @@ Moderator-hidden activity ids.
 ### Disputes
 
 #### wp_bcc_disputes
-Vote disputes (status, adjudication, reopen) — decided by open community
-polls since Rank Phase 6 (D-7). The panel-era denormalised tally columns
+Vote disputes (status, adjudication, reopen). Members vote in open community
+polls since Rank Phase 6 (D-7); when the vote closes the dispute waits as
+`awaiting_staff` until staff decide (`wp_bcc_dispute_decisions`). A dispute is
+open while it is `reviewing` or `awaiting_staff`, and `active_vote_lock` is
+its vote_id for exactly that long: one open dispute per downvote. The panel-era denormalised tally columns
 (`panel_accepts` / `panel_rejects` / `panel_size`) were dropped by the
 `cleanup_dispute_panel_v1` migration. For the reporter-result email,
 `resolved_notified_at` is the claim marker (set before the send) and
@@ -1073,7 +1077,32 @@ releases only claims that were never settled.
 - resolved_emailed_at · datetime · YES
 - active_vote_lock · bigint unsigned · YES · UQ (STORED GENERATED)
 - resolution_enqueued_at · datetime · YES
+- awaiting_staff_at · datetime · YES (since when the dispute waits for staff)
 - Indexes: PRIMARY (id) [uq]; uq_active_vote (active_vote_lock) [uq]; idx_vote; idx_page; idx_reporter; idx_reporter_created; idx_status; idx_status_created; idx_adjudication; idx_reconcile (status,adjudication_status,resolved_at)
+
+#### wp_bcc_dispute_decisions
+Who decided a dispute, when, how and why: both the permanent record and the
+lock. The UNIQUE key makes the first decision final, and a dispute gets its
+result only through this row. Written once; only `penalty_applied_at` and
+`downvote_result` (`removed` / `kept` / `gone`) are filled later, when the
+decision is carried out. `vote_active`, `vote_type` and `vote_text_hash`
+describe the downvote as staff saw it. Deleted together with the page's
+disputes.
+- id · bigint unsigned · NO · PK auto
+- dispute_id · bigint unsigned · NO · UQ
+- decided_by · bigint unsigned · NO
+- decided_at · datetime · NO
+- decision · varchar(20) · NO (`accepted` / `rejected` / `timeout_no_quorum`)
+- vote_outcome · varchar(20) · NO (`passed` / `failed` / `inconclusive` / `none`)
+- counted_voters · int unsigned · NO
+- weight_uphold · decimal(12,4) · NO; weight_reject · decimal(12,4) · NO
+- quorum_met · tinyint unsigned · NO; apply_penalty · tinyint unsigned · NO
+- reason · varchar(1000) · NO
+- vote_active · tinyint unsigned · NO; vote_type · tinyint · NO
+- vote_text_hash · char(64) · NO
+- penalty_applied_at · datetime · YES
+- downvote_result · varchar(10) · YES
+- Indexes: PRIMARY (id) [uq]; uq_dispute (dispute_id) [uq]
 
 #### wp_bcc_trust_polls
 Generic meaningful-voting poll engine (Rank Phase 6, §16–§19) — one row
