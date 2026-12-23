@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.320 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.321 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -5884,8 +5884,8 @@ Paginated list of the viewer's conversations, ordered by `mpart_last_activity DE
   ```
 - `peer` is the OTHER participant for 1-on-1 conversations and `null` for groups (where `is_group === true`); the frontend uses `peer` for the inbox-row title and falls back to a participant list when null.
 - `sender_blocked_by_viewer` (v1.87) — `true` when the viewer has blocked `last_message.author`. **Always present**, never absent, so a client reads `false` rather than `undefined`. When it is `true`, `preview` is **already** the fixed string `Message from someone you have blocked` — the real preview text is not in the payload at all. See **Blocked senders** below.
-- `last_message.is_deleted` *(v1.NEXT)* — `true` when the author deleted their account and the text is erased. **Always present.** `preview` is then the fixed string `Message deleted`, `author` is `null` and `sender_blocked_by_viewer` is `false`. See **Deleted members** below.
-- `peer_deleted` *(v1.NEXT)* — `true` when this is a 1-on-1 whose other participant deleted their account. **Always present.** `peer` is then `null`. ⚠ `peer: null` with `peer_deleted: false` in a 1-on-1 means that the other participant is not known right now. Clients must not call that member deleted.
+- `last_message.is_deleted` *(v1.321)* — `true` when the author deleted their account and the text is erased. **Always present.** `preview` is then the fixed string `Message deleted`, `author` is `null` and `sender_blocked_by_viewer` is `false`. See **Deleted members** below.
+- `peer_deleted` *(v1.321)* — `true` when this is a 1-on-1 whose other participant deleted their account. **Always present.** `peer` is then `null`. ⚠ `peer: null` with `peer_deleted: false` in a 1-on-1 means that the other participant is not known right now. Clients must not call that member deleted.
 - `unread_count` excludes messages whose author the viewer has blocked (v1.87).
 - **Errors:** `bcc_unauthorized 401`, `bcc_unavailable 503` (since v1.135, F-300: the conversation list could not be read; retryable — render an error with retry, **not** the empty state. Before, a failed read answered an empty `items`).
 - **Cache:** `private, no-store`. DM state mutates per-viewer on every read.
@@ -5969,9 +5969,9 @@ Paginated message history. `{id}` is either the conversation root msg id OR any 
   }
   ```
 - `conversation.can_reply` (v1.135, F-246, additive) — would `POST /me/conversations/{id}/messages` be accepted right now? `{allowed, unlock_hint, reason_code}`, produced by exactly the reply path's gates: the sender's permanent rules (suspension/ban → `sender_restricted`; own DMs off → `sender_chat_disabled` with a resolvable hint) and, for a 1-on-1, the messaging-policy evaluator against the other participant (`messaging_unavailable` for peer DMs off **or** a mutual block — indistinguishable, the §4.19 shield; `friends_only` + hint; `unavailable` when the block table, or *(since v1.213, H6)* a DM setting, cannot be read). Group threads are gated by the sender rules only. The transient rate limit is POST-only, as on `can_message`. A client that does not know the field treats it as allowed (today's behaviour).
-  - *(v1.NEXT)* A conversation in which nobody is left to read the answer refuses with `messaging_unavailable` and no hint. If the participants could not be read, the code is `unavailable`.
-- `conversation.peer_deleted` *(v1.NEXT)* — as in the inbox. **Always present.**
-- `is_deleted` *(v1.NEXT)* — as `last_message.is_deleted` in the inbox, with the fixed string in `body`. `id`, `posted_at` and `is_inline_notice` are unaffected. **Always present.** See **Deleted members** below.
+  - *(v1.321)* A conversation in which nobody is left to read the answer refuses with `messaging_unavailable` and no hint. If the participants could not be read, the code is `unavailable`.
+- `conversation.peer_deleted` *(v1.321)* — as in the inbox. **Always present.**
+- `is_deleted` *(v1.321)* — as `last_message.is_deleted` in the inbox, with the fixed string in `body`. `id`, `posted_at` and `is_inline_notice` are unaffected. **Always present.** See **Deleted members** below.
 - `is_inline_notice` is `true` for system rows (`peepso-message-notic` post_type) — "Phillip joined the conversation," "Admin left." Frontend renders these with an austere centered treatment (no avatar, no bubble).
 - `sender_blocked_by_viewer` (v1.87) — `true` when the viewer has blocked that message's author. **Always present.**
 - ⚠ **When it is `true`, `body` is the fixed string `Message from someone you have blocked`, NOT the real text** (v1.87). `id`, `author`, `posted_at` and `is_inline_notice` are unaffected. The real text is reachable only through `GET …/messages/{message_id}/reveal` below, on an explicit per-message request — so a blocked sender's words never enter the viewer's browser unless the viewer asks for them. See **Blocked senders** below for why this changed within v1.87's own development.
@@ -5985,7 +5985,7 @@ The real body of ONE message — the explicit tap-to-reveal fetch behind the sub
 
 - **Auth:** required.
 - **Response 200:** `{ "id": 4051, "body": "the real message text", "is_deleted": false }`
-- `is_deleted` *(v1.NEXT)* — when `true`, `body` is `Message deleted`; the real text no longer exists.
+- `is_deleted` *(v1.321)* — when `true`, `body` is `Message deleted`; the real text no longer exists.
 - **Errors:** `bcc_unauthorized 401`, `bcc_not_found 404`.
 - ⚠⚠ **THE GOVERNING INVARIANT: a reveal returns no more than the thread read would have returned to the same viewer.** The route is an id-addressed read of private text, so it is defined by that ceiling rather than by its own list of checks. Concretely it requires a **recipient row for (viewer, message)** — the same predicate `GET …/messages` applies — **in addition to** the viewer participating in the conversation and the message belonging to it. Participation alone is NOT sufficient: a participant can legitimately have no recipient row for a message, and a message with no recipient row for them never appeared in their thread.
 - ⚠ **The three ordinary ways a participant lacks that row**, all of them normal states and not error cases: the other party had blocked them when the message was sent (see **Blocked senders** — no recipient row is created for the blocked side); the message predates their joining a group conversation; or they deleted that one message from their own view. The first is the one that matters most here, because it is the mirror of this version's own feature: a route built to withhold a blocked sender's text must not disclose text the platform already withheld from that same viewer.
@@ -6019,7 +6019,7 @@ A message whose author **the viewer has blocked** is annotated, withheld from th
   - ⚠ **The two vetoes have OPPOSITE "allow" values, which is worth knowing before anyone edits either.** `peepso_mailqueue_allowed` filters the recipient id, so allowing means returning that id. `update_metadata` short-circuits on **any** non-null return, so allowing means returning the incoming `$check` — normally `null`. Returning `true` from the second would make every user-meta write in the process report success without writing, for the duration of a send.
 - ℹ **Pre-existing and previously undocumented:** `viewer_blocking` (boolean) has shipped on the user view-model since the §K1 block surface, emitted by `UserViewService::getSummary` and consumed by the frontend's block toggle. It is the SAME one-directional predicate as `sender_blocked_by_viewer` ("the viewer blocks this user"), on a user rather than a message. It was absent from this document until v1.87; noting it rather than leaving the drift.
 
-#### Deleted members (v1.NEXT)
+#### Deleted members (v1.321)
 
 When a member deletes their account, the text of their messages is erased. The empty message stays, so the other participants' conversation holds together. In a 1-on-1 their place stays as "deleted member"; in a group they leave. When the last participant with an account goes, the conversation goes.
 
@@ -6039,7 +6039,7 @@ Append a message to an existing conversation.
   ```json
   { "conversation_id": 4031, "message_id": 4052, "is_new_conversation": false }
   ```
-- **Errors:** as for `POST /me/conversations`, plus `bcc_not_found 404` when the conversation is missing or the viewer isn't a participant. The privacy gates (chat_enabled, friends_only, blocks) also re-run against the OTHER participant of a 1-on-1 — so a recipient who flipped their chat_friends_only mid-thread blocks subsequent replies even though the conversation already exists. *(v1.NEXT)* Also `bcc_forbidden 403` when nobody is left in the conversation to read the message (the message gives no reason), and `bcc_unavailable 503` when the participants could not be read.
+- **Errors:** as for `POST /me/conversations`, plus `bcc_not_found 404` when the conversation is missing or the viewer isn't a participant. The privacy gates (chat_enabled, friends_only, blocks) also re-run against the OTHER participant of a 1-on-1 — so a recipient who flipped their chat_friends_only mid-thread blocks subsequent replies even though the conversation already exists. *(v1.321)* Also `bcc_forbidden 403` when nobody is left in the conversation to read the message (the message gives no reason), and `bcc_unavailable 503` when the participants could not be read.
 - **Cache:** `no-store`.
 
 #### `GET /bcc/v1/me/queued-messages` (v1.54)
@@ -10922,7 +10922,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-22 — additive — messages of deleted members
+### v1.321 — 2026-12-22 — additive, behaviour change — messages of deleted members
 
 Ships with bcc-trust #1068. No new route; no field changed or removed.
 
