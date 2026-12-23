@@ -10958,7 +10958,8 @@ Ships with bcc-trust #TBD. No new route, field or error code. The rule is §4.13
 - **Posts by a blocked member** take no comments or reactions from the other side: thread, new comment and reaction answer the existing `bcc_not_found` 404, for admins too.
 - **Comments by a blocked member** under other posts and under announcements are left out of the list and of `reply_count`. Site admins get every comment, and so does the page's operator under an announcement. A moderator of a community who has blocked a member does not get that member's comments there either, unless they are a site admin.
 - **`comment_count`** on feed items, posts and announcements says how many comments the reader gets: the same are left out, for the same readers. `GET /feed/hot` keeps the signed-out count for every reader. The public announcement list and rotator are therefore no longer identical for every viewer in this one field; both were already `no-store`.
-- **Unchanged:** reaction totals, a post's analytics, deleting one's own comment, taking back one's own reaction, and reporting.
+- **Comments whose author's account is gone** were never in the list. `comment_count` on feed items and posts, `reply_count` and a post's analytics no longer count them either.
+- **Unchanged by blocks:** reaction totals, a post's analytics, deleting one's own comment, taking back one's own reaction, and reporting.
 - **`GET /posts/:feed_id/comments`** now answers `bcc_unavailable` 503 when the comments cannot be read, instead of an empty list. The comment and reaction routes also answer it when the blocks cannot be read.
 - **Clients:** treat that 503 as retryable, and show a reply whose `parent_id` is not in the list at the top level.
 
