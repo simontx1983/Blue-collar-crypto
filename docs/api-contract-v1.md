@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.322 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.329 · 2026-12-23 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -428,6 +428,7 @@ The single most important shared type. Encodes §N7 (always visible, disabled wi
 - When `allowed: false`, `unlock_hint` is a **plain-English explanation** the frontend renders verbatim as a tooltip/disabled-button helper.
 - `can_open_dispute` is the **owner vote-dispute** entry (DisputeCallout → `POST /disputes`) and mirrors the write gate exactly: page ownership only, no feature ladder (shipped 2026-06-11). It is the **sole** dispute gate — the `can_dispute` §J attestation-cast gate (`sign_dispute` ladder) was a dead scaffold (no such attestation kind existed) and was retired 2026-07-08. Non-owners get `reason_code: "not_page_owner"` with no hint — the §N7 visible-gate rule applies to gates a viewer can eventually unlock, which ownership of someone else's page is not.
   - **Member self-pages (member-disputes slice, 2026-06-30):** a member is the owner of their own self-page, so on their OWN member card/profile `can_open_dispute` is `allowed: true` when they have a contestable active downvote on their self-page, else `reason_code: "no_contestable_downvote"`. Non-owners and anonymous viewers get `reason_code: "not_applicable"` (members can't dispute votes on each other — only the subject can contest a downvote on themselves, mirroring the entity owner-contests-downvote model). Ownership resolves via the zero-DB self-page identity (`page_id = ID_BASE + user_id`).
+- **`can_review` on a member card** *(v1.327)* follows the rule `POST /posts` applies to a review of that member (§4.28): a member the viewer may not review reads `{ allowed: false, unlock_hint: "You can't review this member.", reason_code: "review_unavailable" }`. The code does not say why, and clients must not guess. When the blocks could not be read it is `reason_code: "unavailable"` with "We could not complete this right now. Please try again." Both come before the viewer's own requirement (`feature_locked`). `viewer_has_reviewed` is unaffected: a viewer who already reviewed the member keeps "Remove your review" whatever `can_review` says. Entity page cards are unchanged.
 - `can_message` (v1.53) mirrors the DM write gates exactly — it is produced by the SAME messaging-policy evaluator the send path runs, so a rendered Message button and the `POST /me/conversations` it triggers can never disagree on a permanent rule. Only the transient rate limit is POST-only. On **validator page cards** it targets the page's resolved verified operator (or the queue, when the validator has never been claimed); on community cards it is `not_applicable`. On **member cards** (since v1.135, F-246) a signed-in viewer gets the live gate to that member — the same evaluator, batched per page on list surfaces — and `self_action_blocked` on their own card; anonymous viewers' member cards are unchanged. Reason codes: `not_applicable` (hide) · `auth_required` (visible-disabled, sign-in copy) · `self_action_blocked` (hide — viewer is the operator) · `sender_restricted` (hide — suspended/banned sender) · `sender_chat_disabled` (visible-disabled, resolvable hint) · `messaging_unavailable` (hide) · `friends_only` (visible-disabled + hint) · **`unavailable` (hide — v1.92)**.
 
   - ⚠⚠ **`unavailable` (v1.92) means "the server could not determine the block state", not "you may not message".** *(Since v1.213, H6, it also covers a DM setting, the viewer's or the recipient's `chat_enabled` / `chat_friends_only`, that could not be read; same meaning, same client rule.)* It is emitted when the block table cannot be READ — a transient database failure — and it exists because the alternative is worse: the previous behaviour reported an unreadable block table as "not blocked", so the client rendered a live Message button and the `POST` then refused it. Clients MUST **omit** the affordance, never render it disabled: the condition is not something the viewer can resolve, so §N7's visible-disabled rule does not apply.
@@ -993,6 +994,8 @@ The full member view-model. Returned by `GET /users/:handle` and embedded everyw
   // group kind, so a client can show Halls apart from other groups
   // without guessing from a name or slug. Present on GET /users/:handle
   // (the full profile) only; summary payloads omit role, role_label, type.
+  // `type` is null when the kind can't be given, e.g. for a community that
+  // is not published (v1.329, §4.7): the member still sees their own row.
   "halls": [
     { "id": 12, "slug": "cosmos-hall", "name": "Cosmos Hall", "is_primary": true, "role": "moderator", "role_label": "MODERATOR", "type": "hall" },
     { "id": 18, "slug": "osmosis-hall", "name": "Osmosis Hall", "is_primary": false, "role": "member", "role_label": "MEMBER", "type": "hall" }
@@ -1770,6 +1773,13 @@ two rendering contexts (Floor vs. Blog tab). Body shape stabilized
   (`/u/:handle?tab=blog`, `/v/:slug` blog sub-tab if applicable)
   and, *(v1.318)* for a reader who may have it, on the article's own
   page (`GET /feed/:id`, which has the rule).
+- *(v1.324)* `title`, `excerpt` and `full_text` are the text as the
+  author typed it (`full_text` is Markdown). They are never HTML and may
+  hold `<`, `>` and `&`; a client must not insert them as HTML. Spaces at
+  the start and end are dropped. A title is one line: a line break or
+  several spaces in a row become one space. *(v1.328)* It keeps every `%`,
+  also one with letters or digits behind it. This holds on every read of an
+  article.
 - **Floor context responses ship `full_text: ""`** — the server
   deliberately strips the body to keep Floor payloads small
   (20 items × 60KB body would be ~1.2MB). `BlogService::hydrateForPostId`
@@ -2855,8 +2865,12 @@ Single-activity permalink read (v1.33 backfill — shipped with the post-detail 
 - **Where:** `GET /feed` (every scope), `/feed/hot`, `/feed/tag`, the `hot_posts` of `/feed/cold-start`, `/groups/:id/feed`, `/pages/:id/feed` and `/feed/:id` (numeric and shortcode), where the answer is the missing post's `bcc_not_found` 404. `GET /users/:handle/activity` already answers 403 for a suspended member (v1.112).
 - **Who still sees them:** the member themselves and site admins, the same two exemptions as on the profile.
 - **Reposts:** an original by a suspended member counts as one the viewer may not read (§4.28): a plain repost of it is left out, and a quote stays with `repost_of_unavailable: true`.
-- **Not affected:** comments the member wrote under other members' posts.
-- **When the suspension cannot be read, the posts are shown**, as the profile is (v1.112). This is never a 503 and never an empty page.
+- **Comments and reactions** *(v1.323)*: while the suspension lasts, the post's comment thread (`GET` and `POST /posts/:feed_id/comments`) and reactions on the post or its comments (`/feed/:id/stoke`, `/comments/:id/stoke`, `/feed/:id/helpful`, `/comments/:id/helpful`) answer the same `bcc_not_found` 404 as a missing post or comment. The member and site admins are excepted; a suspended member's own writes are still refused as everywhere (see `GET /auth/session`). They come back with the post.
+  - **On a group post** this includes someone outside the group: these routes answer them the 404 too, not the 403 that says to join the group.
+  - **Taking back one's own reaction** still works. With nothing to take back, the `DELETE` answers the same 404.
+- **Not affected:** comments the member wrote under other members' posts; *(v1.323)* reports, and deleting one's own comment.
+- **Announcements** *(v1.323)*: an announcement's own page and its separate discussion (§4.32) stay open while its writer is suspended, because an announcement speaks for the validator page; only its entry in the feeds follows this rule.
+- **When the suspension cannot be read, the posts are shown**, as the profile is (v1.112), and *(v1.323)* their threads and reactions stay open. This is never a 503 and never an empty page.
 - **Paging:** the rule never ends a feed: `next_cursor` and `has_more` still describe the page that was read. A page on which every post is left out this way is read past, up to three further pages, as a page emptied by blocks is. After that, or when a page held only plain reposts of such posts, it can come back empty with `has_more: true`, so a client keeps paging. `/feed/hot` is not read past: it may come back short or empty.
 - **`/feed/hot`:** the rule runs per request, after the shared server cache, for signed-out readers too. An anonymous copy already held by a browser or proxy lives as long as that route's `Cache-Control` allows.
 
@@ -2871,6 +2885,8 @@ The former membership-based exclusion — `FeedRankingService` computing `exclud
 > ⚠️ **Correction (2026-07-21):** an earlier version of this section claimed non-open-group posts are dropped for non-members and that "anonymous viewers see no posts from any non-open group." That does **not** match the shipped code — a `public_all` post in a closed or secret group *does* syndicate to the global feed for everyone. Corrected here to describe actual behavior.
 >
 > ✅ **Approved policy (Gate 12, 2026-07-22, Phillip): Option B — "public_all wins."** The syndication described above is **intended**. An explicit, valid `public_all` post may appear on all public surfaces (feed / hot / tag, public permalink, public content-search, public group-discovery) **even inside a closed/secret group**, exposing only minimum discovery context (public body/media, author public identity, timestamp, public engagement, group name/avatar/URL, join/follow action). Private-by-default, fail-closed on unknown/legacy visibility, explicit-choice-only, server-side authorization, and moderator/admin removal all hold. *(This **supersedes** the earlier "content search is stricter" framing in `docs/content-search-privacy-design.md`; content search is **not yet built** and must mirror the feed's `public_all` gate when implemented.)* **Canonical group-stream visibility matrix** — `members_only` (member stream only) · `public_group` (member + non-member open/closed stream; **not** global/search) · `public_all` (every stream incl. non-member secret preview + global feed/permalink/search) — is documented in `docs/content-search-privacy-design.md` **Note C**. The safe secret-group public preview, the owner/moderator-controlled `public_all` authorization, and public-cache invalidation are **approved but NOT BUILT** (before-production; tracker `docs/audit-remediation-checklist-2026-07-21.md` CL-FN04 / CL-FN06 / CL-73).
+>
+> *(v1.329)* **"public_all wins" holds only while the community is published.** While it is not, none of its posts appears on any of these surfaces, however it was shared (§4.7, project owner, 2026-12-23).
 
 > ✅ **Amendment (v1.120, F-23, user decision 2026-11-11, option B): the group's privacy at posting time now matters.** Gate 12 stands for a **deliberate** syndication: a `public_all` post made while its group was **already** closed or secret keeps appearing on all public surfaces, and the `public_all_members` knob keeps its meaning. But a group post made while its group was **open**, and any group post with no record of its group's privacy at posting time (every post written before this change), **leaves the global, hot and tag feeds once the group is closed or secret, and its permalink (`GET /bcc/v1/feed/:id`) returns `bcc_not_found`**, for everyone, members included. Members still see it in the group's own feed, which is unchanged. If the group reopens, those posts syndicate again. When the server cannot read the set of non-open groups, only posts recorded as made while non-open syndicate (fail closed). Mapping: the post-meta `_bcc_post_group_privacy_at_post` (the group's `peepso_group_privacy` when the visibility was stamped, written by `PeepSoStatusWriter::attachToGroup`) and the shared rule `BCC\Core\Feed\GroupSyndicationGate`, used by the feed query and the permalink. (The trending count does not use it yet.)
 
@@ -3602,7 +3618,9 @@ viewer's primary Hall.
 
 List of available Halls (PeepSo Groups in BCC clothing).
 
-*(v1.268, topic Halls 3b)* **An archived Hall** (§4.34) is unpublished. It is absent from this list and from every other Hall and group list. Every route that reaches a group by id answers `404` for it, exactly as for a missing group: its feed and members, join (the Hall door, invitations, join requests), leave, posting, commenting and reacting. Its posts leave every feed (global, hot, tag, the permalink and trending), and its group-blog posts leave the profile Blog tab, for its own members too. Unarchiving brings all of it back. Other groups that are not published are unchanged.
+*(v1.268, topic Halls 3b)* **An archived Hall** (§4.34) is unpublished. It is absent from this list and from every other Hall and group list. Every route that reaches a group by id answers `404` for it, exactly as for a missing group: its feed and members, join (the Hall door, invitations, join requests), leave, posting, commenting and reacting. Its posts leave every feed (global, hot, tag, the permalink and trending), and its group-blog posts leave the profile Blog tab, for its own members too. Unarchiving brings all of it back.
+
+*(v1.329)* **The same holds for any community that is not published**, whatever its kind. Its posts, articles and photos are hidden. Their author still sees their own articles on their own Blog tab and their own photos in their own albums; every other post is hidden from everybody, its author included. That includes what its members shared with everyone, also while the community was closed or secret: "public_all wins" (§4.3, Gate 12) holds only while the community is published. A post whose community was deleted stays hidden in the same way, except that a leftover shared with everyone can still be listed on its author's Blog tab and in their albums. Joining a holder or delegator community that is not published answers `bcc_invalid_request` 400, as for an id that is no such community; leaving one through its own route still works. Publishing the community again brings all of it back.
 
 - **Auth:** Anonymous OR Bearer
 - **Query:** `page` (default 1), `page_size` (default 20, max 50), `chain` (optional filter), `q` (optional; v1.239), `kind` (optional; *v1.260*)
@@ -3956,7 +3974,7 @@ Explicit user-initiated join. Verifies eligibility server-side, clears any activ
   `code` ∈ `ok` | `already_member` (idempotent re-join). Both are 200; the code distinguishes the side effect.
 - **Errors:**
   - `bcc_forbidden` (403) — account suspended ("Your account is suspended."). Holding the NFT is the eligibility gate, not an override of moderation; admin bypass off.
-  - `bcc_invalid_request` (400) — group is not a holder group
+  - `bcc_invalid_request` (400) — group is not a holder group, or *(v1.329)* is not published
   - `bcc_permission_denied` (403). **(v1.274, F-506)** each cause carries `error.data.reason_code`, as the delegator join's do (§4.7.8):
     - `opt_out_active`, moderator eviction: "A moderator removed you from this community, so you cannot rejoin it." (v1.95; previously an opt-out-cooldown sentence that a voluntary leave also triggered — a voluntary leave no longer refuses an explicit join). **Since v1.129 a ban (a PeepSo `banned` membership row) gets this same refusal**, checked before any provider call; it used to reach the writer and come back as the 503 below.
     - `not_eligible`, holder check failed: "Hold a `<CollectionName>` NFT to join this community." (or "Hold at least N NFTs from this collection..." for `min_balance > 1`)
@@ -3967,7 +3985,7 @@ Explicit user-initiated join. Verifies eligibility server-side, clears any activ
     the membership write itself failed (PeepSo unavailable). A banned row is
     refused as a moderator eviction above since v1.129, not here.
     *(Since v1.215, H7)* also when the member's group opt-out state could
-    not be read. Retryable, like the rest.
+    not be read, or *(v1.329)* whether the group is published. Retryable, like the rest.
     Transient; retry with backoff. The join **fails closed** — the user is NOT
     added when ownership can't be confirmed, so an outage never grants access.
     (Mirrors the §J read-time 503 precedent; the §1.4.6 standard-codes table
@@ -4104,7 +4122,7 @@ For non-gated, non-Hall PeepSo groups (the residual case: user/system groups cre
   - `bcc_permission_denied` (403):
     - `closed` group: "This community requires admin approval. Visit the group page to request access." *(v1.132: ask with `POST /me/groups/:id/request-join`)*
     - `secret` group, caller already a member: "This community is invite-only." *(v1.99: a non-member gets the 404 above instead; v1.132: an invitee accepts with `POST /me/groups/:id/invite/accept`)*
-  - `bcc_permission_denied` (403) — **(v1.129)** the caller is banned from the group: "A moderator removed you from this community, so you cannot rejoin it." Checked before the write.
+  - `bcc_permission_denied` (403) — **(v1.129)** the caller is banned from the group: "A moderator removed you from this community, so you cannot rejoin it." Checked before the write. **(v1.325, F-662)** It carries `error.data.reason_code: "opt_out_active"`, the code the delegator join sends for the same refusal, so a client tells it from the route's other 403s by the code, never by the message. The route's own other 403s carry no `error.data`; the one write gate's suspension 403 carries `reason_code: "account_suspended"` (see `GET /auth/session`).
   - `bcc_unavailable` (503) — the membership write failed (PeepSo unavailable), **or (v1.214) the community's trust minimum could not be read** (a stored minimum that is not a number counts as unreadable), **or (v1.227, F-469) the viewer's own reputation score could not be read**. Fail-closed; nothing was joined; retryable. Same surface as the Halls join. (Before v1.129 a ban also landed here.)
 - **Mapping:** Resolves `GroupContext`; if `type` is `nft` or `hall` rejects (use the dedicated endpoint); for `open` groups calls `PeepSoGroupWriter::join` and honors its verdict — a `false` return is surfaced as `bcc_unavailable`, never as `joined: true`. Closed/secret are not joined here — PeepSo's request-flow / invitation machinery is not replicated by this endpoint.
 
@@ -4329,13 +4347,13 @@ Shape mirrors §4.7.1 exactly, with a `validator_stats` block replacing `collect
 #### `POST /bcc/v1/me/validator-groups/:id/join`
 
 - **Auth:** Bearer required. **Throttle:** 10/60s per viewer, evaluated **before** the suspension gate (throttle-before-credentials).
-- **Gate order (server-authoritative):** gate config exists → opt-out inactive → not already a member → chain is Cosmos → **live delegation verdict** → membership write.
+- **Gate order (server-authoritative):** gate config exists → *(v1.329)* published (unreadable: `bcc_upstream_unavailable` 503) → opt-out inactive → not already a member → chain is Cosmos → **live delegation verdict** → membership write.
 - **200:** `{ "joined": true, "group_id": 5310, "code": "ok" | "already_member" }` — `already_member` is an idempotent no-op (no write, no audit row).
 - **Errors:**
   - `bcc_unauthorized` **401** — not signed in.
   - `bcc_rate_limited` **429** — throttled.
   - `bcc_forbidden` **403** — account suspended (holding stake is not an override of moderation).
-  - `bcc_invalid_request` **400** — not a delegator community.
+  - `bcc_invalid_request` **400** — not a delegator community, or *(v1.329)* not published.
   - `bcc_permission_denied` **403** — a moderator removed this member (`error.data.reason_code` = `opt_out_active`, v1.84; **narrowed in v1.95**: emitted ONLY for a moderator eviction, since a voluntary leave no longer blocks an explicit join; **v1.129**: a ban gets the same refusal instead of a 503), **or** not eligible (`error.data.reason_code` = `not_eligible`, v1.85). Both carry a `reason_code`, so the two are told apart by its **value** and never by the presence or absence of `error.data`.
     - **`error.data.min_stake_display` (v1.85)** — on the `not_eligible` refusal only: the same server-pre-formatted string the card and the unlock hint carry (`"10 ATOM"`, or a bare amount when the chain’s native token is unknown). `null` when the gate config or the native token is unreadable; the key is always present on this refusal, so a client can tell "unknown" from "field absent". ⚠ **This field exists because the minimum must NOT be read out of `error.message`.** §γ forbids a client rendering `error.message`, so a figure carried only in the sentence is a figure the user never sees — which is exactly what the card surfaces showed before v1.85 ("you don’t delegate enough", with no amount). Render the amount from this field, interpolated into your own code-keyed copy.
     - `error.message` remains the server-pinned sentence (e.g. `"Delegate at least 10 ATOM to Coinbase01 to join this community."`) for non-browser clients and the logs. It is **not** for display: earlier revisions of this line said to render it verbatim, which contradicted §γ and is withdrawn.
@@ -5148,7 +5166,8 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
     "bcc_group_invited":          true,
     "bcc_review_reply":           true,
     "bcc_announcement_hidden":    true,
-    "bcc_announcement_restored":  true
+    "bcc_announcement_restored":  true,
+    "bcc_community_owner_appointed": true
   },
   "push": {
     "enabled": false,
@@ -5188,6 +5207,8 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
   - `bcc_group_join_approved` — to the requester; `actor` = the approver. *"You're now a member of {group}."*
   - `bcc_group_invited` — to the invitee; `actor` = the inviter. *"@{handle} invited you to join {group}."*
   - A denied request, a declined or revoked invitation and a cancelled request notify nobody.
+  - *v1.326:* in the messages of these three and of the next one, `{group}` is the name as it was typed ("&", not "&amp;"), at most 80 characters.
+- **v1.326:** new bell key `bcc_community_owner_appointed` (default on, **in-app only**: no push variant, excluded from the email digest). To a member whom a site administrator made the owner of a community without one (§4.34.1). A self-notification: `actor` is the member, and it names no administrator. `external_id` is the community; `link` is its page (`/communities/{slug}`), or `/communities` if it no longer resolves. Message, verbatim: *"You are now the owner of {group}."*
 - **v1.144 (F-307):** two new bell keys, both default on, both **in-app only** (no push variant, excluded from the email digest). They tell an announcement's author that an administrator took the notice down after a report, or restored it (§4.32.16). Self-notifications: `actor` is the author; `external_id` is the announcement. `link` is `/`, because a taken-down notice is not publicly readable. Messages, verbatim, `{title}` being the notice's title:
   - `bcc_announcement_hidden`: *"A moderator hid your announcement "{title}" because it breaks a site rule. It is no longer visible to others."*
   - `bcc_announcement_restored`: *"Your announcement "{title}" was reviewed and restored."*
@@ -5377,7 +5398,7 @@ Paginated list of visible comments on the parent post.
   ```
 - **Errors:**
   - `bcc_invalid_request 400` — malformed `feed_id`.
-  - `bcc_not_found 404` — feed_id resolves to no activity, **or (v1.99) the viewer fails the holder-groups gate on a post they cannot see at all** (a secret group, or a members-only post in a group they are not in). Same body as the missing case ("Post not found."), so it never confirms the post exists.
+  - `bcc_not_found 404` — feed_id resolves to no activity, **or (v1.99) the viewer fails the holder-groups gate on a post they cannot see at all** (a secret group, or a members-only post in a group they are not in). Same body as the missing case ("Post not found."), so it never confirms the post exists. *(v1.323)* Also a post by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)).
   - `bcc_forbidden 403` — viewer fails the holder-groups gate on a post they **can** see (e.g. a group-teaser post), so the "join the group" hint reveals nothing new.
 - **Cache:** `private, no-store`. Per-viewer (delete permission depends on identity).
 
@@ -5410,7 +5431,7 @@ Create a comment on the parent post.
   - `bcc_invalid_mention_target 400` — body contains `@peepso_user_<id>(name)` token for a user_id that fails the §3.3.12 `MentionPolicy` privacy filter. Error payload echoes `{user_id: <int>}` but does NOT leak the failure reason (privacy posture).
   - `bcc_too_many_mentions 400` — body contains more than `max` mention tokens. Error payload echoes `{max: 10}`.
   - `bcc_rate_limited 429` — burst seatbelt fired.
-  - `bcc_not_found 404` — feed_id resolves to no activity, **or (v1.99) the caller fails the gate on a post they cannot see at all**. Same body ("Post not found.") either way.
+  - `bcc_not_found 404` — feed_id resolves to no activity, **or (v1.99) the caller fails the gate on a post they cannot see at all**, or *(v1.323)* the post is by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)). Same body ("Post not found.") in every case.
   - `bcc_unavailable 503` — PeepSo `add_comment` returned a falsey result for any other reason; *(v1.276, F-482)* or the post's comment setting could not be read. The setting is read after BCC's parent access gate and before both PeepSo's owner-level check and the write throttle, so this refusal spends no throttle slot. Retry.
 - **Side effects:**
   - PeepSo notifications fire to the parent post author + post followers. Mentions are notified by BCC's dispatcher (§4.10), not PeepSo's `Tags::after_save_comment` *(since v1.196, F-423)*.
@@ -7435,7 +7456,7 @@ Change the viewer's public handle (§B6). 7-day cooldown. Registered as `WP_REST
 Remove the viewer's own review on a page.
 
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
-- **Path:** `id` — the target **page id** (`\d+`, `absint`); this is the page whose review by the viewer is removed, not a review-row id. **v1.49:** member self-page ids are valid here — this is the member-review removal path. The frontend sources the id from the member card's `review_target_id` field (it never derives `ID_BASE` itself).
+- **Path:** `id` — the target **page id** (`\d+`, `absint`); this is the page whose review by the viewer is removed, not a review-row id. **v1.49:** member self-page ids are valid here — this is the member-review removal path. The frontend sources the id from the member card's `review_target_id` field (it never derives `ID_BASE` itself). *(v1.327)* It works whatever the member card's `can_review` says.
 - **Erasure** *(v1.285)*: the review's written text is erased in the same transaction as the removal, so it is not kept after the review is removed. The grade is removed from the page's score as before, and the removal is still audit-logged.
 - **Response 200:** `{ "data": { "ok": true, "page_id": 4471 } }`
 - **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (`page_id` ≤ 0) · `bcc_unavailable` 503 (vote-removal failure)
@@ -7466,7 +7487,8 @@ the gate.
 - **Response 200:** `{ "data": { "ok": true, "feed_id": "feed_2210184" } }`
 - **Errors:** `bcc_unauthorized` 401 · `bcc_feature_disabled` 403 ·
   `bcc_rate_limited` 429 (10 / 10 min / viewer) · `bcc_invalid_request`
-  400 · `bcc_not_found` 404 (missing, **or (v1.99) not owner, not
+  400 · `bcc_not_found` 404 (missing, *(v1.328)* already in the trash,
+  **or (v1.99) not owner, not
   admin, and the caller cannot see the post at all**; same "Post not
   found." body) · `bcc_forbidden` 403 (not owner, not admin, on a post
   the caller can see) · `bcc_internal_error` 500 (trash failure)
@@ -7486,14 +7508,14 @@ Create a post. The `kind` discriminator routes to one of three writers (`status`
 - **Body (common):** `kind` (string, optional, default `status`) ∈ `status|review|blog` (`sanitize_key`) · `content` (string, **required**) — kind-dependent (PeepSo's `add_post` owns escaping; not `wp_kses`'d at the REST layer).
 - **Body (`kind=status`):** `group_id` (int, optional, > 0 — §4.7.6 group-scope; viewer must be an active member, validated before throttle) · `visibility` (string, optional, default `members_only`) ∈ `members_only|public_group|public_all` (only meaningful when `group_id > 0`; unrecognized clamps to `members_only`; stored `_bcc_post_visibility`; **`public_all` is authorization-gated — see the §4.14 `visibility` rule: open → any posting member, closed/secret → owner/admin or opted-in members, else `bcc_permission_denied 403`**) · `hall_feed` (string, optional, default `main`) ∈ `main|ranked` *(v1.62 — Rank Phase 7, spec §21.3; status kind only)* — Hall feed-channel selector: `ranked` targets the Hall's second feed and is only valid when `group_id` targets a **Hall** (`ranked` with no group or a non-Hall group → `bcc_invalid_request 400` "Only Halls have a ranked feed."); anything except the literal `ranked` clamps to `main` (defense in depth — a malformed value posts to the main channel it was always allowed to post to). The write gate is `can('post_ranked_hall_feed')` (Journeyman+ AND Neutral+ AND not suspended AND not in §14.2 recovery), checked **after** membership so a Hall member below Journeyman gets the honest capability denial (`bcc_forbidden 403`, reason in `error.data.reason` ∈ `suspended|new_member|below_journeyman|below_neutral|in_recovery`), not a shape error. A ranked post is stamped `_bcc_ranked_feed = '1'` post-meta (main-channel posts carry no marker) · content 1–500 chars.
 - **Body (`kind=status`, page target, v1.83):** `target_page_id` (int, optional, > 0) writes the post for that validator page. It is still the author's own status post, on their wall and the Floor, plus a page marker that puts it on `GET /pages/:id/feed` and fills `page_context`. Refused before the content and throttle gates, so a refusal writes nothing, spends no throttle slot and fires no event: with `group_id` as well → `bcc_invalid_request` 400; author not the page's **current** verified operator → `bcc_forbidden` 403 with `error.data.reason_code` = `not_claimer`, one identical body for a stranger, another page's operator, an unclaimed, contested or non-validator page. A suspended author gets the ordinary suspended 403 first, with no `reason_code`. The `/posts/photo` and `/posts/gif` routes take no page target: page posts are text only. `target_page_id` keeps its review meaning on `kind=review`.
-- **Body (`kind=review`):** the target is **either** an entity page **or** a member. Entity: `target_page_id` (int, > 0; `group_id` ignored). Member (Slice 2, Architecture A — a person is a trust subject): `target_kind` = `user_profile` + `target_user_id` (int, > 0) — resolved server-side to the member's lazily-provisioned self-page; the self-page id scheme stays a backend detail. Always: `grade` (string, **required**) ∈ `trust|neutral|caution` (→ vote_type +1/0/−1) · content 1–4000 chars (the written reason — required for every review, incl. a down-review). A member down-review additionally fails closed (`bcc_forbidden`) when the target reported the voter within `BCC_TRUST_RETALIATION_WINDOW_DAYS`; self-reviews and the Trusted/Elite downvote gate apply identically to entity votes. *(since v1.192)* An entity page that is SECRET (`peepso_page_privacy = 2`) and that the reviewer may not see (its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`) is refused exactly as a page that does not exist: `bcc_forbidden` 403 "Invalid page". Nothing is written and nobody is notified. An unreadable privacy state refuses too.
+- **Body (`kind=review`):** the target is **either** an entity page **or** a member. Entity: `target_page_id` (int, > 0; `group_id` ignored). Member (Slice 2, Architecture A — a person is a trust subject): `target_kind` = `user_profile` + `target_user_id` (int, > 0) — resolved server-side to the member's lazily-provisioned self-page; the self-page id scheme stays a backend detail. Always: `grade` (string, **required**) ∈ `trust|neutral|caution` (→ vote_type +1/0/−1) · content 1–4000 chars (the written reason — required for every review, incl. a down-review). A member down-review additionally fails closed (`bcc_forbidden`) when the target reported the voter within `BCC_TRUST_RETALIATION_WINDOW_DAYS`; self-reviews and the Trusted/Elite downvote gate apply identically to entity votes. *(v1.327)* A review of a member follows the rule a vouch for one does (`POST /me/attestations`, `user_profile`): the reviewer may open the member's profile, the member is not suspended, and there is no block in either direction. Otherwise the answer is the one a member who does not exist gets, `bcc_not_found` 404 "Target not found.", with nothing written; unreadable blocks answer `bcc_unavailable` 503. It holds for a new review and for a change to one, and also when the member is named by the self-page id in `target_page_id`. Reviews already written stay, and `DELETE /me/reviews/:id` is never refused by it. *(since v1.192)* An entity page that is SECRET (`peepso_page_privacy = 2`) and that the reviewer may not see (its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`) is refused exactly as a page that does not exist: `bcc_forbidden` 403 "Invalid page". Nothing is written and nobody is notified. An unreadable privacy state refuses too.
 - **Body (`kind=blog`, §D6):** `content` (**required**, full_text, 1–60000) · `excerpt` (**required**, 80–500) · `title` (optional, ≤ 120) · `category` (optional) ∈ `news|analysis|guide|opinion|tools|events` · `tags` (string[], ≤ 5; lowercase `[a-z0-9-]`, ≤ 24 each, deduped) · `chain_tags` (string[], ≤ 3 — chain **slugs** over the wire, resolved via `ChainRepository::getBySlug`) · `disclosure` ({tickers ≤ 20 uppercase `[A-Z0-9]` ≤ 12 each, note ≤ 500} | null — empty struct rejected, send `null`) · `sources` (string[], ≤ 20, ≤ 280 each, deduped) · `cover_image_id` (int, > 0 — from `POST /blog/cover-image`, must be an `attachment` owned by the author) · `status` (optional, default `publish`) ∈ `draft|publish` (a draft fires no `bcc_blog_post_created`, gets no activity row, reachable only via `GET /posts/:id`) · **`group_id` (int, optional, > 0 — v1.96, §D6 group blogs)** publishes the blog into a PeepSo group, with **`visibility`** taking the same three values and the same per-group authorization as `kind=status`, `public_all` policy included: the service calls the identical group gate, so membership, closed/secret rules, posting permission and the `public_all` opt-in are byte-for-byte the rules a status post gets, and the gate runs **before** the content and throttle checks so a refused caller writes nothing and spends no throttle slot. A post targets a page **or** a group, never both. **`hall_feed` must be `main` for a blog** — a blog is main-feed only, and a ranked channel is refused whether or not a group is named (a wall has no ranked channel either). ⚠ **A DRAFT DOES NOT NOTIFY THE GROUP:** attaching stamps the group marker and fires `peepso_groups_new_post`, so a draft parks its intended target in sidecar meta and the attach — with its single notification — happens at the draft→publish transition. Exactly one notification per publish; re-saving a published blog fires none. *(The pre-v1.96 rule, "`group_id` is rejected for `kind=blog`", is withdrawn — it was a V1 scope fence, not a technical limit.)*
 - **Rate limit:** burst seatbelt — 5 / 120s / author, keyed separately for status / blog. Reviews additionally pass through `VoteService`'s fraud/rate/coordination pipeline.
 - **Response 200 (`kind=status`):** `{ "ok": true, "feed_id": "feed_2210184", "post_id": 4012, "act_id": 2210184 }`
 - **Response 200 (`kind=review`):** `{ "ok": true, "feed_id": null, "vote_id": 9001, "page_id": 55, "grade": "trust" }` — `feed_id` is `null` (the activity row is written async by `ActivityStreamWriter` on `bcc_review_published`). For a member review `page_id` is the resolved self-page id.
 - **Response 200 (`kind=blog`):** `{ "ok": true, "post_id": 4012, "excerpt_length": 142, "full_text_length": 5300, "status": "publish" }`
   - ⚠ *v1.NEXT:* **a publish into a group can be answered `"status": "draft"`.** When the post's group details could not be saved, the post is kept as a **draft**, its group target is parked for the next publish, and nothing fires (`bcc_blog_post_created` included). A client that sent `status: "publish"` must read `status`: on `"draft"`, offer to publish the existing post (`PATCH /posts/:id` with `status: "publish"`, `post_id` from this response) rather than create it again. `"draft"` is answered only when the post reads back as a draft with its group target parked. When the revert or the parking could not be confirmed, the answer is 503 `bcc_unavailable`, "Could not publish to the group. Try again in a moment.". The post may then exist, so a client should check the author's posts before creating it again. ⚠ Holds once the bcc-core release carrying core #203 is live; see the §10 entry.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (unsupported kind; missing/over-length content/excerpt/title/tag/source; under-length excerpt; review missing/zero `target_page_id` (entity) or `target_user_id` (member); invalid grade; unknown category/chain_tag; malformed tags/disclosure; cover not found/owned; invalid status; **`kind=blog` with a ranked `hall_feed` — v1.96, "Blog posts go to the main feed; they cannot target a ranked Hall channel."**; **`hall_feed=ranked` with no group or a non-Hall group — v1.62 §21.3**) · `bcc_invalid_mention_target` 400 (§3.3.12 `MentionPolicy`; echoes `{user_id}`) · `bcc_too_many_mentions` 400 (`{max: 10}`) · `bcc_forbidden` 403 (review eligibility / PeepSo `PERM_POST`; **or `hall_feed=ranked` by a Hall member failing `can('post_ranked_hall_feed')` — `error.data.reason` ∈ `suspended|new_member|below_journeyman|below_neutral|in_recovery`, v1.62 §21.3**) · `bcc_permission_denied` 403 (group-scoped status, non-member; **or `visibility=public_all` by a member not authorized to syndicate — §4.14 `visibility` rule**) · `bcc_not_found` 404 (group missing/secret) · `bcc_rate_limited` 429 (the posting limits; **for `kind=review` also the daily downvote cap and the per-account review limit, which answered `bcc_forbidden` 403 before v1.193 — F-391**; with the time-left `Retry-After`, §1.4.4) · `bcc_unavailable` 503 · *(v1.224)* `bcc_unavailable` 503 for `kind=review` when the reviewer's standing could not be read (retryable; never the 403) · *(v1.227, F-469)* `bcc_unavailable` 503 for `hall_feed=ranked` when the author's standing could not be read.
+- **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (unsupported kind; missing/over-length content/excerpt/title/tag/source; under-length excerpt; review missing/zero `target_page_id` (entity) or `target_user_id` (member); invalid grade; unknown category/chain_tag; malformed tags/disclosure; cover not found/owned; invalid status; **`kind=blog` with a ranked `hall_feed` — v1.96, "Blog posts go to the main feed; they cannot target a ranked Hall channel."**; **`hall_feed=ranked` with no group or a non-Hall group — v1.62 §21.3**) · `bcc_invalid_mention_target` 400 (§3.3.12 `MentionPolicy`; echoes `{user_id}`) · `bcc_too_many_mentions` 400 (`{max: 10}`) · `bcc_forbidden` 403 (review eligibility / PeepSo `PERM_POST`; **or `hall_feed=ranked` by a Hall member failing `can('post_ranked_hall_feed')` — `error.data.reason` ∈ `suspended|new_member|below_journeyman|below_neutral|in_recovery`, v1.62 §21.3**) · `bcc_permission_denied` 403 (group-scoped status, non-member; **or `visibility=public_all` by a member not authorized to syndicate — §4.14 `visibility` rule**) · `bcc_not_found` 404 (group missing/secret; *(v1.327)* for `kind=review`, a member who does not exist or whom the reviewer may not review) · `bcc_rate_limited` 429 (the posting limits; **for `kind=review` also the daily downvote cap and the per-account review limit, which answered `bcc_forbidden` 403 before v1.193 — F-391**; with the time-left `Retry-After`, §1.4.4) · `bcc_unavailable` 503 · *(v1.224)* `bcc_unavailable` 503 for `kind=review` when the reviewer's standing could not be read (retryable; never the 403) · *(v1.227, F-469)* `bcc_unavailable` 503 for `hall_feed=ranked` when the author's standing could not be read · *(v1.327)* `bcc_unavailable` 503 for a review of a member when the blocks could not be read.
 - **Side effects:** `bcc_post_created` / `bcc_review_published` / `bcc_blog_post_created` (publish only) on the §A3 bus; subscribers run async via Action Scheduler.
 - **Cache:** `no-store`.
 - **Mapping:** `PostsEndpoint::create` (route `PostsEndpoint.php:75`) → `PostsService::createStatus` / `createReview` / `createBlog`.
@@ -7520,12 +7542,13 @@ Owner blog **partial update** (§D6 PR-B). Registered as `WP_REST_Server::EDITAB
 
 - **Auth:** `current_user_can('read')` at the route; service enforces `post_author === viewer`.
 - **Content-Type:** `application/json`. **Path:** `id` (int).
-- **Body (all optional):** `title`, `excerpt`, `content`, `category`, `tags`, `chain_tags`, `disclosure`, `sources`, `cover_image_id`, `status` — same per-field validation/caps as `POST /posts kind=blog`. Three-state tunnels: `tags`/`chain_tags`/`sources` omitted=unchanged, `[]`=clear, non-empty=replace; `disclosure` omitted=unchanged (internal `__noop__` sentinel), `null`=clear, object=replace; `cover_image_id` omitted=unchanged, `0`=un-pin, positive=replace; `title` omitted=unchanged, `""`=clear; `category` empty="no change"; `status` drives `transition_post_status` → `BlogStatusTransitionHandler` (draft→publish fires `bcc_blog_post_created`; publish→draft keeps the activity row, so the feed id, reactions, reports and moderation state stay with the article; while it is not published, no feed, profile tab or link shows it; only permanent deletion removes the row *(v1.314)*); `wp_save_post_revision` runs before mutation.
+- **Body (all optional):** `title`, `excerpt`, `content`, `category`, `tags`, `chain_tags`, `disclosure`, `sources`, `cover_image_id`, `status` — same per-field validation/caps as `POST /posts kind=blog`. Three-state tunnels: `tags`/`chain_tags`/`sources` omitted=unchanged, `[]`=clear, non-empty=replace; `disclosure` omitted=unchanged (internal `__noop__` sentinel), `null`=clear, object=replace; `cover_image_id` omitted=unchanged, `0`=un-pin, positive=replace; `title` omitted=unchanged, `""`=clear; `category` empty="no change"; `status` drives `transition_post_status` → `BlogStatusTransitionHandler` (draft→publish fires `bcc_blog_post_created`; publish→draft keeps the activity row, so the feed id, reactions, reports and moderation state stay with the article; while it is not published, no feed, profile tab or link shows it, and *(v1.328)* the cached signed-out hot feed drops it at once; only permanent deletion removes the row *(v1.314)*); `wp_save_post_revision` runs before mutation.
 - **Body (group target, v1.96 — §D6 group blogs):** `group_id` (int, optional) and `visibility` (string, optional). ⚠⚠ **THE GROUP IS IMMUTABLE ONCE PUBLISHED.** On a published blog any **change** to `group_id` is `bcc_invalid_request` 400, with the current group echoed in `error.data.group_id`. Its group decided who was notified, who may comment and who sees it on the author's profile; re-pointing it would silently re-stage all three for a different audience. **An EQUAL value is a no-op, not an error**, so a client that echoes the whole view-model back is not punished for including the field. A **draft's** group may still change — it has notified nobody and sits on no surface — and the change is re-gated. ⚠ **Absent and `0` are different:** omitted leaves the target alone, `0` takes a draft out of its group. Use `has_param` semantics, not a `0` default. **Publishing re-runs the group gate**: if the author has left the group or lost permission since saving, nothing is written — the post **stays a draft**, keeps its parked target, and the gate's own error is returned (`bcc_not_found` / `bcc_permission_denied` / `bcc_forbidden`). Surface that as "could not publish", never as "saved".
-- **Backslashes** *(v1.319)*: `title`, `excerpt`, `content`, `disclosure` and `sources` keep their backslashes. The HTML cleaning of `excerpt` and `content` is as before: inside an HTML tag, `\"` is stored as `"`.
+- **Backslashes** *(v1.319)*: `title`, `excerpt`, `content`, `disclosure` and `sources` keep their backslashes. *(v1.324)* `title`, `excerpt` and `content` also keep every `<`, `>` and `&`, HTML tags included, as text (§3.3.8); the length caps count what was sent, without spaces at the start and end, and a title after its line breaks and repeated spaces have become one space. `POST /posts` (`kind=blog`) does the same.
+- **Rate limit** *(v1.328)*: 20 edits a minute and 120 an hour per member, checked right after the sign-in check. Over either, `bcc_rate_limited` 429; `error.data.retry_after_seconds` says how long to wait (§1.4.4).
 - **Response 200:** `{ "ok": true, "post_id": 4012, "status": "publish" }` (`status` reflects the post-update state).
 - ⚠ *v1.NEXT:* **publishing a parked group draft can be answered 503 `bcc_unavailable`**, "Could not publish to the group. Your post is still a draft.", when the publish went back to draft after the write. That happens when the group details could not be saved, when the group could not be read, or when the group gate refused inside the publish itself after the request's own check had passed (for example, the membership ended in between). The request's **other field changes ARE saved**; only the status stays `draft`, with the group target kept. Retryable: send `status: "publish"` again. Surface it as "could not publish", never as "saved". Before v1.NEXT this answered 200 with `"status": "publish"` while the post was a draft. A post that stayed published is answered `200` only when it reads back as in a group. Otherwise, including when the group read cannot be trusted, the answer is 503 `bcc_unavailable`, "Could not publish to the group. Try again in a moment.". ⚠ A failed save of the group details is detected once the bcc-core release carrying core #203 is live; see the §10 entry.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_forbidden` 403 (a publish-time group gate only — see above) · `bcc_not_found` 404 (missing / not a blog / **not the author — v1.99, was `bcc_forbidden` 403**) · `bcc_invalid_request` 400 (any field validation failure; echoes `{max}`/`{category}`/`{chain_id}`) · `bcc_unavailable` 503 · *(v1.NEXT)* `bcc_unavailable` 503 when a parked group draft's publish went back to draft, or stayed published without being confirmed in a group (above)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_forbidden` 403 (a publish-time group gate only — see above) · `bcc_not_found` 404 (missing / not a blog / **not the author — v1.99, was `bcc_forbidden` 403**) · `bcc_invalid_request` 400 (any field validation failure; echoes `{max}`/`{category}`/`{chain_id}`) · *(v1.328)* `bcc_rate_limited` 429 (above) · `bcc_unavailable` 503 · *(v1.NEXT)* `bcc_unavailable` 503 when a parked group draft's publish went back to draft, or stayed published without being confirmed in a group (above)
 - **Cache:** `no-store`.
 - **Mapping:** `PostsEndpoint::updateBlog` (route `PostsEndpoint.php:298`, EDITABLE) → `PostsService::updateBlog`. FE `blog-endpoints.ts:updateBlog` (PATCH).
 
@@ -7546,6 +7569,9 @@ server-side only.
 - **Auth:** **none required.** Anonymous views count (product decision), so
   there is no auth gate — only a throttle. A signed-in reader is identified
   from the session; a signed-out one is bucketed by coarsened network.
+- **Not counted** *(v1.328)*: a post that is not published (a draft, or in
+  the trash) or that moderation has hidden, for views and profile visits.
+  Counts from before stay, and it counts again once it is back.
 - **Body:**
   - `source` (**required**) — one of `feed` | `hot` | `tag` | `profile` |
     `group` | `direct`. ⛔ There is deliberately **no `cold-start` value**:
@@ -7746,7 +7772,7 @@ Stoke — the forge-fire engagement toggle (v1.33 backfill). X-"like" model: one
   - `heat_stage` (int, ≥ 1) — the post's aggregate stoke heat tier
   - `viewer_has_stoked` (bool)
   - `stoke_count` (int) — public total
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`, same posture as the other engagement writes) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 *(v1.323)*: the post is missing or this viewer cannot open it, which includes a post by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`, same posture as the other engagement writes) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** none (toggles the stoke row only).
 - **Cache:** `no-store`.
 - **Mapping:** `StokeEndpoint::addStoke` / `removeStoke` → `StokeRepository`. FE `stoke-endpoints.ts`.
@@ -7818,7 +7844,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 - **Path:** `id` (int — the comment's raw act_id; the FE strips its `comment_` prefix client-side).
 - **Rate limit:** 60/min/user (key `comment_stoke`, shared across add/remove, separate bucket from post `stoke`).
 - **Response 200 (both verbs):** the comment's stoke pair only — `{ stoke_count, viewer_has_stoked }`. No reaction envelope, no `heat_stage`.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a published comment row — top-level post act_ids 404 here by design) · `bcc_permission_denied` 403 (parent post is group-scoped, viewer not a member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a published comment row — top-level post act_ids 404 here by design; *(v1.323)* or its parent post is by a member whose suspension is in force, [Posts by a suspended member](#suspended-member-posts)) · `bcc_permission_denied` 403 (parent post is group-scoped, viewer not a member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** none (toggles the comment stoke row only).
 - **Cache:** `no-store`.
 - **Mapping:** `CommentStokeEndpoint::addStoke` / `removeStoke` → `CommentRepository::getCommentMeta` (parent resolve) + `StokeRepository`. FE `comment-endpoints.ts:setCommentStoke/removeCommentStoke` via `useCommentStoke`.
@@ -7831,7 +7857,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 - **Path:** `id` (int — raw activity id, same as `GET /feed/:id`).
 - **Rate limit:** 60/min/user (key `helpful_mark`, shared across add/remove and the comment variant).
 - **Response 200 (both verbs):** the mark pair only — `{ helpful_count (int, public total), viewer_has_marked (bool) }`. No reaction envelope.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 *(v1.323)*: the post is missing or this viewer cannot open it, which includes a post by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** `bcc_helpful_mark_added` (`userId, actId, markId`) / `bcc_helpful_mark_removed` on the §A3 bus. The ADD event drives Rank helping evidence; DELETE reverses it (`reverse('helpful_mark', markId)`).
 - **Cache:** `no-store`.
 - **Mapping:** `HelpfulMarkEndpoint::addPostMark` / `removePostMark` → `HelpfulMarkRepository`.
@@ -7844,7 +7870,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 - **Path:** `id` (int — the comment's raw act_id).
 - **Rate limit:** 60/min/user (key `helpful_mark`).
 - **Response 200 (both verbs):** `{ helpful_count, viewer_has_marked }`.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a comment row) · `bcc_permission_denied` 403 (parent post group-scoped, non-member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a comment row; *(v1.323)* or its parent post is by a member whose suspension is in force, [Posts by a suspended member](#suspended-member-posts)) · `bcc_permission_denied` 403 (parent post group-scoped, non-member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500
 - **Side effects:** `bcc_helpful_mark_added` / `bcc_helpful_mark_removed` on the §A3 bus (same events as post marks).
 - **Cache:** `no-store`.
 - **Mapping:** `HelpfulMarkEndpoint::addCommentMark` / `removeCommentMark` → `CommentRepository::getCommentMeta` (parent resolve) + `HelpfulMarkRepository`.
@@ -10170,7 +10196,7 @@ A community stays when its owner deletes their account. Site administrators can 
 
 Both routes are **site administrators only** (`manage_options`), as §4.34: `401 bcc_unauthorized`, `403 bcc_forbidden`, before any work, and `Cache-Control: no-store`. Clients key their copy on the code and `error.data.reason`, never on the message.
 
-**Secret communities (owner ruling, 2026-12-22).** Administrators see a secret community here, by name and marked `secret`, only while it has no owner. Its posts and its member list stay closed to them. As soon as it has an owner, both routes answer as for a community that does not exist.
+**Secret communities (owner ruling, 2026-12-22).** Administrators see a secret community here, by name and marked `secret`, only while it has no owner. Its address is not sent (`slug` and `links.self` are `null`), and its posts and its member list stay closed to them. As soon as it has an owner, both routes answer as for a community that does not exist.
 
 #### `GET /bcc/v1/admin/communities/without-owner`
 Published communities of every kind that have no owner, by number.
@@ -10194,6 +10220,7 @@ Published communities of every kind that have no owner, by number.
 }
 ```
 - `kind`: `user` | `hall` | `nft` | `validator` | `system`. `privacy`: `open` | `closed` | `secret`. Both are `null` when they could not be read.
+- `slug` and `links.self` are `null` for a secret community, and when the privacy could not be read *(v1.326)*. Otherwise both are set.
 - `can_appoint.reason_code`, when not allowed: `kind_not_supported` (only communities made by a member and Halls take an owner here), `kind_unknown`, `several_owners` (more than one member is marked as the owner).
 - `unfinished_for`: the member (`user_id`, `handle`, `display_name`, `avatar_url`) for whom an earlier appointment stopped halfway. Only an appointment of the same member can finish it. Else `null`.
 - A page can hold fewer items than `page_size` while `has_more` is `true`: a community that got its owner during the read is left out.
@@ -10208,8 +10235,9 @@ Make a member the owner of a community that has none.
   - a Hall: an administrator who is an active member of the Hall.
 - **Response 200:** `{ "group_id": 4231, "owner": { "user_id", "handle", "display_name", "avatar_url" } | null, "audit_degraded": bool }`. `owner` is `null` only when the name could not be read; the appointment stands. If this member already was the only owner, the answer is `200` and nothing is written (no password is asked).
 - In a community made by a member, the new owner's 30-day wait starts, as after a transfer.
+- The new owner gets the bell `bcc_community_owner_appointed` (§4.10) once *(v1.326)*. An appointment that was already complete, or that ended `unconfirmed`, sends none.
 - **Errors:**
-  - `400 bcc_invalid_request`: `reason` `kind_not_supported`, `not_a_member`, `not_administrator` (a Hall), or `invalid_value` with `field` `user_id`;
+  - `400 bcc_invalid_request`: `reason` `kind_not_supported`, `not_a_member`, `not_administrator` (a Hall), or `invalid_value` with `field` `user_id` (not a positive whole number);
   - `403 bcc_step_up_failed`, `reason` `password`; `429 bcc_rate_limited` after 10 attempts in 15 minutes per administrator, with `retry_after` and `Retry-After`;
   - `403 bcc_forbidden`, `reason` `receiver_ineligible`: one answer for every reason the member can't receive a community;
   - `404 bcc_not_found`: no such published community, or a secret one that has an owner;
@@ -10929,6 +10957,79 @@ Ships with bcc-trust #1082.
 
 - **`PATCH /me/handle` and every signup route:** a handle that belonged to a deleted account answers `bcc_conflict` 409, for everyone and for good. It applies to accounts deleted from this version on.
 - No route, field, error code or message changes.
+
+### v1.329 — 2026-12-23 — behaviour change — a community that is not published is hidden, whatever its kind
+
+Ships with bcc-core #239, bcc-core #242, bcc-trust #1076 and bcc-trust #1077. No new route or field. The project owner's decisions, 2026-12-22 and 2026-12-23.
+
+- **A community that is not published** (§4.7, `GET /halls`) follows the rule archived Halls have had since v1.268. Every route that reaches a group by id answers `404` for it, except the holder and delegator joins and leaves below. Its posts, articles and photos leave every feed, trending, the author's Activity tab, and other people's view of the author's Blog tab and albums. The author keeps their articles on their own Blog tab and their photos in their own albums; every other post is hidden from them too. Nothing is deleted; publishing the community again brings all of it back.
+  - That includes a post shared with everyone while the community was closed or secret. "public_all wins" (Gate 12 and its v1.120 amendment) now holds only while the community is published; in a published closed or secret community nothing changes. When the server can't read whether the community is published, the post is not shown. A community that no longer exists counts as not published; a leftover post shared with everyone can still be listed on its author's Blog tab and in their albums.
+  - Comments follow the post: `GET` and `POST /posts/:feed_id/comments` answer `bcc_not_found` 404, members included. A member can still delete their own comment.
+  - `/feed/hot`: the server drops its shared copy at once when a community stops being published, and when it is published again. A copy that a browser, a proxy or the website already holds can still show such a post until it expires, normally within about five minutes.
+- **`POST /me/holder-groups/:id/join`** (§4.7.1) and **`POST /me/validator-groups/:id/join`** (§4.7.8) answer `bcc_invalid_request` 400 for a community that is not published, members included, and `bcc_upstream_unavailable` 503 when that can't be read. Leaving through `/me/holder-groups/:id/leave` and `/me/validator-groups/:id/leave` still works.
+- **`MemberProfile.halls[].type`** can be `null`: a member's own row for such a community stays, without its kind.
+- **Clients:** nothing to change. The website already lists a row without a kind among the communities.
+
+### v1.328 — 2026-12-23 — behaviour change — small repairs around articles, views and review replies
+
+Ships with bcc-trust #1091. No new route, field or error code.
+
+- **`PATCH /posts/:id`** has a limit of its own per member: 20 edits a minute and 120 an hour. Over either, it answers `bcc_rate_limited` 429 with `error.data.retry_after_seconds`. Before, it had no limit.
+- **Unpublishing an article** takes it off the server's cached signed-out hot feed at once, as a delete does. Before, it could stay there for up to about fifteen minutes (v1.314). A browser or proxy that already holds the page may show it a few minutes longer.
+- **`DELETE /feed/:feed_id`** for a post that is already in the trash answers `bcc_not_found` 404 "Post not found."; it was `bcc_internal_error` 500.
+- **`POST /posts/:id/view`** counts nothing for a post that is not published or is hidden by moderation. It still answers 204.
+- **An article's title** keeps every `%`. Before, a `%` with two characters of 0-9 and a-f behind it was removed with them ("a 5%fee" became "a 5e").
+- **A review reply** (`POST` and `PATCH /reviews/{id}/reply`) keeps its backslashes.
+- **Pictures:** a picture in an article's text that a dispute names in its `evidence_url` stays when the article or the edit would have removed it (v1.319).
+- **Correction to v1.324:** the length caps of `title`, `excerpt` and `content` do not count spaces at the start and end, and a title is counted after its line breaks and repeated spaces have become one space.
+- **Clients:** nothing to change. An editor may tell the member to try again later on the 429.
+
+### v1.327 — 2026-12-23 — behaviour change — a review of a member follows the rule a vouch for a member does
+
+Ships with bcc-trust #1080. No new route or field.
+
+- **`POST /posts` (`kind=review`, §4.28), when the target is a member:** the reviewer may open the member's profile, the member is not suspended, and there is no block in either direction. Otherwise `bcc_not_found` 404 "Target not found.", the answer a member who does not exist gets. Unreadable blocks answer `bcc_unavailable` 503. This holds for a new review and for a change to one.
+  - A `target_user_id` that names nobody now answers that 404 (it was `bcc_invalid_request` 400), and so does the self-page id of nobody (it was `bcc_forbidden` 403). A missing or zero id is still 400.
+- **`permissions.can_review` on a member card (§2.1):** says the same, with the new reason codes `review_unavailable` and `unavailable`.
+- **Unchanged:** reviews already written, `DELETE /me/reviews/:id`, and reviews of validator, project and creator pages.
+- **Clients:** nothing to change. `unlock_hint` carries the sentence to show.
+
+### v1.326 — 2026-12-23 — additive, field change — a new community owner is told, and a secret community's address stays private
+
+Ships with bcc-trust #1079.
+
+- **New bell `bcc_community_owner_appointed`** (§4.10), in the app only: *"You are now the owner of {group}."*
+- **Changed (§4.34.1), site administrators only:** in `GET /admin/communities/without-owner`, `slug` and `links.self` can be `null`: for a secret community, and when the privacy could not be read.
+- **`POST /admin/communities/:id/owner`:** a `user_id` that is sent but is not a positive whole number is always `400 bcc_invalid_request`, `reason` `invalid_value`.
+- **Group bells** (§4.10): the community's name reads as it was typed.
+- **Clients:** add the key to the notification `type` union. An unknown type already renders its server-built `message` and `link`.
+
+### v1.325 — 2026-12-23 — additive — the plain group join's ban refusal carries `reason_code: "opt_out_active"` (F-662)
+
+`POST /me/groups/:id/join` (§4.7.3): the 403 `bcc_permission_denied` for a caller a moderator removed from the group, "A moderator removed you from this community, so you cannot rejoin it.", now sends `error.data.reason_code: "opt_out_active"`. That is the code the delegator join (§4.7.8) already sends for the same refusal.
+- The code, message and status are unchanged.
+- The route's own other 403s still carry no `error.data`. The one write gate's suspension 403 carries `reason_code: "account_suspended"` (see `GET /auth/session`).
+- **Clients:** branch on `reason_code`, not the message. `opt_out_active` is final: don't offer Join again.
+
+### v1.324 — 2026-12-23 — behaviour change — an article's text comes back as its author typed it
+
+Ships with bcc-trust #1078. No new route or field.
+
+- **Every read of an article:** `title`, `excerpt` and `full_text` are the text as the author typed it (`full_text` is Markdown). They are never HTML and may hold `<`, `>` and `&`; a client must not insert them as HTML. Before, the cleaning on save dropped words around a `<` ("5 < 6", code samples, addresses in angle brackets), and `>` and `&` came back as `&gt;` and `&amp;`, so Markdown quotes did not work.
+- **`POST /posts` (`kind=blog`) and `PATCH /posts/:id`:** HTML tags in these three fields are now kept as text instead of being removed. The length caps count what was sent.
+- **The report queue's preview** of an article is the same plain text.
+- **Articles saved before** read back right too, without the words that were already dropped. One where the author had typed an entity of an entity, such as `&amp;lt;`, now shows `<`.
+- **Clients:** nothing to change for a client that shows these fields as text or Markdown without raw HTML.
+
+### v1.323 — 2026-12-22 — behaviour change — a suspended member's posts take no comments or reactions
+
+Ships with bcc-trust #1072. No new route, field or error code.
+
+- **While the suspension lasts,** the post's comment thread, new comments, and reactions on the post or its comments answer the same `bcc_not_found` 404 as a missing post or comment (§4.3, [Posts by a suspended member](#suspended-member-posts)). Everything is back when it ends. The member and site admins are excepted; a suspended member's own writes are still refused as everywhere. If the suspension cannot be read, nothing is withheld.
+- **On a suspended member's group post,** someone outside the group now gets this 404 on the comment and reaction routes, instead of the 403 that says to join the group.
+- **Unchanged:** reports, deleting one's own comment, taking back one's own reaction, the member's comments under other members' posts, and an announcement's own page and discussion.
+- **Documentation only:** the error lists of `/feed/:id/stoke` and `/feed/:id/helpful` now include the `bcc_not_found` 404 they already sent.
+- **Clients:** nothing to change; the 404 is the existing one.
 
 ### v1.322 — 2026-12-22 — behaviour change — the clean-up of unfinished sign-ups asks for the sign-up marker
 
