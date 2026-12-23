@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.318 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.321 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -4146,17 +4146,17 @@ Rules shared by every route:
 - **Auth:** Bearer (401 anonymous). Throttled per caller (429 `bcc_rate_limited`). A suspended account — caller, or the member being approved/invited — is refused (admin bypass off).
 - **Who decides (D1):** the group **owner**, a **manager**, or a **site admin** (`manage_options`). **Moderators do not.** Anyone else gets `bcc_permission_denied` (403).
 - **Existence (F-47):** a `secret` group answers `bcc_invalid_request` (404), byte-identical to a missing id, to anyone who is neither an active member nor its invitee.
-- **Blocks (user decision):** a block either way between inviter and invitee, or between a requester and the group **owner**, refuses with the same generic copy as any other refusal (below). A block state that cannot be read refuses too. A request never rings the bell of an owner or manager blocked either way with the requester.
+- **Blocks (user decision):** a block either way between inviter and invitee, or between a requester and the group **owner**, refuses with the same generic copy as any other refusal (below). A block state that cannot be read refuses too. *(v1.320)* A group without an owner has no owner to check. A request never rings the bell of an owner or manager blocked either way with the requester.
 - **Write outcomes:** `bcc_conflict` (409) — the row is not (or no longer) in the state the action needs (already a member, already requested or invited, the request was cancelled, the invitation was revoked, …), or **"Please retry."** when another membership change for the same member and group is in flight; `bcc_permission_denied` (403) — refused (a ban, a block, or a member who blocks invitations); `bcc_unavailable` (503) — a read or the write failed; nothing was written; retryable.
 - **Generic refusal copy:** a refused request is always *"You can't join this community."* and a refused invitation always *"This member can't be invited."* — a ban and a block answer identically, so neither can be inferred.
-- **Notifications** (bell only, see `GET /me/notification-prefs`): `bcc_group_join_requested` → each owner and manager; `bcc_group_join_approved` → the requester; `bcc_group_invited` → the invitee. A deny, decline, cancel or revoke notifies nobody (D2).
+- **Notifications** (bell only, see `GET /me/notification-prefs`): `bcc_group_join_requested` → each owner and manager *(v1.320: in a group without an owner, the remaining managers and the site administrators)*; `bcc_group_join_approved` → the requester; `bcc_group_invited` → the invitee. A deny, decline, cancel or revoke notifies nobody (D2).
 
 #### `POST /bcc/v1/me/groups/:id/request-join`
 
 Ask to join a **closed** group.
 
 - **Response 200:** `{ "status": "requested", "group_id": 4231 }`
-- **Errors:** `bcc_invalid_request` 400 — not a closed group (open: join directly; secret: invitation only); 404 — missing or not visible; `bcc_permission_denied` 403 — *"You can't ask to join this community again yet."* within **7 days** of a denied request (D3), or the generic refusal; `bcc_conflict` 409; `bcc_unavailable` 503 (including when the group's owners and managers could not be read).
+- **Errors:** `bcc_invalid_request` 400 — not a closed group (open: join directly; secret: invitation only); 404 — missing or not visible; `bcc_permission_denied` 403 — *"You can't ask to join this community again yet."* within **7 days** of a denied request (D3), or the generic refusal; `bcc_conflict` 409; `bcc_unavailable` 503 (including when the group's owners and managers could not be read; *(v1.320)* a group without an owner accepts requests).
 
 #### `POST /bcc/v1/me/groups/:id/request-join/cancel`
 
@@ -5187,7 +5187,7 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
 - **v1.159 (F-345):** new bell key `bcc_review_reply` (default on, **in-app only**: no push variant, excluded from the email digest). To the reviewer when the reviewed party replies; `actor` = the replier; `external_id` = the reviewed page. `link` is the page (or `/u/{replier}` for a review of a member's profile). Message: *"@{replier} replied to your review of {page}."*, or *"@{replier} replied to your review."* when there is no page name (member profiles).
   - ⚠ *(v1.231, F-578)* **On a card page** (`external_id` is a page, not a member's self-page), the bell speaks as the page, because the reply can stand as the page's own response (v1.226). Message: *"{page} replied to your review."*, or *"Your review got a reply."* when the page has no title. `actor` is the empty actor `{ "id": 0, "handle": "", "display_name": "", "avatar_url": "" }`, so no person is named or shown. Rows written before v1.231 are shown the same way. A review of a member's own profile keeps the message above, with the replier as `actor`.
 - **v1.132 (F-272):** three new bell keys, all default on, **in-app only** (no push variant, excluded from the email digest). `external_id` is the group; `link` is the group's page (`/communities/{slug}`), or `/communities` if the group no longer resolves.
-  - `bcc_group_join_requested` — to each owner and manager of a closed group (never to one blocked either way with the requester); `actor` = the requester. *"@{handle} asked to join {group}."*
+  - `bcc_group_join_requested` — to each owner and manager of a closed group *(v1.320: without an owner, to the remaining managers and the site administrators)*, never to one blocked either way with the requester; `actor` = the requester. *"@{handle} asked to join {group}."*
     - *v1.187 (bcc-trust #757, F-389):* its `link` is the Members tab's requests block, **`/communities/{slug}/members#requests`**, where the request is decided (`#requests` is the frontend's anchor, bcc-frontend #327). Same `/communities` fallback when the group no longer resolves.
   - `bcc_group_join_approved` — to the requester; `actor` = the approver. *"You're now a member of {group}."*
   - `bcc_group_invited` — to the invitee; `actor` = the inviter. *"@{handle} invited you to join {group}."*
@@ -5870,12 +5870,14 @@ Paginated list of the viewer's conversations, ordered by `mpart_last_activity DE
           { "id": 25,  "handle": "admin",    "display_name": "admin",   "avatar_url": "..." }
         ],
         "peer": { "id": 25, "handle": "admin", "display_name": "admin", "avatar_url": "..." },
+        "peer_deleted": false,
         "last_message": {
           "id": 4032,
           "author": { "id": 25, "handle": "admin", "display_name": "admin", "avatar_url": "..." },
           "preview": "first 200 chars of the last message…",
           "posted_at": "2026-05-08T14:12:00Z",
-          "sender_blocked_by_viewer": false
+          "sender_blocked_by_viewer": false,
+          "is_deleted": false
         },
         "unread_count": 3,
         "last_activity": "2026-05-08T14:12:00Z"
@@ -5886,6 +5888,8 @@ Paginated list of the viewer's conversations, ordered by `mpart_last_activity DE
   ```
 - `peer` is the OTHER participant for 1-on-1 conversations and `null` for groups (where `is_group === true`); the frontend uses `peer` for the inbox-row title and falls back to a participant list when null.
 - `sender_blocked_by_viewer` (v1.87) — `true` when the viewer has blocked `last_message.author`. **Always present**, never absent, so a client reads `false` rather than `undefined`. When it is `true`, `preview` is **already** the fixed string `Message from someone you have blocked` — the real preview text is not in the payload at all. See **Blocked senders** below.
+- `last_message.is_deleted` *(v1.321)* — `true` when the author deleted their account and the text is erased. **Always present.** `preview` is then the fixed string `Message deleted`, `author` is `null` and `sender_blocked_by_viewer` is `false`. See **Deleted members** below.
+- `peer_deleted` *(v1.321)* — `true` when this is a 1-on-1 whose other participant deleted their account. **Always present.** `peer` is then `null`. ⚠ `peer: null` with `peer_deleted: false` in a 1-on-1 means that the other participant is not known right now. Clients must not call that member deleted.
 - `unread_count` excludes messages whose author the viewer has blocked (v1.87).
 - **Errors:** `bcc_unauthorized 401`, `bcc_unavailable 503` (since v1.135, F-300: the conversation list could not be read; retryable — render an error with retry, **not** the empty state. Before, a failed read answered an empty `items`).
 - **Cache:** `private, no-store`. DM state mutates per-viewer on every read.
@@ -5951,6 +5955,7 @@ Paginated message history. `{id}` is either the conversation root msg id OR any 
       "is_group": false,
       "participants": [...UserMini[]],
       "peer": {...UserMini},
+      "peer_deleted": false,
       "can_reply": { "allowed": false, "unlock_hint": "Turn on direct messages in your settings to send messages.", "reason_code": "sender_chat_disabled" }
     },
     "items": [
@@ -5960,13 +5965,17 @@ Paginated message history. `{id}` is either the conversation root msg id OR any 
         "body": "hey, what's up?",
         "posted_at": "2026-05-08T14:00:00Z",
         "is_inline_notice": false,
-        "sender_blocked_by_viewer": false
+        "sender_blocked_by_viewer": false,
+        "is_deleted": false
       }
     ],
     "pagination": { "page": 1, "per_page": 30, "total": null, "has_more": true }
   }
   ```
 - `conversation.can_reply` (v1.135, F-246, additive) — would `POST /me/conversations/{id}/messages` be accepted right now? `{allowed, unlock_hint, reason_code}`, produced by exactly the reply path's gates: the sender's permanent rules (suspension/ban → `sender_restricted`; own DMs off → `sender_chat_disabled` with a resolvable hint) and, for a 1-on-1, the messaging-policy evaluator against the other participant (`messaging_unavailable` for peer DMs off **or** a mutual block — indistinguishable, the §4.19 shield; `friends_only` + hint; `unavailable` when the block table, or *(since v1.213, H6)* a DM setting, cannot be read). Group threads are gated by the sender rules only. The transient rate limit is POST-only, as on `can_message`. A client that does not know the field treats it as allowed (today's behaviour).
+  - *(v1.321)* A conversation in which nobody is left to read the answer refuses with `messaging_unavailable` and no hint. If the participants could not be read, the code is `unavailable`.
+- `conversation.peer_deleted` *(v1.321)* — as in the inbox. **Always present.**
+- `is_deleted` *(v1.321)* — as `last_message.is_deleted` in the inbox, with the fixed string in `body`. `id`, `posted_at` and `is_inline_notice` are unaffected. **Always present.** See **Deleted members** below.
 - `is_inline_notice` is `true` for system rows (`peepso-message-notic` post_type) — "Phillip joined the conversation," "Admin left." Frontend renders these with an austere centered treatment (no avatar, no bubble).
 - `sender_blocked_by_viewer` (v1.87) — `true` when the viewer has blocked that message's author. **Always present.**
 - ⚠ **When it is `true`, `body` is the fixed string `Message from someone you have blocked`, NOT the real text** (v1.87). `id`, `author`, `posted_at` and `is_inline_notice` are unaffected. The real text is reachable only through `GET …/messages/{message_id}/reveal` below, on an explicit per-message request — so a blocked sender's words never enter the viewer's browser unless the viewer asks for them. See **Blocked senders** below for why this changed within v1.87's own development.
@@ -5979,7 +5988,8 @@ Paginated message history. `{id}` is either the conversation root msg id OR any 
 The real body of ONE message — the explicit tap-to-reveal fetch behind the substituted thread `body`.
 
 - **Auth:** required.
-- **Response 200:** `{ "id": 4051, "body": "the real message text" }`
+- **Response 200:** `{ "id": 4051, "body": "the real message text", "is_deleted": false }`
+- `is_deleted` *(v1.321)* — when `true`, `body` is `Message deleted`; the real text no longer exists.
 - **Errors:** `bcc_unauthorized 401`, `bcc_not_found 404`.
 - ⚠⚠ **THE GOVERNING INVARIANT: a reveal returns no more than the thread read would have returned to the same viewer.** The route is an id-addressed read of private text, so it is defined by that ceiling rather than by its own list of checks. Concretely it requires a **recipient row for (viewer, message)** — the same predicate `GET …/messages` applies — **in addition to** the viewer participating in the conversation and the message belonging to it. Participation alone is NOT sufficient: a participant can legitimately have no recipient row for a message, and a message with no recipient row for them never appeared in their thread.
 - ⚠ **The three ordinary ways a participant lacks that row**, all of them normal states and not error cases: the other party had blocked them when the message was sent (see **Blocked senders** — no recipient row is created for the blocked side); the message predates their joining a group conversation; or they deleted that one message from their own view. The first is the one that matters most here, because it is the mirror of this version's own feature: a route built to withhold a blocked sender's text must not disclose text the platform already withheld from that same viewer.
@@ -6013,6 +6023,16 @@ A message whose author **the viewer has blocked** is annotated, withheld from th
   - ⚠ **The two vetoes have OPPOSITE "allow" values, which is worth knowing before anyone edits either.** `peepso_mailqueue_allowed` filters the recipient id, so allowing means returning that id. `update_metadata` short-circuits on **any** non-null return, so allowing means returning the incoming `$check` — normally `null`. Returning `true` from the second would make every user-meta write in the process report success without writing, for the duration of a send.
 - ℹ **Pre-existing and previously undocumented:** `viewer_blocking` (boolean) has shipped on the user view-model since the §K1 block surface, emitted by `UserViewService::getSummary` and consumed by the frontend's block toggle. It is the SAME one-directional predicate as `sender_blocked_by_viewer` ("the viewer blocks this user"), on a user rather than a message. It was absent from this document until v1.87; noting it rather than leaving the drift.
 
+#### Deleted members (v1.321)
+
+When a member deletes their account, the text of their messages is erased. The empty message stays, so the other participants' conversation holds together. In a 1-on-1 their place stays as "deleted member"; in a group they leave. When the last participant with an account goes, the conversation goes.
+
+- The server decides this only from the marks the erasure leaves, never from a name that could not be read.
+- The fixed strings are already in `body` and `preview`, so a client that does not know the new fields shows them correctly.
+- Deleted wins over blocked: such a message has `is_deleted: true` and `sender_blocked_by_viewer: false`.
+- Messages of accounts deleted before the erasure existed are not erased by this.
+- ⚠ `conversation.is_group` in the thread counts participants, so a group that has shrunk to two answers `false` there.
+
 #### `POST /bcc/v1/me/conversations/{id}/messages`
 
 Append a message to an existing conversation.
@@ -6023,7 +6043,7 @@ Append a message to an existing conversation.
   ```json
   { "conversation_id": 4031, "message_id": 4052, "is_new_conversation": false }
   ```
-- **Errors:** as for `POST /me/conversations`, plus `bcc_not_found 404` when the conversation is missing or the viewer isn't a participant. The privacy gates (chat_enabled, friends_only, blocks) also re-run against the OTHER participant of a 1-on-1 — so a recipient who flipped their chat_friends_only mid-thread blocks subsequent replies even though the conversation already exists.
+- **Errors:** as for `POST /me/conversations`, plus `bcc_not_found 404` when the conversation is missing or the viewer isn't a participant. The privacy gates (chat_enabled, friends_only, blocks) also re-run against the OTHER participant of a 1-on-1 — so a recipient who flipped their chat_friends_only mid-thread blocks subsequent replies even though the conversation already exists. *(v1.321)* Also `bcc_forbidden 403` when nobody is left in the conversation to read the message (the message gives no reason), and `bcc_unavailable 503` when the participants could not be read.
 - **Cache:** `no-store`.
 
 #### `GET /bcc/v1/me/queued-messages` (v1.54)
@@ -7438,7 +7458,8 @@ the gate.
 - **Path:** `feed_id` — `feed_<act_id>` (`[a-z0-9_]+`, strictly parsed;
   anything else → `bcc_invalid_request`).
 - **Behavior:** `wp_trash_post()` on the activity's linked wp_post —
-  reversible; every feed/permalink read filters `post_status='publish'`
+  reversible, except for the post's pictures *(v1.319)*;
+  every feed/permalink read filters `post_status='publish'`
   so the post disappears from all surfaces immediately. Deletion
   reverses the post's Rank contribution evidence
   (`bcc_post_deleted` → `RankEvidenceIngestor::reverse('post', post_id)`);
@@ -7504,6 +7525,7 @@ Owner blog **partial update** (§D6 PR-B). Registered as `WP_REST_Server::EDITAB
 - **Content-Type:** `application/json`. **Path:** `id` (int).
 - **Body (all optional):** `title`, `excerpt`, `content`, `category`, `tags`, `chain_tags`, `disclosure`, `sources`, `cover_image_id`, `status` — same per-field validation/caps as `POST /posts kind=blog`. Three-state tunnels: `tags`/`chain_tags`/`sources` omitted=unchanged, `[]`=clear, non-empty=replace; `disclosure` omitted=unchanged (internal `__noop__` sentinel), `null`=clear, object=replace; `cover_image_id` omitted=unchanged, `0`=un-pin, positive=replace; `title` omitted=unchanged, `""`=clear; `category` empty="no change"; `status` drives `transition_post_status` → `BlogStatusTransitionHandler` (draft→publish fires `bcc_blog_post_created`; publish→draft keeps the activity row, so the feed id, reactions, reports and moderation state stay with the article; while it is not published, no feed, profile tab or link shows it; only permanent deletion removes the row *(v1.314)*); `wp_save_post_revision` runs before mutation.
 - **Body (group target, v1.96 — §D6 group blogs):** `group_id` (int, optional) and `visibility` (string, optional). ⚠⚠ **THE GROUP IS IMMUTABLE ONCE PUBLISHED.** On a published blog any **change** to `group_id` is `bcc_invalid_request` 400, with the current group echoed in `error.data.group_id`. Its group decided who was notified, who may comment and who sees it on the author's profile; re-pointing it would silently re-stage all three for a different audience. **An EQUAL value is a no-op, not an error**, so a client that echoes the whole view-model back is not punished for including the field. A **draft's** group may still change — it has notified nobody and sits on no surface — and the change is re-gated. ⚠ **Absent and `0` are different:** omitted leaves the target alone, `0` takes a draft out of its group. Use `has_param` semantics, not a `0` default. **Publishing re-runs the group gate**: if the author has left the group or lost permission since saving, nothing is written — the post **stays a draft**, keeps its parked target, and the gate's own error is returned (`bcc_not_found` / `bcc_permission_denied` / `bcc_forbidden`). Surface that as "could not publish", never as "saved".
+- **Backslashes** *(v1.319)*: `title`, `excerpt`, `content`, `disclosure` and `sources` keep their backslashes. The HTML cleaning of `excerpt` and `content` is as before: inside an HTML tag, `\"` is stored as `"`.
 - **Response 200:** `{ "ok": true, "post_id": 4012, "status": "publish" }` (`status` reflects the post-update state).
 - ⚠ *v1.NEXT:* **publishing a parked group draft can be answered 503 `bcc_unavailable`**, "Could not publish to the group. Your post is still a draft.", when the publish went back to draft after the write. That happens when the group details could not be saved, when the group could not be read, or when the group gate refused inside the publish itself after the request's own check had passed (for example, the membership ended in between). The request's **other field changes ARE saved**; only the status stays `draft`, with the group target kept. Retryable: send `status: "publish"` again. Surface it as "could not publish", never as "saved". Before v1.NEXT this answered 200 with `"status": "publish"` while the post was a draft. A post that stayed published is answered `200` only when it reads back as in a group. Otherwise, including when the group read cannot be trusted, the answer is 503 `bcc_unavailable`, "Could not publish to the group. Try again in a moment.". ⚠ A failed save of the group details is detected once the bcc-core release carrying core #203 is live; see the §10 entry.
 - **Errors:** `bcc_unauthorized` 401 · `bcc_forbidden` 403 (a publish-time group gate only — see above) · `bcc_not_found` 404 (missing / not a blog / **not the author — v1.99, was `bcc_forbidden` 403**) · `bcc_invalid_request` 400 (any field validation failure; echoes `{max}`/`{category}`/`{chain_id}`) · `bcc_unavailable` 503 · *(v1.NEXT)* `bcc_unavailable` 503 when a parked group draft's publish went back to draft, or stayed published without being confirmed in a group (above)
@@ -7848,6 +7870,7 @@ Multipart blog cover-image upload (§D6 PR-B). Wraps `wp_handle_upload` + `wp_in
 - **Form fields:** `cover_image` (file, **required**) — allowed MIME `image/jpeg|png|webp|gif`; hard cap **8 MiB**; MIME sniffed from contents (browser Content-Type not trusted); multi-file rejected.
 - **Rate limit:** burst seatbelt 5 / 60s / author (before disk write).
 - **Response 200:** `{ "ok": true, "attachment_id": 5120, "url": "https://…/cover.webp", "width": 1600, "height": 900 }` (`attachment_id` → `cover_image_id` on blog create/update).
+- **Pictures in an article's text** *(v1.319)*: An upload named in an article's text is removed when an edit takes it out of the text, when the article is deleted in the app, or when it is permanently deleted, unless anything else still uses it. Moving the article to draft, or a hide by staff, keeps it.
 - **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (missing field; multi-file; PHP upload error; empty; oversized `{max_bytes: 8388608}`; disallowed `{mime}`; unreadable image; dimensions too large `{max_pixels: 24000000}` *(v1.255)*) · `bcc_rate_limited` 429 · `bcc_unavailable` 503
 - **Cache:** `no-store`.
 - **Mapping:** `BlogCoverImageEndpoint::upload` (route `BlogCoverImageEndpoint.php:55`) → `BlogCoverImageWriter::upload`. FE `blog-endpoints.ts:uploadBlogCoverImage`.
@@ -10044,6 +10067,7 @@ The admin dashboard's Halls tab. Every route is **site administrators only** (`m
   "member_count": 12,
   "editable": { "name": true, "description": true, "topic_label": true },
   "archived": false,
+  "owner": { "state": "ok", "user": { "user_id": 31, "handle": "sam", "display_name": "Sam", "avatar_url": "https://…" } },
   "can_archive": { "allowed": true, "reason_code": null },
   "links": { "self": "/communities/defi" }
 }
@@ -10055,6 +10079,10 @@ The admin dashboard's Halls tab. Every route is **site administrators only** (`m
   - any other Hall: `description` only. A chain Hall's name and chain come from the chain registry, and chain Halls are still created in wp-admin ▸ Chains. A Hall not known to be a topic Hall fails closed to its description.
 - `slug` is the Hall's address, `/communities/{slug}`. It never changes.
 - *(v1.268)* `archived`: the Hall is archived (unpublished; see `POST …/archive`).
+- *(v1.320)* `owner`: who owns the Hall. **Always present.** `state` is one of:
+  - `ok`: `user` is the owner;
+  - `none`: the owner's account does not exist; `user` is `null`. An administrator can appoint one (§4.34.1);
+  - `unknown`: the owner could not be read just now; `user` is `null`. Never show this as "no owner".
 - *(v1.268)* `can_archive`: whether to offer Archive, and why not. Render a disabled control with the reason; never hide it silently. `reason_code` is `null` when allowed, else one of:
   - `already_archived`;
   - `not_published`: a draft or trashed Hall;
@@ -10138,6 +10166,61 @@ Bring an archived Hall back: `private` → published. No password.
 - **Response 200:** `{ "hall": AdminHall, "audit_degraded": bool }`, with `archived: false`, recorded with the checked audit `admin_hall_unarchived`. A published Hall is `200` with nothing written.
 - **Errors:** `404` / `503` as for archive. `409 bcc_conflict`, `reason` `not_archived`: the Hall is neither archived nor published (a draft, in the trash), so only what archive did is undone. A retired chain's Hall may come back. Re-activating a chain does not unarchive its Hall; an admin does.
 - **Mapping:** `AdminHallsEndpoint::unarchive` → `AdminHallsService::unarchive`.
+
+### 4.34.1 Communities without an owner *(v1.320)*
+
+A community stays when its owner deletes their account. Site administrators can then appoint a new owner. "Without an owner" means that the account in the community's owner field does not exist.
+
+Both routes are **site administrators only** (`manage_options`), as §4.34: `401 bcc_unauthorized`, `403 bcc_forbidden`, before any work, and `Cache-Control: no-store`. Clients key their copy on the code and `error.data.reason`, never on the message.
+
+**Secret communities (owner ruling, 2026-12-22).** Administrators see a secret community here, by name and marked `secret`, only while it has no owner. Its posts and its member list stay closed to them. As soon as it has an owner, both routes answer as for a community that does not exist.
+
+#### `GET /bcc/v1/admin/communities/without-owner`
+Published communities of every kind that have no owner, by number.
+
+- **Query:** `cursor` (default 0: the `next_cursor` of the page before), `page_size` (default 20, max 50).
+- **Response 200:**
+```json
+{
+  "items": [{
+    "id": 4231,
+    "slug": "night-shift",
+    "name": "Night shift",
+    "kind": "user",
+    "privacy": "closed",
+    "member_count": 12,
+    "can_appoint": { "allowed": true, "reason_code": null },
+    "unfinished_for": null,
+    "links": { "self": "/communities/night-shift" }
+  }],
+  "pagination": { "has_more": false, "next_cursor": null }
+}
+```
+- `kind`: `user` | `hall` | `nft` | `validator` | `system`. `privacy`: `open` | `closed` | `secret`. Both are `null` when they could not be read.
+- `can_appoint.reason_code`, when not allowed: `kind_not_supported` (only communities made by a member and Halls take an owner here), `kind_unknown`, `several_owners` (more than one member is marked as the owner).
+- `unfinished_for`: the member (`user_id`, `handle`, `display_name`, `avatar_url`) for whom an earlier appointment stopped halfway. Only an appointment of the same member can finish it. Else `null`.
+- A page can hold fewer items than `page_size` while `has_more` is `true`: a community that got its owner during the read is left out.
+- **Errors:** `503 bcc_unavailable` when a read failed, never a shorter list.
+
+#### `POST /bcc/v1/admin/communities/:id/owner`
+Make a member the owner of a community that has none.
+
+- **Body:** `{ "user_id": 140, "current_password": string }`: the member, and the administrator's own current password.
+- **Who can be appointed:**
+  - a community made by a member: an active member who is not read-only and may receive a community (`receive_community`, §4.7: the same checks as the receiver of a transfer, with the limit and the 30-day wait). Administrators get no exception;
+  - a Hall: an administrator who is an active member of the Hall.
+- **Response 200:** `{ "group_id": 4231, "owner": { "user_id", "handle", "display_name", "avatar_url" } | null, "audit_degraded": bool }`. `owner` is `null` only when the name could not be read; the appointment stands. If this member already was the only owner, the answer is `200` and nothing is written (no password is asked).
+- In a community made by a member, the new owner's 30-day wait starts, as after a transfer.
+- **Errors:**
+  - `400 bcc_invalid_request`: `reason` `kind_not_supported`, `not_a_member`, `not_administrator` (a Hall), or `invalid_value` with `field` `user_id`;
+  - `403 bcc_step_up_failed`, `reason` `password`; `429 bcc_rate_limited` after 10 attempts in 15 minutes per administrator, with `retry_after` and `Retry-After`;
+  - `403 bcc_forbidden`, `reason` `receiver_ineligible`: one answer for every reason the member can't receive a community;
+  - `404 bcc_not_found`: no such published community, or a secret one that has an owner;
+  - `409 bcc_conflict`: `reason` `has_owner`, `several_owners`, `other_member_started` (an appointment for another member is not finished) or `busy` (retry);
+  - ⚠ `409 bcc_conflict` or `503 bcc_unavailable` with `reason` `unconfirmed`: the write had begun and the result is not certain. Reload the list and look before trying again;
+  - `503 bcc_unavailable` without a reason: a read failed, nothing was changed; retry.
+- An appointment is recorded with the checked audit `admin_community_owner_appointed`, an uncertain one with `admin_community_owner_unconfirmed`.
+- **Mapping:** `AdminCommunityOwnersEndpoint` → `CommunityOwnerAppointmentService` → `PeepSoGroupWriter::appointOwner` (bcc-core).
 
 ### 4.35 Admin validator owners — manual owner management *(v1.264)*
 
@@ -10852,6 +10935,37 @@ Ships with bcc-trust #1072. No new route, field or error code.
 - **Unchanged:** reports, deleting one's own comment, taking back one's own reaction, the member's comments under other members' posts, and an announcement's own page and discussion.
 - **Documentation only:** the error lists of `/feed/:id/stoke` and `/feed/:id/helpful` now include the `bcc_not_found` 404 they already sent.
 - **Clients:** nothing to change; the 404 is the existing one.
+
+### v1.321 — 2026-12-22 — additive, behaviour change — messages of deleted members
+
+Ships with bcc-trust #1068. No new route; no field changed or removed.
+
+- **`is_deleted`** (§4.19) on `last_message` in the inbox, on each message of a thread, and on the reveal answer. The text is then the fixed string `Message deleted`.
+- **`peer_deleted`** (§4.19) on a conversation, in the inbox and in the thread.
+- **A reply when nobody is left to read it** is refused with the existing codes, and `can_reply` says so before.
+- The erasure that leaves these marks comes in a release of its own. Until then both fields are `false`.
+- **Clients:** nothing breaks without the fields. A client that knows them shows "deleted member" instead of an unknown one, and only when the field says so.
+
+### v1.320 — 2026-12-22 — additive, behaviour change — staff can appoint an owner for a community that has none
+
+Ships with bcc-trust #1069.
+
+- **New (§4.34.1), site administrators only:** `GET /admin/communities/without-owner` and `POST /admin/communities/:id/owner`.
+- **`AdminHall.owner` (§4.34):** who owns the Hall: `ok`, `none` or `unknown`.
+- **Join requests (§4.7.3):** a closed group without an owner accepts requests. Its remaining managers and the site administrators are told.
+- No field changed or removed.
+
+### v1.319 — 2026-12-22 — behaviour change — pictures in an article's text go with the article or the edit
+
+Ships with bcc-trust #1065. No new route or field.
+
+- **Pictures in an article's text** (`POST /blog/cover-image`, §4.28): an upload named in an article's text is removed when an edit takes it out of the text, when the article is deleted in the app, or when it is permanently deleted, unless anything else still uses it. Moving the article to draft, or a hide by staff, keeps it. Before, these files stayed.
+  - It covers uploads of the article's author named in `content` or `excerpt`, at most 50 per edit or deletion. The rest stay, and so does a picture whose use could not be checked.
+  - `DELETE /feed/:feed_id` is still reversible for the post itself, but the removed pictures do not come back. The cover and the pictures of other posts already worked this way.
+- **Backslashes** (`PATCH /posts/:id`): `title`, `excerpt`, `content`, `disclosure` and `sources` keep their backslashes. Before, an edit dropped one level of them, which damaged code samples, and quotes in a disclosure note. The HTML cleaning of `excerpt` and `content` has not changed.
+  - `POST /posts` (`kind=blog`): `disclosure` and `sources` with this release; `title`, `excerpt` and `content` once the bcc-core release carrying core #233 is live.
+- **Missing feed item** (`PATCH /posts/:id`): when a published article's feed item could not be written at its first publish, the next edit that leaves it published writes it. It appears at the article's original date, and no publish notification is sent.
+- **Clients:** nothing to change.
 
 ### v1.318 — 2026-12-22 — additive — an article's own page carries its text
 
