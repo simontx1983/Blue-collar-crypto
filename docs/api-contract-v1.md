@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.325 · 2026-12-23 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.326 · 2026-12-23 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -5157,7 +5157,8 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
     "bcc_group_invited":          true,
     "bcc_review_reply":           true,
     "bcc_announcement_hidden":    true,
-    "bcc_announcement_restored":  true
+    "bcc_announcement_restored":  true,
+    "bcc_community_owner_appointed": true
   },
   "push": {
     "enabled": false,
@@ -5197,6 +5198,8 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
   - `bcc_group_join_approved` — to the requester; `actor` = the approver. *"You're now a member of {group}."*
   - `bcc_group_invited` — to the invitee; `actor` = the inviter. *"@{handle} invited you to join {group}."*
   - A denied request, a declined or revoked invitation and a cancelled request notify nobody.
+  - *v1.326:* in the messages of these three and of the next one, `{group}` is the name as it was typed ("&", not "&amp;"), at most 80 characters.
+- **v1.326:** new bell key `bcc_community_owner_appointed` (default on, **in-app only**: no push variant, excluded from the email digest). To a member whom a site administrator made the owner of a community without one (§4.34.1). A self-notification: `actor` is the member, and it names no administrator. `external_id` is the community; `link` is its page (`/communities/{slug}`), or `/communities` if it no longer resolves. Message, verbatim: *"You are now the owner of {group}."*
 - **v1.144 (F-307):** two new bell keys, both default on, both **in-app only** (no push variant, excluded from the email digest). They tell an announcement's author that an administrator took the notice down after a report, or restored it (§4.32.16). Self-notifications: `actor` is the author; `external_id` is the announcement. `link` is `/`, because a taken-down notice is not publicly readable. Messages, verbatim, `{title}` being the notice's title:
   - `bcc_announcement_hidden`: *"A moderator hid your announcement "{title}" because it breaks a site rule. It is no longer visible to others."*
   - `bcc_announcement_restored`: *"Your announcement "{title}" was reviewed and restored."*
@@ -10178,7 +10181,7 @@ A community stays when its owner deletes their account. Site administrators can 
 
 Both routes are **site administrators only** (`manage_options`), as §4.34: `401 bcc_unauthorized`, `403 bcc_forbidden`, before any work, and `Cache-Control: no-store`. Clients key their copy on the code and `error.data.reason`, never on the message.
 
-**Secret communities (owner ruling, 2026-12-22).** Administrators see a secret community here, by name and marked `secret`, only while it has no owner. Its posts and its member list stay closed to them. As soon as it has an owner, both routes answer as for a community that does not exist.
+**Secret communities (owner ruling, 2026-12-22).** Administrators see a secret community here, by name and marked `secret`, only while it has no owner. Its address is not sent (`slug` and `links.self` are `null`), and its posts and its member list stay closed to them. As soon as it has an owner, both routes answer as for a community that does not exist.
 
 #### `GET /bcc/v1/admin/communities/without-owner`
 Published communities of every kind that have no owner, by number.
@@ -10202,6 +10205,7 @@ Published communities of every kind that have no owner, by number.
 }
 ```
 - `kind`: `user` | `hall` | `nft` | `validator` | `system`. `privacy`: `open` | `closed` | `secret`. Both are `null` when they could not be read.
+- `slug` and `links.self` are `null` for a secret community, and when the privacy could not be read *(v1.326)*. Otherwise both are set.
 - `can_appoint.reason_code`, when not allowed: `kind_not_supported` (only communities made by a member and Halls take an owner here), `kind_unknown`, `several_owners` (more than one member is marked as the owner).
 - `unfinished_for`: the member (`user_id`, `handle`, `display_name`, `avatar_url`) for whom an earlier appointment stopped halfway. Only an appointment of the same member can finish it. Else `null`.
 - A page can hold fewer items than `page_size` while `has_more` is `true`: a community that got its owner during the read is left out.
@@ -10216,8 +10220,9 @@ Make a member the owner of a community that has none.
   - a Hall: an administrator who is an active member of the Hall.
 - **Response 200:** `{ "group_id": 4231, "owner": { "user_id", "handle", "display_name", "avatar_url" } | null, "audit_degraded": bool }`. `owner` is `null` only when the name could not be read; the appointment stands. If this member already was the only owner, the answer is `200` and nothing is written (no password is asked).
 - In a community made by a member, the new owner's 30-day wait starts, as after a transfer.
+- The new owner gets the bell `bcc_community_owner_appointed` (§4.10) once *(v1.326)*. An appointment that was already complete, or that ended `unconfirmed`, sends none.
 - **Errors:**
-  - `400 bcc_invalid_request`: `reason` `kind_not_supported`, `not_a_member`, `not_administrator` (a Hall), or `invalid_value` with `field` `user_id`;
+  - `400 bcc_invalid_request`: `reason` `kind_not_supported`, `not_a_member`, `not_administrator` (a Hall), or `invalid_value` with `field` `user_id` (not a positive whole number);
   - `403 bcc_step_up_failed`, `reason` `password`; `429 bcc_rate_limited` after 10 attempts in 15 minutes per administrator, with `retry_after` and `Retry-After`;
   - `403 bcc_forbidden`, `reason` `receiver_ineligible`: one answer for every reason the member can't receive a community;
   - `404 bcc_not_found`: no such published community, or a secret one that has an owner;
@@ -10930,6 +10935,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.326 — 2026-12-23 — additive, field change — a new community owner is told, and a secret community's address stays private
+
+Ships with bcc-trust #1079.
+
+- **New bell `bcc_community_owner_appointed`** (§4.10), in the app only: *"You are now the owner of {group}."*
+- **Changed (§4.34.1), site administrators only:** in `GET /admin/communities/without-owner`, `slug` and `links.self` can be `null`: for a secret community, and when the privacy could not be read.
+- **`POST /admin/communities/:id/owner`:** a `user_id` that is sent but is not a positive whole number is always `400 bcc_invalid_request`, `reason` `invalid_value`.
+- **Group bells** (§4.10): the community's name reads as it was typed.
+- **Clients:** add the key to the notification `type` union. An unknown type already renders its server-built `message` and `link`.
 
 ### v1.325 — 2026-12-23 — additive — the plain group join's ban refusal carries `reason_code: "opt_out_active"` (F-662)
 
