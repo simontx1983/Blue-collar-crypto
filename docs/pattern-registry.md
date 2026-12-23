@@ -461,17 +461,19 @@ directory cards; the single-card path uses the same repository resolver.
     lock) and take it **before** it calls a door. Residual: PeepSo's own
     UI/AJAX doors do not take it; the headless frontend does not use
     them.
-  - **Every change to a community itself has one lock too** (bcc-core
-    #240, #241): `transferOwnership()`, `appointOwner()`,
+  - **These four changes to a community itself share one lock**
+    (bcc-core #240, #241): `transferOwnership()`, `appointOwner()`,
     `updatePlainGroup()` and `removeGroupCover()` run their checks AND
     writes under the owner lock, `bcc_group_owner_{groupId}`
     (`PeepSoGroupWriter::withOwnerLock()`). **The order is fixed:** the
     owner lock first, then the per-person locks, lowest user id first. A
     new write to a community, such as a staff tool that takes one
     offline, goes inside `PeepSoGroupWriter`, under this same lock.
-    Residual: wp-admin takes no lock, and a transfer or an appointment
-    still moves `post_author` with `wp_update_post()`, which stores the
-    whole post again.
+    Residual: wp-admin takes no lock. bcc-trust's `AdminHallsService`
+    (edit, archive and restore a Hall) doesn't take it yet, and stores
+    the whole post. A transfer or an appointment has the lock, but still
+    moves `post_author` with `wp_update_post()`, which stores the whole
+    post too.
 - **Join requests and invitations** (closed / secret groups, F-272) →
   `PeepSoGroupWriter::requestJoin` / `cancelJoinRequest` /
   `approveJoinRequest` / `denyJoinRequest` / `invite` / `revokeInvite`
