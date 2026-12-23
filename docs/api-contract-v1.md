@@ -6829,6 +6829,7 @@ Unlinks a wallet owned by the current user. Idempotent — a double-tap unlink a
 - **Lockout guard (`bcc_last_recovery_method` 409):** the request is refused — and the wallet is NOT removed — when it would delete the caller's **last verified wallet** on an account with no real recovery email (i.e. only the synthetic `@noreply.bcc.local` placeholder). Such an account's wallet is its sole credential, so removing it would be a permanent self-lockout. Clients should prompt the user to add a recovery email or link a second wallet first. Accounts with a real recovery email, or with a second verified wallet that can sign in, are never blocked. *(v1.NEXT)* The guard asks for **another verified wallet on an active chain**, because wallet sign-in knows active chains only: a wallet on a switched-off chain does not count, and can itself be removed while a working one stays. A member's removals run one at a time, so the guard always sees what the previous removal left. `recovery.verified_wallet_count` in `GET /wallets` still counts every verified wallet, so with a wallet on a switched-off chain the server may refuse where that count alone would not predict it: a client offers the removal and shows the answer.
 - **Claims go first *(since v1.307)*:** before the caller's own wallet is removed, every verified claim it holds is revoked through the audited claim path (reason `wallet_unlinked`), which frees the page it granted. If that fails, the request answers `bcc_unavailable` 503 and the wallet is kept; claims revoked before the failure stay revoked, and a retry finishes the job. The claim listener below then normally finds nothing left to revoke; it looks again for a claim stored while the removal ran.
 - **Side effects on a true state transition (`removed: true` for an own-wallet):** removes the wallet's per-wallet on-chain data (NFT holdings + profile selections keyed on the `wallet_link_id`); writes a `wallet_unlinked` audit row (`AuditLogger::log`); fires `AccountSecurityMailer::walletUnlinked` (§4.23 side-channel); and dispatches the trust-engine domain event `bcc_wallet_disconnected` **directly from this endpoint** (this REST path deletes the row itself rather than routing through `WalletIdentityService::unlinkWallet`). Listeners on that event perform claim revocation + trust-score recalc (`BonusService::handleWalletDisconnect`), trust-signal teardown for the wallet's chain (`WalletSignalRepository::disconnect`), and Helius unsubscribe (Solana only).
+- **Communities afterwards *(v1.NEXT)*:** within minutes the server checks each holder and delegator community on that chain that the member is in, by the rules of the regular check. Another wallet that qualifies keeps the place; an owner always stays; no answer from the chain removes nobody and is asked again. The response doesn't wait for this, so the member's communities can change shortly after it. A wallet added again before the check keeps the places.
 
 #### Removed in v1.51 (BREAKING) — project-scoped wallet listing
 
@@ -10921,6 +10922,12 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — a wallet removal is followed by a check of the member's wallet communities
+
+- **`DELETE /wallets/{id}`:** within minutes, the member's holder and delegator communities on that chain are checked, instead of at the regular check's next turn. Same rules and, for delegator communities, the same notice.
+- **Joining a holder or delegator community:** the wallets are looked at once more right before the member is added. One that is gone by then answers the existing "couldn't verify" 503; a retry gives the right answer.
+- No field, code or message changes.
 
 ### v1.NEXT — behaviour change — a wallet removal ends the sessions before the wallet, and "could not be read" is a 503
 
