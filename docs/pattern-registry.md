@@ -449,9 +449,10 @@ directory cards; the single-card path uses the same repository resolver.
   Single-graph rule (§E3): never write to `peepso_group_members`
   directly.
   - **Every membership write for one (user, group) pair is
-    serialized** (2026-11-12, bcc-core #112): `join()`, `leave()` and
-    the eight F-272 doors below run their read AND write under one
-    advisory lock, `PeepSoGroupWriter::memberLockKey()`
+    serialized** (2026-11-12, bcc-core #112): `join()`, `leave()`,
+    the eight F-272 doors and the staff doors `setMemberRole()`, `ban()`
+    and `liftBan()` below run their read AND write under one advisory
+    lock, `PeepSoGroupWriter::memberLockKey()`
     (`bcc_group_member_{groupId}_{userId}`). `peepso_group_members`
     has no unique (user, group) index, so this lock is what stops two
     rows for a pair. Busy lock → the door fails closed (`false` /
@@ -485,8 +486,29 @@ directory cards; the single-card path uses the same repository resolver.
     `OUTCOME_CONFLICT`, a failed statement = `OUTCOME_UNAVAILABLE`. The
     writer refreshes `peepso_group_members_count` and fires
     `peepso_action_group_user_join` after a real promotion, as the AJAX
-    layer would. **Do not extend this exception** to other writes:
-    anything new goes through PeepSo's API.
+    layer would. The staff doors below are covered too. **Do not extend
+    this exception** to other writes: anything new goes through PeepSo's
+    API.
+- **Staff changes to a community and its members** →
+  `PeepSoGroupWriter::setMemberRole` / `ban` / `liftBan`, and
+  `updatePlainGroup` / `removeGroupCover` for the community itself.
+  They return an array: `outcome` (`done` / `unchanged` / `refused` /
+  `conflict` / `unavailable`) and `reason`. They don't check who is
+  asking: the caller checks for a site administrator first
+  ([DECISIONS.md](ai/DECISIONS.md) P29).
+  - **⚠ THE SAME EXCEPTION, EXTENDED (2026-12-23, bcc-core #240):** role,
+    ban and lift ban write `peepso_group_members` directly, through the
+    same repository. The reason is the same: `member_modify()` and
+    `member_leave()` write whatever the row's status is, so they could
+    overwrite a ban or a new owner that landed in between. Each statement
+    names the states a row must be in (never `member_owner`) and runs
+    under the same per-person lock as `join()` and `leave()`. A role change
+    and a ban reach every row of the pair, because there is no unique
+    index. A lifted ban deletes the row; it doesn't restore the
+    membership, as PeepSo's own unban does.
+  - The two community doors are not part of the exception: they go through
+    PeepSo's `PeepSoGroup::update()` and `delete_cover_photo()`, and read
+    the result back.
 
 ### RESOLVED (v1.55) — "Hall-ness" is a meta column, written by the provisioner
 
