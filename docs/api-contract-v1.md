@@ -3246,10 +3246,10 @@ The member's PeepSo photo albums (§3.1 Photos tab → Albums sub-tab), privacy-
   ```
   No pagination block. `privacy` ∈ `public|site_members|friends_only|only_me`; `privacy_label` server-rendered (§A2). `cover_url` is `""` when unresolvable. System-album titles remapped to BCC vocabulary ("Stream Photos" → "Floor Photos").
 - **Photo audience** *(v1.313)*: Each photo follows the audience of the post it came from, as the profile's Activity and Blog tabs apply it; `photo_count` and `cover_url` cover only the photos this viewer may see, and the owner sees every photo. When that audience cannot be read, every viewer except the owner gets `bcc_unavailable` **503**, `private, no-store`, never an empty or shorter album.
-- **Errors:** `bcc_not_found` (slug missing) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.91)* · `bcc_unavailable` **503** — the photos or their audience could not be read (retryable, `private, no-store`) *(v1.313)*.
+- **Errors:** `bcc_not_found` (slug missing) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.91)* · `bcc_unavailable` **503** — the photos or their audience *(v1.313)*, or the albums themselves *(v1.NEXT)*, could not be read (retryable, `private, no-store`).
   - ⚠ **Two layers, and only the outer one 403s.** The PROFILE gate refuses the whole route when the owner's `profile_visibility` does not admit the viewer. Per-ALBUM visibility is unchanged: albums the viewer cannot see are still **silently filtered, never 403**. So "never 403" remains true of album-level access and is no longer true of the route as a whole.
 - **Cache:** `Cache-Control: private, max-age=30` + `Vary: Authorization, Cookie` *(Vary since v1.166 — the list is filtered for the viewer, so a browser must not serve one member's copy to the next member who signs in on it)*
-- **Mapping:** `PeepSoAlbumRepository::getAlbumsByOwner` filtered through `PeepSoAlbumAccess::canView` (+ `PeepSoFriendGate`); photo audience via `PeepSoAlbumAccess::visibleSourcePostIds` *(v1.313)*; cover via `PhotoRepository::resolvePhotoUrl`. Handler `UserAlbumsEndpoint::getList` (route `UserAlbumsEndpoint.php:54`).
+- **Mapping:** `PeepSoAlbumRepository::getAlbumsByOwnerOrUnknown` filtered through `PeepSoAlbumAccess::canView` (+ `PeepSoFriendGate`); photo audience via `PeepSoAlbumAccess::visibleSourcePostIds` *(v1.313)*; cover via `PhotoRepository::resolvePhotoUrl`. Handler `UserAlbumsEndpoint::getList` (route `UserAlbumsEndpoint.php:54`).
 
 #### `GET /bcc/v1/users/:slug/albums/:album_id/photos`
 
@@ -4161,7 +4161,7 @@ Rules shared by every route:
 Ask to join a **closed** group.
 
 - **Response 200:** `{ "status": "requested", "group_id": 4231 }`
-- **Errors:** `bcc_invalid_request` 400 — not a closed group (open: join directly; secret: invitation only); 404 — missing or not visible; `bcc_permission_denied` 403 — *"You can't ask to join this community again yet."* within **7 days** of a denied request (D3), or the generic refusal; `bcc_conflict` 409; `bcc_unavailable` 503 (including when the group's owners and managers could not be read; *(v1.320)* a group without an owner accepts requests).
+- **Errors:** `bcc_invalid_request` 400 — not a closed group (open: join directly; secret: invitation only); 404 — missing or not visible; `bcc_permission_denied` 403 — *"You can't ask to join this community again yet."* within **7 days** of a denied request (D3), or the generic refusal; `bcc_conflict` 409; `bcc_unavailable` 503 (including when the group's owners and managers could not be read, *(v1.NEXT)* in a group without an owner too; *(v1.320)* such a group accepts requests).
 
 #### `POST /bcc/v1/me/groups/:id/request-join/cancel`
 
@@ -10930,6 +10930,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — an album list or a roster that could not be read answers 503
+
+Ships with bcc-trust #<NR>. No new route, field or error code.
+
+- **`GET /users/:slug/albums`:** when the albums could not be read, everyone, the owner included, gets `503 bcc_unavailable`, `private, no-store`. Before, it was a `200` with no albums. A member without albums still gets `200` with no items.
+- **`POST /me/groups/:id/request-join`:** in a group without an owner, a list of managers that could not be read is now `503 bcc_unavailable` too, and nothing is written. Before, the request was saved and the managers were not told.
+- **Clients:** treat both as retryable.
 
 ### v1.324 — 2026-12-23 — behaviour change — an article's text comes back as its author typed it
 
