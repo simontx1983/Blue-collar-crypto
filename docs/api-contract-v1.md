@@ -10934,7 +10934,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ### v1.NEXT — behaviour change — a member's own settings pages say when settings can't be read or saved
 
-Ships with bcc-trust #<NR>. No new route or field.
+Ships with bcc-trust #1092. No new route or field.
 
 - **`GET /me/privacy`:** `bcc_unavailable` 503 when the settings could not be read. Before, every switch came back as `true`.
 - **`PATCH /me/privacy`:** the settings are read before the save. If that fails, the answer is `bcc_unavailable` 503 and nothing was changed. A write the database refused is `bcc_internal_error` 500, and `error.data` names the settings that were saved and the one that failed, as `PATCH /me/profile-prefs` does. Before, it answered 200.
