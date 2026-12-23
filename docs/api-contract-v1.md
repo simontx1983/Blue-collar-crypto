@@ -993,6 +993,8 @@ The full member view-model. Returned by `GET /users/:handle` and embedded everyw
   // group kind, so a client can show Halls apart from other groups
   // without guessing from a name or slug. Present on GET /users/:handle
   // (the full profile) only; summary payloads omit role, role_label, type.
+  // `type` is null when the kind can't be given, e.g. for a community that
+  // is not published (v1.NEXT, §4.7): the member still sees their own row.
   "halls": [
     { "id": 12, "slug": "cosmos-hall", "name": "Cosmos Hall", "is_primary": true, "role": "moderator", "role_label": "MODERATOR", "type": "hall" },
     { "id": 18, "slug": "osmosis-hall", "name": "Osmosis Hall", "is_primary": false, "role": "member", "role_label": "MEMBER", "type": "hall" }
@@ -3602,7 +3604,9 @@ viewer's primary Hall.
 
 List of available Halls (PeepSo Groups in BCC clothing).
 
-*(v1.268, topic Halls 3b)* **An archived Hall** (§4.34) is unpublished. It is absent from this list and from every other Hall and group list. Every route that reaches a group by id answers `404` for it, exactly as for a missing group: its feed and members, join (the Hall door, invitations, join requests), leave, posting, commenting and reacting. Its posts leave every feed (global, hot, tag, the permalink and trending), and its group-blog posts leave the profile Blog tab, for its own members too. Unarchiving brings all of it back. Other groups that are not published are unchanged.
+*(v1.268, topic Halls 3b)* **An archived Hall** (§4.34) is unpublished. It is absent from this list and from every other Hall and group list. Every route that reaches a group by id answers `404` for it, exactly as for a missing group: its feed and members, join (the Hall door, invitations, join requests), leave, posting, commenting and reacting. Its posts leave every feed (global, hot, tag, the permalink and trending), and its group-blog posts leave the profile Blog tab, for its own members too. Unarchiving brings all of it back.
+
+*(v1.NEXT)* **The same holds for any community that is not published**, whatever its kind. Its posts, articles and photos are shown to nobody but their author, on the author's own Blog tab and in their own albums. Joining a holder or delegator community that is not published answers `bcc_invalid_request` 400, as for an id that is no such community; leaving one through its own route still works. A post shared with everyone while the community was closed or secret stays as it is. Publishing the community again brings all of it back.
 
 - **Auth:** Anonymous OR Bearer
 - **Query:** `page` (default 1), `page_size` (default 20, max 50), `chain` (optional filter), `q` (optional; v1.239), `kind` (optional; *v1.260*)
@@ -3956,7 +3960,7 @@ Explicit user-initiated join. Verifies eligibility server-side, clears any activ
   `code` ∈ `ok` | `already_member` (idempotent re-join). Both are 200; the code distinguishes the side effect.
 - **Errors:**
   - `bcc_forbidden` (403) — account suspended ("Your account is suspended."). Holding the NFT is the eligibility gate, not an override of moderation; admin bypass off.
-  - `bcc_invalid_request` (400) — group is not a holder group
+  - `bcc_invalid_request` (400) — group is not a holder group, or *(v1.NEXT)* is not published
   - `bcc_permission_denied` (403). **(v1.274, F-506)** each cause carries `error.data.reason_code`, as the delegator join's do (§4.7.8):
     - `opt_out_active`, moderator eviction: "A moderator removed you from this community, so you cannot rejoin it." (v1.95; previously an opt-out-cooldown sentence that a voluntary leave also triggered — a voluntary leave no longer refuses an explicit join). **Since v1.129 a ban (a PeepSo `banned` membership row) gets this same refusal**, checked before any provider call; it used to reach the writer and come back as the 503 below.
     - `not_eligible`, holder check failed: "Hold a `<CollectionName>` NFT to join this community." (or "Hold at least N NFTs from this collection..." for `min_balance > 1`)
@@ -3967,7 +3971,7 @@ Explicit user-initiated join. Verifies eligibility server-side, clears any activ
     the membership write itself failed (PeepSo unavailable). A banned row is
     refused as a moderator eviction above since v1.129, not here.
     *(Since v1.215, H7)* also when the member's group opt-out state could
-    not be read. Retryable, like the rest.
+    not be read, or *(v1.NEXT)* whether the group is published. Retryable, like the rest.
     Transient; retry with backoff. The join **fails closed** — the user is NOT
     added when ownership can't be confirmed, so an outage never grants access.
     (Mirrors the §J read-time 503 precedent; the §1.4.6 standard-codes table
@@ -4329,13 +4333,13 @@ Shape mirrors §4.7.1 exactly, with a `validator_stats` block replacing `collect
 #### `POST /bcc/v1/me/validator-groups/:id/join`
 
 - **Auth:** Bearer required. **Throttle:** 10/60s per viewer, evaluated **before** the suspension gate (throttle-before-credentials).
-- **Gate order (server-authoritative):** gate config exists → opt-out inactive → not already a member → chain is Cosmos → **live delegation verdict** → membership write.
+- **Gate order (server-authoritative):** gate config exists → *(v1.NEXT)* published (unreadable: `bcc_upstream_unavailable` 503) → opt-out inactive → not already a member → chain is Cosmos → **live delegation verdict** → membership write.
 - **200:** `{ "joined": true, "group_id": 5310, "code": "ok" | "already_member" }` — `already_member` is an idempotent no-op (no write, no audit row).
 - **Errors:**
   - `bcc_unauthorized` **401** — not signed in.
   - `bcc_rate_limited` **429** — throttled.
   - `bcc_forbidden` **403** — account suspended (holding stake is not an override of moderation).
-  - `bcc_invalid_request` **400** — not a delegator community.
+  - `bcc_invalid_request` **400** — not a delegator community, or *(v1.NEXT)* not published.
   - `bcc_permission_denied` **403** — a moderator removed this member (`error.data.reason_code` = `opt_out_active`, v1.84; **narrowed in v1.95**: emitted ONLY for a moderator eviction, since a voluntary leave no longer blocks an explicit join; **v1.129**: a ban gets the same refusal instead of a 503), **or** not eligible (`error.data.reason_code` = `not_eligible`, v1.85). Both carry a `reason_code`, so the two are told apart by its **value** and never by the presence or absence of `error.data`.
     - **`error.data.min_stake_display` (v1.85)** — on the `not_eligible` refusal only: the same server-pre-formatted string the card and the unlock hint carry (`"10 ATOM"`, or a bare amount when the chain’s native token is unknown). `null` when the gate config or the native token is unreadable; the key is always present on this refusal, so a client can tell "unknown" from "field absent". ⚠ **This field exists because the minimum must NOT be read out of `error.message`.** §γ forbids a client rendering `error.message`, so a figure carried only in the sentence is a figure the user never sees — which is exactly what the card surfaces showed before v1.85 ("you don’t delegate enough", with no amount). Render the amount from this field, interpolated into your own code-keyed copy.
     - `error.message` remains the server-pinned sentence (e.g. `"Delegate at least 10 ATOM to Coinbase01 to join this community."`) for non-browser clients and the logs. It is **not** for display: earlier revisions of this line said to render it verbatim, which contradicted §γ and is withdrawn.
@@ -10841,6 +10845,17 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-23 — behaviour change — a community that is not published is hidden, whatever its kind
+
+Ships with bcc-core #239, bcc-trust #1076 and bcc-trust #1077. No new route or field. The project owner's decision, 2026-12-22.
+
+- **A community that is not published** (§4.7, `GET /halls`) follows the rule archived Halls have had since v1.268. Every route that reaches a group by id answers `404` for it, except the holder and delegator joins and leaves below. Its posts, articles and photos leave every feed, trending, the author's Activity tab, and other people's view of the author's Blog tab and albums. The author keeps them on their own Blog tab and in their own albums. Nothing is deleted; publishing the community again brings all of it back.
+  - A post shared with everyone while the community was closed or secret stays as it is.
+  - The signed-out hot feed can still show a post for up to five minutes.
+- **`POST /me/holder-groups/:id/join`** (§4.7.1) and **`POST /me/validator-groups/:id/join`** (§4.7.8) answer `bcc_invalid_request` 400 for a community that is not published, members included, and `bcc_upstream_unavailable` 503 when that can't be read. Leaving through `/me/holder-groups/:id/leave` and `/me/validator-groups/:id/leave` still works.
+- **`MemberProfile.halls[].type`** can be `null`: a member's own row for such a community stays, without its kind.
+- **Clients:** nothing to change. The website already lists a row without a kind among the communities.
 
 ### v1.319 — 2026-12-22 — behaviour change — pictures in an article's text go with the article or the edit
 
