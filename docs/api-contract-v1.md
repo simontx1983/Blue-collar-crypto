@@ -5003,7 +5003,7 @@ PeepSo's `peepso_notifications` table is the storage layer (§I1 "extend, don't 
 ```
 
 - `type` ∈ {`bcc_reaction`, `bcc_review`, `bcc_card_watched`, `bcc_rank_up`, `bcc_welcome`, `bcc_mention`, `bcc_hall_post`, `bcc_comment_received`}. V1 catalogue per §I2; follow-posts deferred. *(v1.50: `bcc_endorse` retired — its subscriber never fired after the Slice-E endorse-write cutover; entity-page vouch casts dispatch `bcc_attestation_vouch_received` instead. Historical `bcc_endorse` rows are rejected by read-side validation, not rendered.)* **Legacy alias:** `bcc_card_watched` is emitted in parallel with `bcc_card_watched` during the §1.1.1 deprecation window; clients SHOULD branch on the new name and accept either. Removed in release N+1.
-- `message` is server-rendered per §A2 — frontend renders verbatim. Plain English, capped at 200 chars (PeepSo's column width).
+- `message` is server-rendered per §A2 — frontend renders verbatim. Plain English. *(v1.NEXT)* The stored text holds at most 200 bytes, not 200 characters (PeepSo's limit): when a name in it is too long, the name is shortened with "…" and the sentence stays whole. Three can be longer when they are read: `bcc_delegator_group_removed`, and `bcc_review_reply` on a card page's review, are rendered then; and a `message` that opens with an `@handle` (next point) is cut at 200 characters, so a change to a longer handle can take it past 200 bytes, or cost it its end.
   - *(since v1.206, F-412)* A `message` that opens with the actor's `@handle` names their **current** handle, the same one as `actor.handle`. It is re-rendered when the bell is read, so a member who renamed is never shown by their retired handle beside the new one. The weekly digest email names actors the same way. A message from an actor that no longer resolves keeps its stored text.
 - `actor.handle` may be empty when the originating user has been deleted; the frontend renders the message verbatim regardless.
 - `link` is a server-built relative path. Per type:
@@ -8279,12 +8279,10 @@ An **announcement** is an operator-authored post on a claimed validator page. St
 private `bcc_announcement` CPT (`public:false`, `publicly_queryable:false`, **`show_in_rest:false`**,
 hidden from wp-admin). Published announcements are publicly readable.
 
-⚠ **No feed projection exists.** An earlier version of this paragraph said a
-published announcement projects "exactly one feed activity". Nothing projects
-announcements into the feed today: `FeedColdStartService::VERB_BY_MODULE` has no
-`205` entry, and the write layer emits no activity row. Corrected rather than
-left standing, because a contract that claims a projection invites a client to
-wait for one. See §4.32.17 for what a future projection must consult.
+*(v1.NEXT, corrected)* **A published announcement has one feed activity**, module id 205. It is
+written when the announcement becomes public while the switch is ON, and withdrawn when it is
+archived. This paragraph used to say that nothing projects announcements into the feed. What the
+feed item carries is in §4.32.8.
 
 #### `POST /bcc/v1/validators/:pageId/announcements`
 
@@ -8293,7 +8291,7 @@ Auth **operator**. Creates an announcement under one of the three write verbs (�
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `status` | enum | yes | `draft` \| `publish` \| `schedule`. ⚠⚠ `blocked` is **rejected by the route schema** — it is a read state produced by reconciler arm C (§4.32.17), never a verb. |
-| `title` | string | yes | ≤ 200 characters after sanitisation |
+| `title` | string | yes | ≤ 200 characters *(v1.NEXT)* of the text as typed (§4.32.3) |
 | `summary` | string | **yes** | ≤ 300 characters, plain text. §4.32.3 makes it first-class and **never inferred from the body**. ⚠ An ABSENT field is refused by the route schema (`rest_missing_callback_param`); a BLANK one is refused by the handler as `400 bcc_invalid_request` carrying `reason_code: summary_required`. The two are deliberately distinguishable. |
 | `body` | string | no | ≤ 20000 characters; Markdown source |
 | `publish_at` | string | with `schedule` only | `Y-m-d H:i:s` UTC, **strictly future**. ⚠ Sending it with any other verb is `400 bcc_invalid_request`, not silently ignored. ⚠⚠ `schedule` writes **no publication-authorization marker** — arm C writes it at promotion (§4.32.17). |
@@ -8537,9 +8535,14 @@ operator gets operator rights through the normal path, never through an override
 **Field rules:**
 
 - `summary` is **required and first-class**, stored in `post_excerpt`, plain text, 1–300 chars.
-  It is **never inferred from the body** and is present on list, rotator, detail **and
-  feed-card hydration**.
+  It is **never inferred from the body** and is present on list, rotator and detail.
+  *(v1.NEXT, corrected)* An announcement's feed item carries no title or summary today (§4.32.8).
 - `title` plain text, 1–200 chars. `body` (detail only) is **Markdown source**, 1–20 000 chars.
+- *(v1.NEXT)* `title`, `summary` and `body` are the text as the author typed it. They are never
+  HTML and may hold `<`, `>` and `&`; a client must not insert them as HTML. Spaces at the start
+  and end are dropped. A title and a summary are one line: a line break or several spaces in a
+  row become one space. The length limits count this text. An announcement saved before v1.NEXT
+  reads a stored `&amp;`, `&lt;` or `&gt;` as the character.
 - `published_at` / `updated_at` / `archived_at` are ISO-8601 UTC. ⚠ **Announcement dates are
   formatted client-side.** This is a deliberate divergence from `posted_at_label` (§3.3) —
   recorded here so it reads as intentional, not as drift.
@@ -9014,14 +9017,21 @@ operator moderation plus administrator recovery remain available.
 
 #### 4.32.8 Feed projection
 
-`FeedItem` kind **`announcement`**, activity module id **205**. The card carries `title`,
-`summary`, `published_at` and `links.self`, and **links to the canonical announcement page — it
-never hosts a discussion** (`peepso_disable_comments` is set on the backing post).
+`FeedItem` kind **`announcement`**, activity module id **205**. **It never hosts a discussion**
+(`peepso_disable_comments` is set on the backing post).
+
+*(v1.NEXT, corrected)* What the feed item carries today:
+
+- **No text.** Its `body` is empty: no `title`, no `summary`, no `published_at`.
+- **The date** is in `posted_at`, as on every feed item, and is the announcement's publication date.
+- **`links.self`** is the post's own permalink (`/u/:handle/post/:code`, or `/post/:act_id` when it
+  has no code), as on every feed item. It does not lead to the announcement's page.
+- **`author`** is the operator who wrote it, and `external_id` is the announcement's bare id.
 
 - **Exactly one activity per announcement**, created only once the announcement is due **and
   authorized**. Early projection is refused.
-- **Edits do not bump the feed.** An edit updates hydrated `title`/`summary`/`body` in place and
-  retains the original `published_at`, feed position and activity identity.
+- **Edits do not bump the feed.** *(v1.NEXT, corrected)* An edit changes the announcement and leaves
+  its feed activity alone: the original `published_at`, feed position and activity identity stay.
 - **Pinning promotes on the validator page only** and never reorders the general feed. A
   validator wanting fresh feed placement publishes a new announcement.
 - Archival withdraws the activity.
@@ -9578,11 +9588,9 @@ so a lapsed claim cannot publish. It does **not** retroactively close a notice
 whose claim lapses *after* it is already public — that is a different reconciler
 arm and is not specified here.
 
-**Feed.** A blocked notice cannot reach the feed, and neither can a published one
-today: nothing projects announcements into the feed at all.
-`FeedColdStartService::VERB_BY_MODULE` has no `205` entry, so the guarantee is
-structural rather than a filter. When projection is added it must consult the
-blocked marker.
+**Feed.** A blocked notice cannot reach the feed. *(v1.NEXT, corrected: this used to say that
+nothing projects announcements into the feed.)* The projection (§4.32.8) refuses a notice that
+carries the blocked marker, and every notice that is not publicly readable at that moment.
 
 #### 4.32.14 Worked examples
 
@@ -9838,6 +9846,8 @@ grammar with counts. Neither depends on the other being correct.
 | 2 | **bcc-trust** | the write refusals + the hydration omissions | Depends on (1) for the grammar value. Inert until a module-205 row exists, which needs A3-trust. |
 | 3 | **bcc-frontend** | the action-bar suppression | Independent of both — it keys on the item kind, not on a server field. Can land at any point; inert while no announcement cards exist. |
 
+*(v1.NEXT)* This order is history: bcc-trust writes module-205 rows today (§4.32.8).
+
 ⚠ (1) → (2) is a **hard** dependency, not a preference: bcc-trust's static analysis resolves
 bcc-core from its **default branch**, so a bcc-trust change that referenced the new grammar
 constant directly would be unanalysable until (1) merged. The enforcing gate therefore compares
@@ -9875,16 +9885,18 @@ hydrated from the **activity** comment count. For an announcement that count is 
 zero and known to be wrong**, while the detail page shows the real total.
 
 **The rule is therefore: source the count from the actual announcement discussion, or emit no
-count at all. Never emit the activity count.** Until the comment integration exists (A5), the
-feed projection **omits `comment_count`** for the announcement kind and the card renders the
-comment affordance without a number.
+count at all. Never emit the activity count.** *(v1.NEXT, corrected)* The announcement discussion
+exists (§4.32.7), but the feed projection does not read its count yet: it still **omits
+`comment_count`** for the announcement kind, and the card renders the comment affordance without a
+number.
 
 An honest absence is a missing number; a substituted activity count is a **wrong** number that
 looks authoritative, and "0 comments" on a notice with a live discussion is worse than no figure
 at all — a reader would take it as a statement that nobody replied.
 
-⚠ The comment control itself **stays**: it navigates to the permalink, which is where the
-discussion lives. Only the figure is withheld, and only until it can be sourced correctly.
+⚠ The comment control itself **stays**. *(v1.NEXT, corrected)* The discussion lives on the
+announcement's page, and the feed item's `links.self` does not lead there today (§4.32.8). Only the
+figure is withheld, and only until it can be sourced correctly.
 
 ⚠⚠ **This applies to the `FeedItem` projection only, not to the `Announcement` view-model.**
 `Announcement.comment_count` (§4.32.3) is a required field on the list, rotator and detail
@@ -10943,6 +10955,19 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-23 — behaviour change — an announcement's text comes back as typed, and a bell keeps its whole sentence
+
+Ships with bcc-trust #1097. No new route, field or error code.
+
+- **Announcements (§4.32.3):** `title`, `summary` and `body` are the text as the author typed it, on every read. Before, text between `<` and `>` was removed when it was saved, and in a title or summary also a `%` with two characters of 0-9 and a-f behind it. The length limits count the text as typed. What was removed earlier does not come back.
+- **Staff report queue:** the preview of an announcement reads as typed too.
+- **Notifications (§4.10):** a bell's stored text holds at most 200 **bytes**; this document said 200 characters. When a name in it is too long, the name is shortened with "…"; before, the end of the sentence was lost. A text that fits is unchanged. `bcc_delegator_group_removed`, and `bcc_review_reply` on a card page's review, are rendered when read and can be longer; so can a `message` that opens with an `@handle`, after a change to a longer one.
+- **Corrections on announcements in the feed; the behaviour is unchanged:**
+  - §4.32.3 and §4.32.8 said the feed card carries title, summary and `published_at`, and links to the announcement's page. Today the item's `body` is empty, the date is in `posted_at`, and `links.self` is the post's own permalink.
+  - §4.32 and §4.32.17 said nothing projects announcements into the feed. A published announcement has one feed activity.
+  - §4.32.15 tied the missing `comment_count` to a discussion that did not exist yet. The discussion exists; the feed item still sends no count.
+- **Clients:** nothing to change, as long as these fields are shown as text (`body` through a Markdown renderer that prints no raw HTML).
 
 ### v1.328 — 2026-12-23 — behaviour change — small repairs around articles, views and review replies
 
