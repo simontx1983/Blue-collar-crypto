@@ -94,8 +94,9 @@ Nothing checks `types.ts` automatically.
 
 **Numbering:**
 - An unmerged contract PR uses the literal **`v1.NEXT`** in its changelog heading, inline markers and title.
-- Real numbers (`v1.264`, …) are assigned **at merge time, in merge order**, by the coordinator who merges contract PRs (see [HANDOFF.md](HANDOFF.md) "Roles"). The coordinator also updates the Status line. Only one coordinator numbers at a time, or numbers collide.
+- Real numbers (`v1.264`, …) are assigned **at merge time, in merge order**, by the ops session that merges contract PRs (see [HANDOFF.md](HANDOFF.md) "Who merges"). It also updates the Status line. Only one session numbers at a time, or numbers collide.
 - The changelog is newest-first, so the new entry must sit above the current top entry.
+- Two open contract PRs both insert above the same top entry, so the second conflicts as soon as the first merges. Merge `main` into it, keep both entries, then re-run CI on the new head and follow the merge-gate procedure for a changed head.
 
 **A route PR and its contract merge back to back.**
 - `scripts/contract-parity-guard.php` fails every umbrella PR while a registered route is undocumented.
@@ -165,7 +166,8 @@ The hook requires literal Actions item IDs for `gh api` writes except DELETE. Fo
   - **Deploy workflows are excluded (owner's decision, 2026-12-01):** a Dependabot PR that touches a deploy workflow (`deploy.yml`, which uses production secrets) is not covered by the standing approval and always needs the owner's OK, even for a version-reference-only change.
   - A Dependabot PR that touches any other workflow reading production secrets, such as the umbrella's scheduled `site-url-guard.yml`, which doesn't deploy, needs the owner's OK until he rules otherwise.
   - Anything else needs the owner's explicit OK under gate 5.
-  - Other Dependabot PRs (npm, composer) are reviewed like any other PR: an independent review recorded on the PR, two for bcc-frontend; the coordinator merges. Nobody merges or closes one without the coordinator.
+  - Other Dependabot PRs (npm, composer) are reviewed like any other PR: an independent review recorded on the PR (a second one where [HANDOFF.md](HANDOFF.md) "Review format" asks for it); ops merges. Nobody merges or closes one without the coordinator.
+  - **Reviewing an npm lock-only bump:** a lock diff says nothing about behaviour. Check that the changed entry's `integrity` matches the registry (`npm view <pkg>@<version> dist.integrity`), find what uses the package (`npm ls <pkg>`), and exercise that consumer with the new version.
 - **Audits:** `bash scripts/dependency-audit.sh` runs `composer audit` per plugin and `npm audit` for bcc-frontend against `origin/main`.
   - It prints counts by severity only, and each repo's line names the SHA audited and says when the fetch failed or was skipped.
   - It writes the full reports outside the repos (`~/.agent-metrics/dependency-audit/`), and always exits 0.
@@ -174,11 +176,11 @@ The hook requires literal Actions item IDs for `gh api` writes except DELETE. Fo
 
 ## 6. Review and merge
 
-- **Who must agree:** at least one independent reviewer's APPROVE at the head SHA, plus the coordinator's agreement. The coordinator merges.
+- **Who must agree:** at least one independent reviewer's APPROVE at the head SHA, plus the coordinator's agreement. Ops merges (R19).
   - **The implementer never reviews its own change.** Roles and the independence rule are in [HANDOFF.md](HANDOFF.md).
   - All agents share one GitHub account, so reviews are recorded as PR comments in the standard format ([HANDOFF.md](HANDOFF.md) "Review format").
   - Only CI checks and force-push/deletion protection are enforced by GitHub itself. Everything else here is procedural, and binding.
-- **Frontend PRs** need **two** independent reviewers, and must be safe against the **backend currently in production**, not against `main`. A frontend merge goes live on Vercel immediately; backend merges wait for the next manual deploy.
+- **Frontend PRs** need one independent reviewer, or a second one when the change is risky ([HANDOFF.md](HANDOFF.md) "Review format"), and must be safe against the **backend currently in production**, not against `main`. A frontend merge goes live on Vercel immediately; backend merges wait for the next manual deploy.
 - **High-risk frontend PRs** also need the **owner's explicit approval** before merging. High-risk means auth, authorisation, wallets, anything financial, sensitive member data, security, or other high-risk production behaviour ([HANDOFF.md](HANDOFF.md) gate 2).
 - **Read the Vercel check on frontend PRs.** `next build` runs only there, and it catches server/client import errors that tsc and vitest miss.
 - **Check fixtures against the real emitter.** A hand-made test fixture can pass while production breaks; grep the server builder.
@@ -192,8 +194,8 @@ The hook requires literal Actions item IDs for `gh api` writes except DELETE. Fo
   - a docs PR describing code in another repo merges after that code;
   - a contract PR merges right after its route PR.
 - **Two green PRs that share a collaborator can break `main` together.** After merging the first, give the second a fresh run against the new `main`: close and reopen the PR. Re-running its jobs reuses the merge commit the old run built, so it tests the old `main` again. A cancelled run is not a green run.
-- **Procedures:** reviewing is in [`.claude/skills/pr-review/SKILL.md`](../../.claude/skills/pr-review/SKILL.md) (including how to see which `main` a green run tested). The coordinator's merge steps, including contract numbering, are in [`.claude/skills/merge-gate/SKILL.md`](../../.claude/skills/merge-gate/SKILL.md).
-- **Security-sensitive PRs** get a security review before the normal review. That covers REST endpoints, auth, wallet linking, on-chain signal writers, cron, and anything handling user input. In Claude Code, `/security-review` is a built-in command, not a project skill. Fix findings or get explicit sign-off.
+- **Procedures:** reviewing is in [`.claude/skills/pr-review/SKILL.md`](../../.claude/skills/pr-review/SKILL.md) (including how to see which `main` a green run tested). The merge steps, including contract numbering, are in [`.claude/skills/merge-gate/SKILL.md`](../../.claude/skills/merge-gate/SKILL.md).
+- **Security-sensitive PRs.** A change to sign-in, wallets, money, private member data or security gets a second review, and that second one is a security review; if in doubt, two. A REST, on-chain signal writer, cron or user-input change outside that list gets one review, and that reviewer goes through the security checks for it: input, permissions, throttling, and what the answer reveals ([SECURITY.md](SECURITY.md) "When a security review is required"). In Claude Code, `/security-review` is a built-in command, not a project skill. Fix findings or get explicit sign-off.
 - **Admin and analytics PRs** (wp-admin screens, the frontend's admin and analytics pages, and the REST endpoints behind them) carry two lines in the PR body, and reviewers check both (owner, 2026-12-02):
   - `N+1: checked — <how>`: no query per row inside a loop; use a batched read, a bounded `IN ()` or cache priming;
   - `Cache: <what is cached and how it is invalidated, or why it stays live>`: heavy reads (counts, facets, dashboards) are cached under generation-counter keys that every write path bumps. Capability checks and nonces are never cached, a per-user result never sits under a shared key, and a list that must show an action's result at once stays live or uses per-user keys plus a bump on the action.
@@ -229,9 +231,12 @@ The hook requires literal Actions item IDs for `gh api` writes except DELETE. Fo
 - **Restore before committing:** `git checkout -- vendor && git clean -fd vendor`.
 - **Never** run `composer dump-autoload` or `composer update` to "fix" anything, and never stage `vendor/` changes you didn't intend. The exceptions are a new first-party class in bcc-core or bcc-trust ([§10](#10-traps) trap 36) and the Dependabot rebuild in §5 "Dependency updates".
 - A clean `git status` and working dev tools are mutually exclusive in one checkout. bcc-trust's `scripts/phpstan-local.sh` installs, runs and restores for you.
+- That `vendor/` noise hides real work: an uncommitted test file scrolls past unnoticed among the dirtied paths. Before reporting a head, list changes with `vendor/` filtered out (`git status --short -- . ':!vendor'`), and check untracked files separately.
 - Full explanation: `bcc-trust:docs/running-phpstan-locally.md`.
 
 **Integration tests** (bcc-trust) need a throwaway MySQL database and PHP with gmp, pdo_sqlite and pdo_mysql. Point `PHPRC` at a php.ini that loads them: `-d extension=` does not reach PHPUnit's separate-process children. Print `memory_limit` in your log. They skip without a database; CI runs them with `--fail-on-skipped`.
+
+**`wp eval-file` harnesses** (the PHP scripts in bcc-trust's `scripts/tests/`) need a real WordPress and don't run in CI. Never point them at the shared local site: they write rows, and its plugin directories may hold another agent's branch (§8). Use a disposable WordPress stack, which needs approval (the Docker limit above). bcc-core loads nothing without the PHP `gmp` extension, and bcc-trust creates no tables until `BCC_ENCRYPTION_KEY` is defined (use a throwaway value). A run that dies midway leaves seed rows behind, so reset the database before rerunning.
 
 **Mutation controls** (`bcc-trust:scripts/tests/MUTATION-CONTROLS.md`):
 - Commit before mutating.
@@ -264,6 +269,8 @@ The hook requires literal Actions item IDs for `gh api` writes except DELETE. Fo
 
 Still check that the output names what it scanned (e.g. "Scanning bcc-trust"). CI is the authority.
 
+bcc-trust's `arch-guardrails.sh <name>` scans the directory `<name>` next to the checkout it runs from before it falls back to its own tree. In a second bcc-trust worktree, pass that worktree's own directory name and check the `Scanning <name>` line.
+
 ## 8. Worktrees and shared checkouts
 
 - **The live plugin directories are not reliable `main` checkouts.** `app/public/wp-content/plugins/bcc-*` and `bcc-frontend/` are what the local WordPress site runs; another agent may have a branch checked out there. Build and review from a **worktree of `origin/main`**.
@@ -271,10 +278,19 @@ Still check that the output names what it scanned (e.g. "Scanning bcc-trust"). C
   - Only the umbrella ignores `.claude/worktrees/`. A worktree created inside a plugin or frontend directory shows up there as untracked content.
   - **Never put worktrees under `%TEMP%`.** Windows' automatic temp cleanup deletes files untouched for 7 days, worktrees included.
   - Before committing in an old worktree, check `git status` for unexpected ` D` lines.
-- **`node_modules` junctions:** frontend worktrees may junction `node_modules` to a shared copy. **Never `git worktree remove --force` or `rm -rf` a tree containing a junction**, because both follow the junction and delete the shared target. Unlink first (`cmd //c rmdir <path>`).
+- **Delete the worktrees you opened, as the last step of every job** (R15). Once your PR is merged or closed, from the umbrella root: `python scripts/agent/retire-worktree.py "<worktree>"` (a dry run), then the same with `--apply`. Review worktrees too.
+  - It unlinks every junction itself before removing, and refuses uncommitted, hidden or unpushed work, ignored notes, a branch with an open PR, a worktree that others link into, and one a program is using.
+  - Commits that only the worktree's own history knows (amended or detached ones) are kept in the main checkout under `refs/retired/<worktree>/`, and the tool names them. They stay local; look at them with `git log refs/retired/<worktree>/<sha>`.
+  - Give it several paths in one run when you retire more than one: it searches for links once.
+  - If it refuses, fix the cause or report it. Don't work around it with `git worktree remove`, `--force` or a recursive delete.
+  - Never remove a worktree another agent opened, and never delete a branch, without the owner's approval ([HANDOFF.md](HANDOFF.md) "Approval gates").
+- **`node_modules` junctions** (what the tool handles for you): frontend worktrees may junction `node_modules` to a shared copy. **Never remove a worktree containing a junction before unlinking the junction itself**: recursive removal can follow it and delete the shared target. Keep Windows filesystem operations in one PowerShell session; do not pass enumerated paths to another shell for removal.
+  - A plain `git worktree remove` (without `--force`) and `git clean -fd` can also follow Windows junctions. They can sit anywhere in a worktree, not only at `node_modules`. First verify the resolved absolute target is the intended worktree and reject a reparse point at the root itself (`Get-Item -LiteralPath '<worktree>' -Force -ErrorAction Stop`). In PowerShell, scan all descendants with `Get-ChildItem -LiteralPath '<worktree>' -Recurse -Force -Attributes ReparsePoint -ErrorAction Stop`. A failed scan is not an empty scan. Inspect and unlink each verified junction itself without recursion, then repeat the scan and require successful traversal with zero results before removing the worktree. Never remove a junction's target.
+  - If a removal fails partway, check that each main checkout is still its own repo: `git -C "<checkout>" rev-parse --show-toplevel` must print that checkout's path. Without its `.git`, `git -C` can fall through to the umbrella repo and report that parent clean.
+  - A worktree holding a real `node_modules` can fail with "Filename too long". After the complete reparse scan succeeds with zero results, use `git -c core.longpaths=true worktree remove "<worktree>"`. Never use `--force` or PowerShell `Remove-Item -Recurse` to work around an incomplete scan.
 - **Tests and PHPStan need the sibling plugin.** Trust and search unit tests and PHPStan load `../bcc-core`. A stale or missing sibling breaks dozens of tests; refresh it to `origin/main`.
 - **A fresh umbrella worktree has no plugin or frontend trees**, so the tree-dependent guards exit non-zero (most with 2) or report SKIPPED. Either extract read-only snapshots (`git -C <repo> archive origin/main | tar -x -C <worktree>/<path>`; those paths are gitignored, so cleaning up is a plain delete), or create junctions. Prefer PowerShell `New-Item -ItemType Junction -Path <link> -Target <target>`. From Git Bash, `mklink /J` depends on how the paths are written: forward slashes fail, and a mixed or POSIX target can print "Junction created" for a link that doesn't resolve. With either tool, read a file through the link before relying on it. When a guard must judge your branch (a route PR against the contract), point that tree at your branch, not at `main`. Unlink junctions before removing the worktree.
-- **Keep the shared umbrella checkout current** (owner's standing approval, 2026-12-01). Sessions read `AGENTS.md`, `docs/ai/`, `.claude/` and `scripts/` from it, so a stale checkout runs old rules and tools. After an umbrella merge, the coordinator fast-forwards it with `git merge --ff-only origin/main`, but only when `git status --porcelain` is empty, it is on `main`, and it has no local commits; otherwise it reports the state and touches nothing. This covers only the umbrella checkout: the plugin and frontend checkouts need their own approval.
+- **Keep the shared umbrella checkout current** (owner's standing approval, 2026-12-01). Sessions read `AGENTS.md`, `docs/ai/`, `.claude/` and `scripts/` from it, so a stale checkout runs old rules and tools. After an umbrella merge, whoever merged fast-forwards it with `git merge --ff-only origin/main`, but only when `git status --porcelain` is empty, it is on `main`, and it has no local commits; otherwise it reports the state and touches nothing. This covers only the umbrella checkout: the plugin and frontend checkouts need their own approval.
 - **Check the branch before every commit** in a shared checkout.
 
 ## 9. Tooling catalogue
@@ -291,7 +307,7 @@ The umbrella repo provides these for Claude Code under `.claude/`. Codex and oth
 | Skill | `peepso-write-guard` | checks every `PeepSoGroupWriter::join` caller is gated |
 | Skill | `ux-review` | reviews UI flows against V1's UX bars |
 | Skill | `pr-review` | reviewing a PR so the merge gate counts it: header, delta method, which `main` CI tested, wording check |
-| Skill | `merge-gate` | the coordinator's merge steps: gate, fresh CI, merge, staging wait, contract numbering |
+| Skill | `merge-gate` | ops' merge steps: gate, fresh CI, merge, staging wait, contract numbering |
 | Subagents | `duplicate-scanner`, `arch-guardrails-reviewer`, `frontend-reviewer` (read-only reviewers); `backend-implementer`, `frontend-implementer` | see [`.claude/AGENTS.md`](../../.claude/AGENTS.md) for multi-agent workflows |
 | Hook (PreToolUse) | `block-protected-files.sh` | refuses edits to `vendor/`, `node_modules/`, lock files, `.env*` and TS build artifacts |
 | Hooks (PostToolUse) | `php-lint.sh`, `ts-check.sh`, `eslint-frontend.sh`, `color-token-check.sh` | `php -l`; `tsc`; ESLint; the colour-token rule |
@@ -303,6 +319,7 @@ The umbrella repo provides these for Claude Code under `.claude/`. Codex and oth
 | Umbrella script | `phpcs/report.sh` (+ `phpcs/bcc-security.xml`) | non-blocking PHPCS report of WordPress Coding Standards' security sniffs over the three plugins (weekly, on pushes to `main`, and on demand). CI prints counts by sniff only; local mode writes the full findings outside the repo for private triage ([README](../../scripts/phpcs/README.md)) |
 | Umbrella scripts | `bcc-query-floor-probe.php`, `perf/` | a temporary boot-query diagnostic; the k6 load-test harness (local only by default) |
 | Umbrella script | `impact/bcc-impact.php` | on-request impact map: which `src/lib/api` client functions call a route (and the reverse), a route's contract heading, registration, callback and `permission_callback`, cross-plugin hooks, and every link it can't resolve; `tests <target>` (or `--diff <repo>:<file>`) lists candidate tests for a change across all repos (map relationships, source scans, `vi.mock` paths, copied contract fixtures), in tiers (`run-now`, `worth-running`, `indirect`), with reasons and per-repo commands, and never skips anything. Run `run-now` locally first, plus `run-now + worth-running` when the change alters behaviour other code relies on; the Unresolved list marks where the map stopped; `--json` for agents. Run it from a checkout with the plugin and frontend trees ([README](../../scripts/impact/README.md)) |
+| Umbrella script | `agent/retire-worktree.py` | checks one finished worktree and, with `--apply`, removes it safely (§8) |
 | Umbrella script | `dependency-audit.sh` | local, report-only dependency audit: `composer audit` per plugin and `npm audit` for bcc-frontend against `origin/main`; counts by severity only, full reports in `~/.agent-metrics/dependency-audit/`; refuses to run in CI ([§5 Dependency updates](#dependency-updates)) |
 | bcc-trust scripts | `arch-guardrails.sh`, `phpstan-local.sh`, `phpstan-all.sh`, `intent-guard.sh` (needs a live site), `verify-golden.sh` (needs a live site), `golden-staleness-guard.php`, `endpoint-exposure-guard.php`, `composer-classmap-guard.php`, `api-contract-check.sh` | in bcc-trust's own `scripts/` |
 
@@ -402,3 +419,42 @@ These are known pitfalls that cost real time. Each one is followed by its fix. T
 71. When a return type widens to nullable, grep every call site and ask what each one does with null. The type checker flags only the consumers that stop type-checking; `??`, `?->` and `foreach ($x ?? [] …)` absorb the null silently, and that silent site is often the visible bug. Say in the PR which sites the checker found and which it couldn't.
 72. A layout that looks wrong may be deliberate. Before recommending a "fix", look for a sibling pattern that establishes intent (in bcc-frontend, route groups such as `(auth)` and `(main)` are deliberate shell boundaries), and ask the author. Never put an assumption inside a question's suggested answer: the reader answers the question and takes the assumption on trust.
 73. Probe every third-party API a plan names before the plan is approved: check that the endpoint resolves, responds, and returns the shape the implementation needs. A plan once built on three dead or outdated endpoints cost commits in three repos before anyone probed them.
+
+**Added later.** These traps are numbered after 73, so that existing trap numbers stay stable. They are grouped by the same areas.
+
+*Git, shell and Windows*
+
+74. On Windows, Python's `subprocess` given a bare `bash` can resolve to WSL's bash, which refuses CRLF working-tree scripts and dies before any assertion runs. Pin Git Bash's full path, and count a run whose anchors matched nothing as a failure, never a pass (trap 12).
+75. Save a command's real exit status immediately, before another command replaces it. For the two-commit `git merge-tree --write-tree` mode (without `--stdin`), 0 means clean, 1 means conflicts, and any other status means the merge could not complete. Never infer a clean merge from absent text markers: several conflict types have none. See [Git's exit-status and conflict guidance](https://git-scm.com/docs/git-merge-tree#_mistakes_to_avoid).
+76. Git Bash path-converts a bare `"/"` argument fragment, so `--jq '.status+"/"+.conclusion'` concatenates a Windows path and fails, and a polling loop then reads an empty value forever without an error. Use jq string interpolation (`--jq '"\(.status)|\(.conclusion // "-")"'`), or set `MSYS_NO_PATHCONV=1` for that one command (trap 5).
+77. Native stderr handling in Windows PowerShell 5.1 depends on the host and redirection. Keep terminating-error handling for filesystem cmdlets; check `$LASTEXITCODE` immediately after a native program and handle its stderr explicitly. Do not globally switch `$ErrorActionPreference` to `'Continue'` to hide a failure.
+78. When an empty `rg` or `grep` search drives a decision, check a known positive control with the same flags and distinguish no matches from a tool error. A suspected tool bug needs a reproducible command with known input and expected output (trap 63).
+
+*CI and GitHub*
+
+79. `gh run list --limit 1` can return the previous run while the new one hasn't registered yet, and a wait loop then exits at once on its "completed" status. Select the run by head SHA: `--json databaseId,headSha --jq 'map(select(.headSha=="<sha>"))[0]'`.
+80. A failed CodeQL analysis looks like a clean one. In the code-scanning analyses API it reports 0 results, with `rules_count` 0 and a non-empty `error`, and it closes no alerts. Before reading "0 results" as clean, check that `rules_count` is above 0 and `error` is empty.
+
+*PHP and WordPress*
+
+81. `ALTER TABLE … ADD COLUMN … AFTER <x>` fails when `<x>` is missing, and the installers probe only for the column being added. On an older schema the ALTER fails, is logged, and the column is never added. Anchor on a column from the base `CREATE TABLE`, never on another added column. Column order is cosmetic here, because repositories list their columns explicitly.
+
+*PHPUnit and tests*
+
+82. MySQL's `group_concat_max_len` defaults to 1024 bytes, so an `MD5(GROUP_CONCAT(...))` digest of a table silently truncates and can leave out the row under test. Read the rows into PHP and compare arrays.
+83. The local database clock can differ from UTC, so a test that compares times can fail locally and pass in CI. Seed times from `SiteClock::now()` (`bcc-trust:app/Domain/Core/Support/SiteClock.php`), never from the database's `NOW()`.
+84. bcc-trust's integration harness creates a minimal `posts` table, without `post_author`, `post_content`, `post_excerpt` or `post_date_gmt`, so a real-row `get_post()` errors and returns null. Add the columns a suite needs when they are missing (see `ensurePostColumns()` in `HallArchiveRepositoryIntegrationTest`). Never drop the table or delete all its rows: the next suite shares the database.
+85. Never edit a test file by replacing the span from one method to the next. The file may not be ordered the way you assume, and the deleted tests simply stop running while the suite stays green. Edit one method at a time, then compare test names before and after (`git show HEAD:<file> | grep -oE "public function test[A-Za-z0-9_]*" | sort` against the same for the working tree, with `comm -3`). A count alone hides a rename.
+86. PHPUnit's default dot output does not identify individual tests. Verify a new test through named discovery (`--list-tests`), named execution output or a targeted filter that actually runs it. Test and assertion totals are corroborating evidence; they do not prove which test ran.
+
+*Frontend and vitest*
+
+87. A page rendered without the root layout (`global-error.tsx`, or any other standalone `<html>`) has no `--font-*` variables, because they come from the next/font classes the layout puts on `<html>`. An undefined variable makes the whole `font-family` declaration invalid, so even its fallbacks don't apply. Define the variables on that `<html>`, as `global-error.tsx` does.
+88. The guided tour opens panels from code (`bcc-frontend:src/lib/tour/registry.ts` calls `setOffcanvasOpen`) while its own modal card holds focus. Before giving any panel dialog behaviour (a focus grab, a Tab trap, closing on an outside click), `git grep` every place that opens it, not just its button: two focus traps on one key fight each other.
+89. bcc-frontend pins Tailwind 3.4, but that version and the input's `@layer` directives do not establish the complete output cascade. Inspect the stylesheet compiled from the selected source revision, then check the relevant selectors, specificity and order. Use the installed compiler (`npx --no-install tailwindcss -i src/app/globals.css -o <file>`); do not teach a universal layer/variant order from an unverified assumption.
+
+*Review method*
+
+90. `grep -E '^[+-][^+-]'` on a diff drops every added or removed markdown bullet (`+- …`). To strip only the file headers, use `grep -E '^[+-]' | grep -vE '^(\+\+\+|---) (a|b)/'`.
+91. Label each audit finding by its evidence: LIVE (reproduced on a running site), CODE (read in the source) or JUDGMENT (an opinion). The reader then knows which findings need a reproduction before anyone fixes them.
+92. Before calling a merged tree "the reviewed build", compare tree ids rather than commit messages: `git rev-parse <merged>^{tree}` against `git rev-parse <reviewed head>^{tree}`.

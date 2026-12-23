@@ -108,10 +108,10 @@ run_case() {
 
   local why=""
   [ "$code" = "$want" ] || why="exit $code, want $want"
-  if [ -z "$why" ] && ! printf '%s' "$out" | grep -q 'Declared  : 2 tables'; then
+  if [ -z "$why" ] && ! grep -q 'Declared  : 2 tables' <<<"$out"; then
     why="guard did not see the 2 fixture declarations (vacuous run)"
   fi
-  if [ -z "$why" ] && [ -n "$needle" ] && ! printf '%s' "$out" | grep -qF -- "$needle"; then
+  if [ -z "$why" ] && [ -n "$needle" ] && ! grep -qF -- "$needle" <<<"$out"; then
     why="output does not contain: $needle"
   fi
 

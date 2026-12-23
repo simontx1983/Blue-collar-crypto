@@ -1,6 +1,8 @@
 <?php
 // Fake `gh` for scripts/tests/review-record-check.test.sh (live-path tests).
 //   pr view ...                          -> $FAKE_GH_DIR/view.json
+//   api repos/.../files --jq F           -> $FAKE_GH_DIR/files.json (a REST array), filtered through jq;
+//                                           exit 1 when that file is absent.
 //   api graphql -F query=@<file> --jq F  -> $FAKE_GH_DIR/graphql-comments.json or graphql-reviews.json,
 //                                           a RAW GraphQL page, filtered through the real `jq -r F`.
 // The query must request every field the fixture page's nodes carry, so a
@@ -18,6 +20,15 @@ $args = array_slice($argv, 1);
 if (($args[0] ?? '') === 'pr' && ($args[1] ?? '') === 'view') {
     readfile($dir . '/view.json');
     exit(0);
+}
+if (($args[0] ?? '') === 'api' && preg_match('#^repos/[^/]+/[^/]+/pulls/\d+/files$#', $args[1] ?? '')) {
+    $at = array_search('--jq', $args, true);
+    if (!is_file($dir . '/files.json') || $at === false) {
+        fwrite(STDERR, "HTTP 502: fake failure\n");
+        exit(1);
+    }
+    passthru('jq -r ' . escapeshellarg($args[$at + 1]) . ' ' . escapeshellarg($dir . '/files.json'), $rc);
+    exit($rc);
 }
 if (($args[0] ?? '') !== 'api' || ($args[1] ?? '') !== 'graphql') {
     fwrite(STDERR, 'fake gh: unexpected arguments: ' . implode(' ', $args) . "\n");

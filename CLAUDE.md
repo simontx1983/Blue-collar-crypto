@@ -75,9 +75,16 @@ until the duplicate scan is complete.
 - Branch per change off fresh `origin/main`, in a worktree under the
   umbrella's `.claude/worktrees/` — for every repo, never `%TEMP%`;
   never commit to `main`; never switch branches in the shared checkouts.
+- Delete the worktrees you opened as the last step of every job, only
+  with `python scripts/agent/retire-worktree.py "<worktree>"` (dry run, then
+  `--apply`). Never a plain `git worktree remove`: on Windows it can
+  delete the main checkouts ([CONVENTIONS.md §8](docs/ai/CONVENTIONS.md#8-worktrees-and-shared-checkouts)).
+- One pass per page: scan the whole page, list every fix, then one PR
+  and one review round. No strings of one-line PRs.
 - Every PR gets an independent review by an agent that did not write
-  it (two for bcc-frontend), recorded as a PR comment in the standard
-  format; the coordinator merges. Claude and Codex are peers — either
+  it, and a second one only when it changes sign-in, wallets, money,
+  private member data or security; each is recorded as a PR comment in
+  the standard format; the review agent passes it to ops, who merges. Claude and Codex are peers — either
   can coordinate, implement or review; one coordinator per workstream
   ([HANDOFF.md](docs/ai/HANDOFF.md)). **Plugin production deploys,
   high-risk frontend merges (auth, permissions, wallets, financial,
@@ -102,10 +109,11 @@ until the duplicate scan is complete.
   `/api-contract-guard` (before declaring a REST/view-model change
   done — a contract break is P0), `/frontend-feature`, `/code-cleanup`,
   `/peepso-write-guard`, `/ux-review`, `/pr-review` (before posting
-  any review), `/merge-gate` (coordinator, before any merge).
+  any review), `/merge-gate` (ops, before any merge).
   `/security-review` (built-in
   command) before merging anything touching REST, auth, wallet linking,
-  on-chain writers, cron, or user input.
+  on-chain writers, cron, or user input. It is a check, not by itself a
+  second review ([SECURITY.md](docs/ai/SECURITY.md) says when one is owed).
 - **Subagents:** reviewers `duplicate-scanner`, `arch-guardrails-reviewer`,
   `frontend-reviewer` (verify, never edit); implementers
   `backend-implementer`, `frontend-implementer`.

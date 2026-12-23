@@ -228,17 +228,49 @@ snap draft bcc-trust true OPEN "$HANDOFF" "$OKA"
 snap merged bcc-trust false MERGED "$HANDOFF" "$OKA"
 [[ $(run merged) -eq 1 ]] && ok || bad "merged/closed PR accepted"
 
-# --- bcc-frontend: two INDEPENDENT approving reviewers, repo name case-insensitive
-OPEN fe1 bcc-frontend "$OKA"
-[[ $(run fe1) -eq 1 ]] && ok || bad "bcc-frontend merged on one review"
-OPEN fecase BCC-Frontend "$OKA"
-[[ $(run fecase) -eq 1 ]] && ok || bad "BCC-Frontend (other case) merged on one review"
-OPEN fe2 bcc-frontend "$OKA" "$(rev $T2 independent "$B" APPROVE "$HEAD")"
-[[ $(run fe2) -eq 0 ]] && ok || bad "bcc-frontend with two independent reviewers rejected"
-OPEN fesec bcc-frontend "$OKA" "$(rev $T2 security "$B" APPROVE "$HEAD")"
-[[ $(run fesec) -eq 1 ]] && ok || bad "bcc-frontend accepted one independent + one security approval"
-OPEN fesame bcc-frontend "$OKA" "$(rev $T2 independent "$A" APPROVE "$HEAD")"
-[[ $(run fesame) -eq 1 ]] && ok || bad "two reviews under one name counted as two reviewers"
+# --- one independent review is the rule; risky changes need a second reviewer
+# withfiles <name> <path...>: give a snapshot its changed-file list
+withfiles() { local name="$1"; shift
+  php -r '$f = $argv[1]; $p = json_decode(file_get_contents($f), true); $p["files"] = array_slice($argv, 2); file_put_contents($f, json_encode($p));' "$tmp/$name.json" "$@"; }
+two() { php "$CHECK" --two-reviews --from-json "$tmp/$1.json" > "$tmp/$1.out" 2>&1; echo $?; }
+SECOND="$(rev $T2 independent "$B" APPROVE "$HEAD")"
+OPEN fe1 bcc-frontend "$OKA"; withfiles fe1 src/components/feed/FeedTabs.tsx src/components/identity/AuthorCard.tsx \
+  src/components/onboarding/reputation-demo/DemoAuthorCard.tsx src/components/blog/DisclosureBlock.tsx \
+  src/components/entity/entity-profile-unclaimed-validator.test.tsx src/lib/format.ts package.json package-lock.json
+[[ $(run fe1) -eq 0 ]] && ok || bad "an ordinary frontend PR did not pass with one review"
+grep -q 'reviewers needed: 1' "$tmp/fe1.out" && ok || bad "one reviewer not reported as enough"
+for path in 'src/app/(auth)/login/page.tsx' src/lib/auth/safe-callback.ts src/components/auth/AuthCard.tsx \
+  'src/app/api/auth/[...nextauth]/route.ts' src/middleware.ts src/lib/auth.ts src/lib/wallet/linkFlow.ts \
+  src/components/settings/WalletsSection.tsx src/components/settings/PrivacySettingsForm.tsx \
+  src/components/profile/panels/settings/AccountSettingsPanel.tsx src/hooks/useMyPrivacy.ts \
+  src/components/claim/ClaimFlow.tsx src/lib/security-headers.ts next.config.ts .github/workflows/ci.yml \
+  src/hooks/useAuthorization.ts src/hooks/useBlocks.ts src/components/groups/GroupTransferOwnership.tsx \
+  src/hooks/useConversations.ts src/lib/api/validator-team-endpoints.ts 'src/app/(main)/(app)/me/team-invites/page.tsx' \
+  'src/app/(main)/(app)/u/[handle]/about/edit/page.tsx' src/lib/profile/load-member-subpage.ts \
+  src/lib/api/profile-prefs-endpoints.ts src/components/blog/markdown/url-allowlist.ts src/lib/format/stored-text.ts \
+  src/lib/onboarding/return-to.ts src/app/providers.tsx src/lib/push/revoke.ts; do
+  OPEN risky BCC-Frontend "$OKA"; withfiles risky src/lib/format.ts "$path"
+  [[ $(run risky) -eq 1 ]] && ok || bad "a risky frontend PR passed with one review: $path"
+done
+OPEN fe2 bcc-frontend "$OKA" "$SECOND"; withfiles fe2 src/lib/auth.ts
+[[ $(run fe2) -eq 0 ]] && ok || bad "a risky frontend PR with two independent reviewers rejected"
+OPEN fesec bcc-frontend "$OKA" "$(rev $T2 security "$B" APPROVE "$HEAD")"; withfiles fesec src/lib/auth.ts
+[[ $(run fesec) -eq 0 ]] && ok || bad "a security review by another agent did not count as the second one"
+OPEN fesame bcc-frontend "$OKA" "$(rev $T2 security "$A" APPROVE "$HEAD")"; withfiles fesame src/lib/auth.ts
+[[ $(run fesame) -eq 1 ]] && ok || bad "one agent's independent and security reviews counted as two reviewers"
+OPEN feimpl bcc-frontend "$OKA" "$(rev $T2 security 'Codex email (OpenAI)' APPROVE "$HEAD")"; withfiles feimpl src/lib/auth.ts
+[[ $(run feimpl) -eq 1 ]] && ok || bad "the implementer's security review counted"
+OPEN seconly bcc-trust "$(rev $T2 security "$B" APPROVE "$HEAD")"
+[[ $(run seconly) -eq 1 ]] && ok || bad "a security review alone passed"
+OPEN nofiles bcc-frontend "$OKA"
+[[ $(run nofiles) -eq 1 ]] && ok || bad "a frontend PR with no readable file list passed with one review"
+grep -q 'file list could not be read' "$tmp/nofiles.out" && ok || bad "the unreadable file list is not named"
+OPEN flag bcc-trust "$OKA"
+[[ $(two flag) -eq 1 ]] && ok || bad "--two-reviews passed with one review"
+OPEN flag2 bcc-trust "$OKA" "$SECOND"
+[[ $(two flag2) -eq 0 ]] && ok || bad "--two-reviews rejected two reviewers"
+OPEN fesame2 bcc-trust "$OKA" "$(rev $T2 independent "$A" APPROVE "$HEAD")"
+[[ $(two fesame2) -eq 1 ]] && ok || bad "two reviews under one name counted as two reviewers"
 
 # --- fail closed on input
 printf 'not json' > "$tmp/garbage.json"
@@ -278,6 +310,23 @@ out="$(live)"; rc=$?
 [[ $rc -eq 1 ]] && grep -q 'pulls/7/reviews/4242' <<<"$out" && ok || bad "live path: a PR-review header did not block with its review id in the remedy (rc=$rc)"
 out="$(BCC_GH_CMD="$GH" FAKE_GH_DIR="$fake" FAKE_GH_FAIL=1 php "$CHECK" bcc-trust 7 2>&1)"; rc=$?
 [[ $rc -eq 2 ]] && ok || bad "gh failure did not exit 2 (rc=$rc)"
+
+# --- live path, bcc-frontend: the file list decides how many reviews
+page comments "$LIVEOK"; page reviews
+view() { php -r 'echo json_encode(["number" => 7, "headRefOid" => $argv[1], "isDraft" => false, "state" => "OPEN", "body" => $argv[2], "changedFiles" => (int) $argv[3]]);' "$HEAD" "$HANDOFF" "$1" > "$fake/view.json"; }
+fe() { BCC_GH_CMD="$GH" FAKE_GH_DIR="$fake" php "$CHECK" bcc-frontend 7 2>&1; }
+view 1; echo '[{"filename":"src/components/feed/FeedTabs.tsx"}]' > "$fake/files.json"
+out="$(fe)"; rc=$?
+[[ $rc -eq 0 ]] && ok || bad "live: an ordinary frontend PR did not pass with one review (rc=$rc): $out"
+echo '[{"filename":"src/lib/format.ts","previous_filename":"src/lib/auth/safe-callback.ts"}]' > "$fake/files.json"
+out="$(fe)"; rc=$?
+[[ $rc -eq 1 ]] && grep -q 'risky paths: src/lib/auth/safe-callback.ts' <<<"$out" && ok || bad "live: a file renamed out of a risky path passed with one review (rc=$rc): $out"
+view 2; echo '[{"filename":"src/components/feed/FeedTabs.tsx"}]' > "$fake/files.json"
+out="$(fe)"; rc=$?
+[[ $rc -eq 1 ]] && grep -q 'file list could not be read' <<<"$out" && ok || bad "live: a short file list passed with one review (rc=$rc)"
+view 1; rm -f "$fake/files.json"
+out="$(fe)"; rc=$?
+[[ $rc -eq 1 ]] && grep -q 'file list could not be read' <<<"$out" && ok || bad "live: a failed file read passed with one review (rc=$rc)"
 
 rm -rf "$tmp"
 echo "review-record-check: $pass passed, $fail failed"

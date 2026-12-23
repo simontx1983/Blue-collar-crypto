@@ -148,6 +148,44 @@ public half in the server's `~/.ssh/authorized_keys`, and update
 Production has **no** auto-deploy and **no** Git Updater — it only changes when
 someone runs the production dispatch (or, historically, a manual copy).
 
+### Reading a deploy run: tries and the result job
+
+The runner sometimes cannot open its SSH connection to the server (the connect
+waits about two minutes and ends in "Connection timed out"). So each plugin's
+`deploy.yml` makes up to **three tries**, each on a fresh runner:
+
+| Job | What it is |
+|---|---|
+| `deploy (try 1)` | The deploy. Starts with a one-shot **connection check** that copies nothing. |
+| `deploy (try 2 …)` / `deploy (try 3 …)` | Run **only** when the check of the try before said the server was not reached, so nothing had been copied yet. Otherwise they show as skipped. |
+| `deploy (result)` | **The one to read.** Green only if one try ran to its last step. |
+
+- **Read `deploy (result)`, not the try jobs.** The try jobs are marked
+  `continue-on-error`, so a try that failed can still show a green tick.
+  A red or skipped result means nothing deployed. Skipped tries are normal.
+- **On production, each try asks for its own Approve click.** The `production`
+  environment's required reviewer applies to every try job, so if try 1 could
+  not connect, try 2 appears as a new "Review deployments" prompt on the same
+  run and waits again. Approving is the owner's click, as before
+  ([DEPLOYMENT.md](ai/DEPLOYMENT.md)). Staging has no prompt.
+- **A new try starts only when the check said the server was not reached**
+  (timed out, refused, reset by peer, no route, network unreachable). The
+  check writes one word, `reached`, `unreached` or `other`, before anything is
+  copied, so a try that had started the copy can never be followed by another.
+- **Not retried, on purpose (a person re-dispatches):**
+  - **`other`** — a host-key failure, permission denied, a name that does not
+    resolve, an empty error, and **`Connection closed by remote host`** (what a
+    server-side connection limit often answers). Such a try fails and no
+    further try starts. If that last message becomes the usual failure, add
+    `closed by remote host` to the `unreached` list in the check step of all
+    three `deploy.yml` files, in one change.
+  - **A try whose check passed (`reached`) and whose rsync then lost the
+    connection or failed.** Nothing assumes the next runner would do better,
+    and a half-finished copy must be looked at first. Check the target with the
+    version and health steps, then dispatch again.
+- Every try repeats the commit guard, so a try refuses if `main` has moved
+  since the approval (`expected_sha`).
+
 > **Feature flags are separate from deploys.** Deploying the code does not enable
 > a dark-shipped feature. For validator messaging (kill-switch
 > `bcc_validator_messaging_enabled`, default OFF), enablement follows its own

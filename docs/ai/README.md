@@ -45,6 +45,7 @@ The API contract is at v1.263.
 | [ARCHITECTURE.md](ARCHITECTURE.md) | the system-wide picture: repos, request flow, auth, caching, cron, observability, frontend |
 | [DATABASE.md](DATABASE.md) | the data-access rules, the fail-closed read doctrine, transactions, and schema changes |
 | [FEATURES.md](FEATURES.md) | each product feature: what it does, where it lives, its rules and status |
+| [CODE_MAP.md](CODE_MAP.md) | find a feature, page, file or symbol across all five repos, then read only the relevant code |
 | [DECISIONS.md](DECISIONS.md) | why things are the way they are, and which past decisions you must not reverse |
 | [CONVENTIONS.md](CONVENTIONS.md) | coding rules (backend §1–§9 and §11, frontend), git/PR/review rules, testing, tooling, known traps |
 | [SECURITY.md](SECURITY.md) | the security and privacy model, the public-repo disclosure rules, and secrets handling |
@@ -52,9 +53,11 @@ The API contract is at v1.263.
 | [ROADMAP.md](ROADMAP.md) | planned and in-progress work |
 | [CURRENT_STATE.md](CURRENT_STATE.md) | the dated snapshot: open workstreams, held PRs, known doc drift |
 | [HANDOFF.md](HANDOFF.md) | how Claude and Codex (or any two agents) pass work to each other, and the approval gates |
+| [ENGINEERING_TEAM.md](ENGINEERING_TEAM.md) | the standing engineering roles (quality, performance, QA, reliability, infrastructure, review), their rules and finding format |
 
 ## Reading order
 
+- **Finding a feature, page, file or symbol:** start with [CODE_MAP.md](CODE_MAP.md) and the focused finder before reading implementation files.
 - **First session on this codebase:** [../../AGENTS.md](../../AGENTS.md), then [PROJECT.md](PROJECT.md), [HANDOFF.md](HANDOFF.md), [CONVENTIONS.md](CONVENTIONS.md) and [CURRENT_STATE.md](CURRENT_STATE.md).
 - **Backend change:** [ARCHITECTURE.md](ARCHITECTURE.md) "Backend", [DATABASE.md](DATABASE.md), and the relevant section of [FEATURES.md](FEATURES.md). Then the canonical docs those link to, especially `pattern-registry.md` (the §11 reuse index) and the contract section for your route.
 - **Frontend change:** [ARCHITECTURE.md](ARCHITECTURE.md) "Frontend", [CONVENTIONS.md](CONVENTIONS.md) "Frontend", then `bcc-frontend/CLAUDE.md` and `bcc-frontend/docs/frontend-doctrine.md`.

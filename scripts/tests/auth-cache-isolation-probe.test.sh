@@ -120,7 +120,7 @@ check() { # <label> <condition...>
     printf '%s\n' "$OUT" | sed 's/^/       | /'
   fi
 }
-has() { printf '%s' "$OUT" | grep -qF -- "$1"; }
+has() { grep -qF -- "$1" <<<"$OUT"; }
 lacks() { ! has "$1"; }
 
 echo "== auth-cache isolation probe harness =="

@@ -37,6 +37,7 @@ Facts behind the picture:
   - The apex answers 403 on `/wp-json`.
   - Staging WordPress is `stage.bluecollarcrypto.io` and is **not** split, so staging cannot test split-sensitive behaviour.
 - **Headless** [VERIFIED]: WordPress builds `rest_url()` from `home_url()`, which is the Next.js app. `bcc-core` rebases that URL to `site_url()` through `HeadlessOrigin` (`bcc-core:bcc-core.php`, the `rest_url` filter).
+- **PeepSo AJAX self-test** [VERIFIED, core#217]: `HeadlessOrigin::routePeepSoHealthCheck` routes only the exact self-test GET through WordPress HTTP to the configured full `site_url()` base. It preserves authentication and timeout, verifies TLS and disables redirects. Other requests and native API access rules are unchanged. PeepSo caches its diagnostic result for one hour.
 
 ## 2. Repos and responsibilities
 
@@ -201,6 +202,7 @@ See [DATABASE.md](DATABASE.md) for:
 - **wp-admin is the infrastructure cockpit**: configuration, secret *status* (never raw values), cron and queues, schema, developer tools, emergency repair. Examples: core's `SystemHealthPage`, `CronPage` and `ApiKeysPage`; trust's Chains page, where chain Halls are created.
 - **Next.js `/admin/*` is the operations centre**: moderation, validator admin, reports, Halls admin. It is backed by `bcc/v1/admin/*` endpoints gated by `manage_options` (`AdminReportsEndpoint`, `AdminHallsEndpoint`, `AdminDigestEndpoint`, and others).
 - **The rule:** a configuration or repair task belongs in wp-admin; a daily workflow belongs in Next.js. **Never add a third surface.**
+- **Presentation refresh** ([VERIFIED], core#209 and trust#987; owner request 2026-12-10, [P21](DECISIONS.md)): core's `AdminTheme` owns the shared Paper styling, the WordPress chrome and the BCC workspace header. Content styling is scoped separately to BCC pages and an explicit list of native WordPress screens; third-party page interiors, block editors and media dialogs retain their own presentation. Workspace navigation and the Dashboard launchpad use WordPress's registered menus, existing capability checks and `AdminMenu::isHidden`, rather than a second tool registry. Trust's existing configuration workflows reuse the core components. See the [shared administration pattern](../pattern-registry.md#wordpress-admin-presentation).
 
 ### 3.10 Search
 
@@ -227,7 +229,7 @@ Canonical sources: `bcc-frontend:docs/frontend-doctrine.md` (the reasons behind 
 **Route groups** (`src/app`):
 - `(main)/(app)` is the app shell; `(main)/(detail)` holds post detail pages; `(main)/(marketing)`; `(auth)`; `(legal)`.
 - Profiles: `/u/[handle]` for members, `/v/[slug]` for validators, `/p/[slug]` for projects, `/c/[slug]` for NFT creators.
-- Communities and Halls live under `/communities`. `/halls/*` permanently redirects there.
+- Group lists: Explore holds the groups BCC creates (Chain Halls at `/explore`, Validators Communities, NFT holder groups under NFT Collections), and `/communities` holds member-made groups. Every group's own page stays at `/communities/<slug>`, and `/halls/<slug>` still redirects there. Old `/halls` and `/communities?tab=…` links redirect to the new lists (FE#658).
 - Settings moved into `/u/me?tab=…`.
 - Admin is `/admin/*`.
 - Permanent redirects are listed in `src/lib/route-moves.ts`. A 308 is cached by browsers, so get the destination right.

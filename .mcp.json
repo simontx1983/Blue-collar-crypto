@@ -29,7 +29,7 @@
     },
     "sentry": {
       "type": "http",
-      "url": "https://mcp.sentry.dev/mcp/blue-collar-crypto/javascript-nextjs"
+      "url": "https://mcp.sentry.dev/mcp/blue-collar-crypto-wf/javascript-nextjs"
     }
   }
 }

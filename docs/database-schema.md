@@ -1036,7 +1036,11 @@ Moderator-hidden activity ids.
 Vote disputes (status, adjudication, reopen) — decided by open community
 polls since Rank Phase 6 (D-7). The panel-era denormalised tally columns
 (`panel_accepts` / `panel_rejects` / `panel_size`) were dropped by the
-`cleanup_dispute_panel_v1` migration.
+`cleanup_dispute_panel_v1` migration. For the reporter-result email,
+`resolved_notified_at` is the claim marker (set before the send) and
+`resolved_emailed_at` is the settled marker (set once the email is
+delivered, or when there is nobody to send to); the stuck-claim reset
+releases only claims that were never settled.
 - id · bigint unsigned · NO · PK auto
 - vote_id · bigint unsigned · NO · K
 - page_id · bigint unsigned · NO · K
@@ -1049,6 +1053,7 @@ polls since Rank Phase 6 (D-7). The panel-era denormalised tally columns
 - adjudication_status · varchar(20) · NO · K
 - reopen_count · tinyint unsigned · NO
 - resolved_notified_at · datetime · YES
+- resolved_emailed_at · datetime · YES
 - active_vote_lock · bigint unsigned · YES · UQ (STORED GENERATED)
 - resolution_enqueued_at · datetime · YES
 - Indexes: PRIMARY (id) [uq]; uq_active_vote (active_vote_lock) [uq]; idx_vote; idx_page; idx_reporter; idx_reporter_created; idx_status; idx_status_created; idx_adjudication; idx_reconcile (status,adjudication_status,resolved_at)
@@ -2590,9 +2595,14 @@ Validator registry + enrichment (Cosmos/etc.).
 - moniker · varchar(200) · YES
 - status · varchar(20) · NO · K
 - commission_rate · decimal(5,2) · YES
+- commission_read_at · datetime · YES — NEAR only: when the staking pool last answered the fee read (UTC), whether or not its answer could be read. Moved only by `ValidatorRepository::enrichByOperator()` when `NearFetcher` reports an answer; a rate limit, server error or timeout leaves it. It orders the next fee reads, NULL first.
 - total_stake / self_stake · decimal(30,8) · YES
 - delegator_count · int unsigned · YES
+- delegator_count_at · datetime · YES — when `delegator_count` was last READ successfully from the chain (UTC). Moved only by `ValidatorRepository::enrichByOperator()` / `upsert()` when the Cosmos fetcher reports a successful read; never by the index sweep, never by a skipped or failed read. NULL means due. `CosmosFetcher::enrich_validator()` ages the count from this, not from `fetched_at`, which every enrichment and the index sweep re-stamp.
 - uptime_30d · decimal(5,2) · YES — there is no `governance_participation` column, and no CREATE TABLE in bcc-trust's history has ever declared one. Two display paths used to read it as an always-absent property; bcc-trust `8221d3c` (M1.5) removed them, and nothing references it now
+- uptime_at · datetime · YES — when the Cosmos signing figure was last measured (UTC). Moved only when the window and the signing record were both read; NULL means due, and no Cosmos figure is served. `CosmosFetcher::enrich_validator()` ages the figure from this, not from `fetched_at`.
+- uptime_window_blocks · int unsigned · YES — Cosmos only: the number of blocks `uptime_30d` covers (the chain's `signed_blocks_window`, or fewer while the counter has not covered one).
+- uptime_missed_blocks · int unsigned · YES — Cosmos only: blocks missed among them.
 - jailed_count · int unsigned · YES
 - voting_power_rank · int unsigned · YES · K
 - fetched_at · datetime · NO; expires_at · datetime · NO
@@ -2600,10 +2610,10 @@ Validator registry + enrichment (Cosmos/etc.).
 - enrichment_attempts · tinyint unsigned · NO
 - identity · varchar(64) · YES
 - vote_account · varchar(64) · YES — Solana only: the validator's vote account (`votePubkey` from `getVoteAccounts`), written by the index run (`SolanaFetcher` → `ValidatorRepository::bulkUpsert`). NULL on other chains, before the first run after deploy, and for an identity that names more than one vote account. A Solana claim reads the validator's authorities from it (F-550)
-- logo_url / logo_source_ref · varchar(2048) · YES
+- logo_url / logo_source_ref · varchar(2048) · YES — the locally stored automatic logo and the source it came from. With no logo stored, `logo_source_ref` can be the source last tried (an address, or `keybase:<username>`), or `removed-by-staff` for a logo staff took down, which nothing fetches again until it is allowed (Chains ▸ Validator logos)
 - logo_checked_at · datetime · YES
 - last_indexed_at · datetime · YES — the start of the last CLEAN validator-index run that returned this row (`ChainRefreshService` → `ValidatorRepository::markIndexed`, which runs only after a fetch passes partial-fetch detection). NULL until a clean run returns the row. Each chain's last three clean-run instants live in the option `bcc_onchain_validator_clean_runs`; a row stored as `active` whose `last_indexed_at` is older than its chain's second most recent clean run reads status `unknown` to members (`ValidatorStatusProjection`; a stored `jailed` or `inactive` is never judged this way, and reads `unknown` only when the chain's data is stale). Nothing is written to `status`, and the next clean run that returns the row restores it
-- Indexes: PRIMARY (id) [uq]; uq_chain_operator (chain_id,operator_address) [uq]; wallet_link_id; operator_address; chain_id; status; voting_power_rank; expires_at; idx_enrichment_schedule (next_enrichment_at,retry_after); idx_chain_last_indexed (chain_id,last_indexed_at)
+- Indexes: PRIMARY (id) [uq]; uq_chain_operator (chain_id,operator_address) [uq]; wallet_link_id; operator_address; chain_id; status; voting_power_rank; expires_at; identity (the same-operator lookup on a validator page); idx_enrichment_schedule (next_enrichment_at,retry_after); idx_chain_last_indexed (chain_id,last_indexed_at)
 
 #### wp_bcc_onchain_delegations
 Per-wallet validator delegations (TTL).
@@ -2683,6 +2693,7 @@ One shared public branding record per validator-operator account: brand name, bi
 - bio · text · NO
 - website_url / x_url / discord_url / telegram_url · varchar(255) · NO — default `''`
 - logo_attachment_id · bigint unsigned · YES — the logo's WP attachment id. Not overridable per page
+- hidden_at · datetime · YES — when staff took this operator's profile off the public pages (UTC); NULL while it shows. No operator write changes it
 - created_at · datetime · NO
 - updated_at · datetime · NO · K
 - Indexes: PRIMARY (user_id) [uq]; idx_updated_at (updated_at)

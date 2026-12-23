@@ -272,7 +272,7 @@ Re-joining:
 - **Primary Hall:** a member may set one (`bcc_primary_hall_group_id`). Posts in it notify that Hall's members, up to a cap.
 - **Provisioning:** chain registration creates its canonical Hall. Reads never provision Halls. The periodic scanner and provisioning cron are retired. Admins may create additional Halls, including topic Halls.
 - **Onboarding:** shows only the BCC Hall. Entering it writes no membership; the explicit Join lives on the Hall page.
-- **Frontend:** Halls live under `/communities` (`/halls` redirects). One card component shows per-kind stats; for a Hall these are Members · Posts 7d · Validators.
+- **Frontend:** the Halls list is Explore's first tab, Chain Halls (`/explore`); `/halls` and `/communities?tab=halls` redirect there. A Hall's own page stays at `/communities/<slug>`. One card component shows per-kind stats; for a Hall these are Members · Posts 7d · Validators.
 
 **Group stats.** `GroupActivityHeatService` provides `posts_last_7d`, `active_members_7d`, heat and member counts.
 
@@ -296,7 +296,8 @@ Re-joining:
 | Cosmos | read-time, with a 24 h cache, because Cosmos has no public event stream ("don't force symmetry") |
 
 **Curation.**
-- Collections are curated (`is_verified`). Automatic discovery is retired [HISTORICAL].
+- Collections are curated (`is_verified`). Automatic chain-wide discovery is retired [HISTORICAL]; the existing wallet and indexer feeds still supply candidates for review.
+- **[VERIFIED] Candidate feeds:** EVM transfer indexing and Solana Helius events reach `NftHoldingsIndexer::ingest()`; wallet verification and wallet-linked refresh reach `WalletSeedService` and `ChainRefreshService::refresh_collections()`. These paths reuse `CollectionRepository` identities and do not approve a collection or community.
 - Retired: Stargaze, Kujira, and CW-721 discovery ([`cosmwasm-discovery.md`](../cosmwasm-discovery.md)).
 - Deferred: Polkadot NFTs.
 - Two NFT paths stay separate on purpose: V1 wallet ownership and the V2 confirmation-gated indexer. They meet different trust requirements.
@@ -306,6 +307,9 @@ Re-joining:
 **Holder groups.**
 - Config is stored in post meta.
 - Admins approve the creation of closed holder groups.
+- **[VERIFIED] Admin intake:** enter the chain and collection contract at the top of `bcc-trust:app/Domain/Onchain/Admin/NftDiscoveryPage.php`, review its collection details and safe image link, then confirm community creation in that flow ([DECISIONS.md](DECISIONS.md), W10; trust#986). It reuses the existing validation and approved provisioning services.
+- **[VERIFIED] Candidate approval and hiding:** on `bcc-trust:app/Domain/Onchain/Admin/VerifyCollectionsPage.php`, Approve verifies the collection and creates its holder community in the same action; repeating approval reuses the existing community. Hide retains the row in the existing Hidden tab for later approval, and a hidden pending request cannot create a community. Repeated ingestion keeps the same canonical identity. The existing request, provisioning and allow/deny services implement this flow; it adds no automatic approval and restores no retired scanner ([DECISIONS.md](DECISIONS.md), W11; trust#988).
+- **[VERIFIED] Hidden reconsideration:** use Approve in the Hidden tab to lift Hide and create or reuse the collection's community. The older contract-intake confirmation does not lift Hide and declines creation for a retained hidden collection (trust#988).
 - The opt-out rules are as for groups above.
 
 **Market touchpoint.** The only one is a "Research on marketplace" link: exact canonical URL, domain allowlist, no BCC account data in the URL.
