@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.319 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.320 · 2026-12-22 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -4148,17 +4148,17 @@ Rules shared by every route:
 - **Auth:** Bearer (401 anonymous). Throttled per caller (429 `bcc_rate_limited`). A suspended account — caller, or the member being approved/invited — is refused (admin bypass off).
 - **Who decides (D1):** the group **owner**, a **manager**, or a **site admin** (`manage_options`). **Moderators do not.** Anyone else gets `bcc_permission_denied` (403).
 - **Existence (F-47):** a `secret` group answers `bcc_invalid_request` (404), byte-identical to a missing id, to anyone who is neither an active member nor its invitee.
-- **Blocks (user decision):** a block either way between inviter and invitee, or between a requester and the group **owner**, refuses with the same generic copy as any other refusal (below). A block state that cannot be read refuses too. A request never rings the bell of an owner or manager blocked either way with the requester.
+- **Blocks (user decision):** a block either way between inviter and invitee, or between a requester and the group **owner**, refuses with the same generic copy as any other refusal (below). A block state that cannot be read refuses too. *(v1.320)* A group without an owner has no owner to check. A request never rings the bell of an owner or manager blocked either way with the requester.
 - **Write outcomes:** `bcc_conflict` (409) — the row is not (or no longer) in the state the action needs (already a member, already requested or invited, the request was cancelled, the invitation was revoked, …), or **"Please retry."** when another membership change for the same member and group is in flight; `bcc_permission_denied` (403) — refused (a ban, a block, or a member who blocks invitations); `bcc_unavailable` (503) — a read or the write failed; nothing was written; retryable.
 - **Generic refusal copy:** a refused request is always *"You can't join this community."* and a refused invitation always *"This member can't be invited."* — a ban and a block answer identically, so neither can be inferred.
-- **Notifications** (bell only, see `GET /me/notification-prefs`): `bcc_group_join_requested` → each owner and manager; `bcc_group_join_approved` → the requester; `bcc_group_invited` → the invitee. A deny, decline, cancel or revoke notifies nobody (D2).
+- **Notifications** (bell only, see `GET /me/notification-prefs`): `bcc_group_join_requested` → each owner and manager *(v1.320: in a group without an owner, the remaining managers and the site administrators)*; `bcc_group_join_approved` → the requester; `bcc_group_invited` → the invitee. A deny, decline, cancel or revoke notifies nobody (D2).
 
 #### `POST /bcc/v1/me/groups/:id/request-join`
 
 Ask to join a **closed** group.
 
 - **Response 200:** `{ "status": "requested", "group_id": 4231 }`
-- **Errors:** `bcc_invalid_request` 400 — not a closed group (open: join directly; secret: invitation only); 404 — missing or not visible; `bcc_permission_denied` 403 — *"You can't ask to join this community again yet."* within **7 days** of a denied request (D3), or the generic refusal; `bcc_conflict` 409; `bcc_unavailable` 503 (including when the group's owners and managers could not be read).
+- **Errors:** `bcc_invalid_request` 400 — not a closed group (open: join directly; secret: invitation only); 404 — missing or not visible; `bcc_permission_denied` 403 — *"You can't ask to join this community again yet."* within **7 days** of a denied request (D3), or the generic refusal; `bcc_conflict` 409; `bcc_unavailable` 503 (including when the group's owners and managers could not be read; *(v1.320)* a group without an owner accepts requests).
 
 #### `POST /bcc/v1/me/groups/:id/request-join/cancel`
 
@@ -5189,7 +5189,7 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
 - **v1.159 (F-345):** new bell key `bcc_review_reply` (default on, **in-app only**: no push variant, excluded from the email digest). To the reviewer when the reviewed party replies; `actor` = the replier; `external_id` = the reviewed page. `link` is the page (or `/u/{replier}` for a review of a member's profile). Message: *"@{replier} replied to your review of {page}."*, or *"@{replier} replied to your review."* when there is no page name (member profiles).
   - ⚠ *(v1.231, F-578)* **On a card page** (`external_id` is a page, not a member's self-page), the bell speaks as the page, because the reply can stand as the page's own response (v1.226). Message: *"{page} replied to your review."*, or *"Your review got a reply."* when the page has no title. `actor` is the empty actor `{ "id": 0, "handle": "", "display_name": "", "avatar_url": "" }`, so no person is named or shown. Rows written before v1.231 are shown the same way. A review of a member's own profile keeps the message above, with the replier as `actor`.
 - **v1.132 (F-272):** three new bell keys, all default on, **in-app only** (no push variant, excluded from the email digest). `external_id` is the group; `link` is the group's page (`/communities/{slug}`), or `/communities` if the group no longer resolves.
-  - `bcc_group_join_requested` — to each owner and manager of a closed group (never to one blocked either way with the requester); `actor` = the requester. *"@{handle} asked to join {group}."*
+  - `bcc_group_join_requested` — to each owner and manager of a closed group *(v1.320: without an owner, to the remaining managers and the site administrators)*, never to one blocked either way with the requester; `actor` = the requester. *"@{handle} asked to join {group}."*
     - *v1.187 (bcc-trust #757, F-389):* its `link` is the Members tab's requests block, **`/communities/{slug}/members#requests`**, where the request is decided (`#requests` is the frontend's anchor, bcc-frontend #327). Same `/communities` fallback when the group no longer resolves.
   - `bcc_group_join_approved` — to the requester; `actor` = the approver. *"You're now a member of {group}."*
   - `bcc_group_invited` — to the invitee; `actor` = the inviter. *"@{handle} invited you to join {group}."*
@@ -10049,6 +10049,7 @@ The admin dashboard's Halls tab. Every route is **site administrators only** (`m
   "member_count": 12,
   "editable": { "name": true, "description": true, "topic_label": true },
   "archived": false,
+  "owner": { "state": "ok", "user": { "user_id": 31, "handle": "sam", "display_name": "Sam", "avatar_url": "https://…" } },
   "can_archive": { "allowed": true, "reason_code": null },
   "links": { "self": "/communities/defi" }
 }
@@ -10060,6 +10061,10 @@ The admin dashboard's Halls tab. Every route is **site administrators only** (`m
   - any other Hall: `description` only. A chain Hall's name and chain come from the chain registry, and chain Halls are still created in wp-admin ▸ Chains. A Hall not known to be a topic Hall fails closed to its description.
 - `slug` is the Hall's address, `/communities/{slug}`. It never changes.
 - *(v1.268)* `archived`: the Hall is archived (unpublished; see `POST …/archive`).
+- *(v1.320)* `owner`: who owns the Hall. **Always present.** `state` is one of:
+  - `ok`: `user` is the owner;
+  - `none`: the owner's account does not exist; `user` is `null`. An administrator can appoint one (§4.34.1);
+  - `unknown`: the owner could not be read just now; `user` is `null`. Never show this as "no owner".
 - *(v1.268)* `can_archive`: whether to offer Archive, and why not. Render a disabled control with the reason; never hide it silently. `reason_code` is `null` when allowed, else one of:
   - `already_archived`;
   - `not_published`: a draft or trashed Hall;
@@ -10143,6 +10148,61 @@ Bring an archived Hall back: `private` → published. No password.
 - **Response 200:** `{ "hall": AdminHall, "audit_degraded": bool }`, with `archived: false`, recorded with the checked audit `admin_hall_unarchived`. A published Hall is `200` with nothing written.
 - **Errors:** `404` / `503` as for archive. `409 bcc_conflict`, `reason` `not_archived`: the Hall is neither archived nor published (a draft, in the trash), so only what archive did is undone. A retired chain's Hall may come back. Re-activating a chain does not unarchive its Hall; an admin does.
 - **Mapping:** `AdminHallsEndpoint::unarchive` → `AdminHallsService::unarchive`.
+
+### 4.34.1 Communities without an owner *(v1.320)*
+
+A community stays when its owner deletes their account. Site administrators can then appoint a new owner. "Without an owner" means that the account in the community's owner field does not exist.
+
+Both routes are **site administrators only** (`manage_options`), as §4.34: `401 bcc_unauthorized`, `403 bcc_forbidden`, before any work, and `Cache-Control: no-store`. Clients key their copy on the code and `error.data.reason`, never on the message.
+
+**Secret communities (owner ruling, 2026-12-22).** Administrators see a secret community here, by name and marked `secret`, only while it has no owner. Its posts and its member list stay closed to them. As soon as it has an owner, both routes answer as for a community that does not exist.
+
+#### `GET /bcc/v1/admin/communities/without-owner`
+Published communities of every kind that have no owner, by number.
+
+- **Query:** `cursor` (default 0: the `next_cursor` of the page before), `page_size` (default 20, max 50).
+- **Response 200:**
+```json
+{
+  "items": [{
+    "id": 4231,
+    "slug": "night-shift",
+    "name": "Night shift",
+    "kind": "user",
+    "privacy": "closed",
+    "member_count": 12,
+    "can_appoint": { "allowed": true, "reason_code": null },
+    "unfinished_for": null,
+    "links": { "self": "/communities/night-shift" }
+  }],
+  "pagination": { "has_more": false, "next_cursor": null }
+}
+```
+- `kind`: `user` | `hall` | `nft` | `validator` | `system`. `privacy`: `open` | `closed` | `secret`. Both are `null` when they could not be read.
+- `can_appoint.reason_code`, when not allowed: `kind_not_supported` (only communities made by a member and Halls take an owner here), `kind_unknown`, `several_owners` (more than one member is marked as the owner).
+- `unfinished_for`: the member (`user_id`, `handle`, `display_name`, `avatar_url`) for whom an earlier appointment stopped halfway. Only an appointment of the same member can finish it. Else `null`.
+- A page can hold fewer items than `page_size` while `has_more` is `true`: a community that got its owner during the read is left out.
+- **Errors:** `503 bcc_unavailable` when a read failed, never a shorter list.
+
+#### `POST /bcc/v1/admin/communities/:id/owner`
+Make a member the owner of a community that has none.
+
+- **Body:** `{ "user_id": 140, "current_password": string }`: the member, and the administrator's own current password.
+- **Who can be appointed:**
+  - a community made by a member: an active member who is not read-only and may receive a community (`receive_community`, §4.7: the same checks as the receiver of a transfer, with the limit and the 30-day wait). Administrators get no exception;
+  - a Hall: an administrator who is an active member of the Hall.
+- **Response 200:** `{ "group_id": 4231, "owner": { "user_id", "handle", "display_name", "avatar_url" } | null, "audit_degraded": bool }`. `owner` is `null` only when the name could not be read; the appointment stands. If this member already was the only owner, the answer is `200` and nothing is written (no password is asked).
+- In a community made by a member, the new owner's 30-day wait starts, as after a transfer.
+- **Errors:**
+  - `400 bcc_invalid_request`: `reason` `kind_not_supported`, `not_a_member`, `not_administrator` (a Hall), or `invalid_value` with `field` `user_id`;
+  - `403 bcc_step_up_failed`, `reason` `password`; `429 bcc_rate_limited` after 10 attempts in 15 minutes per administrator, with `retry_after` and `Retry-After`;
+  - `403 bcc_forbidden`, `reason` `receiver_ineligible`: one answer for every reason the member can't receive a community;
+  - `404 bcc_not_found`: no such published community, or a secret one that has an owner;
+  - `409 bcc_conflict`: `reason` `has_owner`, `several_owners`, `other_member_started` (an appointment for another member is not finished) or `busy` (retry);
+  - ⚠ `409 bcc_conflict` or `503 bcc_unavailable` with `reason` `unconfirmed`: the write had begun and the result is not certain. Reload the list and look before trying again;
+  - `503 bcc_unavailable` without a reason: a read failed, nothing was changed; retry.
+- An appointment is recorded with the checked audit `admin_community_owner_appointed`, an uncertain one with `admin_community_owner_unconfirmed`.
+- **Mapping:** `AdminCommunityOwnersEndpoint` → `CommunityOwnerAppointmentService` → `PeepSoGroupWriter::appointOwner` (bcc-core).
 
 ### 4.35 Admin validator owners — manual owner management *(v1.264)*
 
@@ -10859,6 +10919,15 @@ Ships with bcc-core #239, a second bcc-core PR for posts shared with everyone, b
 - **`POST /me/holder-groups/:id/join`** (§4.7.1) and **`POST /me/validator-groups/:id/join`** (§4.7.8) answer `bcc_invalid_request` 400 for a community that is not published, members included, and `bcc_upstream_unavailable` 503 when that can't be read. Leaving through `/me/holder-groups/:id/leave` and `/me/validator-groups/:id/leave` still works.
 - **`MemberProfile.halls[].type`** can be `null`: a member's own row for such a community stays, without its kind.
 - **Clients:** nothing to change. The website already lists a row without a kind among the communities.
+
+### v1.320 — 2026-12-22 — additive, behaviour change — staff can appoint an owner for a community that has none
+
+Ships with bcc-trust #1069.
+
+- **New (§4.34.1), site administrators only:** `GET /admin/communities/without-owner` and `POST /admin/communities/:id/owner`.
+- **`AdminHall.owner` (§4.34):** who owns the Hall: `ok`, `none` or `unknown`.
+- **Join requests (§4.7.3):** a closed group without an owner accepts requests. Its remaining managers and the site administrators are told.
+- No field changed or removed.
 
 ### v1.319 — 2026-12-22 — behaviour change — pictures in an article's text go with the article or the edit
 
