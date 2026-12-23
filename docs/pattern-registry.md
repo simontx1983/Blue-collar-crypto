@@ -458,8 +458,20 @@ directory cards; the single-card path uses the same repository resolver.
     rows for a pair. Busy lock → the door fails closed (`false` /
     `OUTCOME_UNAVAILABLE`). A caller that takes its own outer lock
     must use a **different** key (MySQL lets a session re-take its own
-    lock). Residual: PeepSo's own UI/AJAX doors do not take it; the
-    headless frontend does not use them.
+    lock) and take it **before** it calls a door. Residual: PeepSo's own
+    UI/AJAX doors do not take it; the headless frontend does not use
+    them.
+  - **Every change to a community itself has one lock too** (bcc-core
+    #240, #241): `transferOwnership()`, `appointOwner()`,
+    `updatePlainGroup()` and `removeGroupCover()` run their checks AND
+    writes under the owner lock, `bcc_group_owner_{groupId}`
+    (`PeepSoGroupWriter::withOwnerLock()`). **The order is fixed:** the
+    owner lock first, then the per-person locks, lowest user id first. A
+    new write to a community, such as a staff tool that takes one
+    offline, goes inside `PeepSoGroupWriter`, under this same lock.
+    Residual: wp-admin takes no lock, and a transfer or an appointment
+    still moves `post_author` with `wp_update_post()`, which stores the
+    whole post again.
 - **Join requests and invitations** (closed / secret groups, F-272) →
   `PeepSoGroupWriter::requestJoin` / `cancelJoinRequest` /
   `approveJoinRequest` / `denyJoinRequest` / `invite` / `revokeInvite`
@@ -486,7 +498,8 @@ directory cards; the single-card path uses the same repository resolver.
     `OUTCOME_CONFLICT`, a failed statement = `OUTCOME_UNAVAILABLE`. The
     writer refreshes `peepso_group_members_count` and fires
     `peepso_action_group_user_join` after a real promotion, as the AJAX
-    layer would. The staff doors below are covered too. **Do not extend
+    layer would. The staff doors below and an ownership change are covered
+    too. **Do not extend
     this exception** to other writes: anything new goes through PeepSo's
     API.
 - **Staff changes to a community and its members** →
@@ -495,9 +508,12 @@ directory cards; the single-card path uses the same repository resolver.
   They return an array: `outcome` (`done` / `unchanged` / `refused` /
   `conflict` / `unavailable`) and `reason`. They don't check who is
   asking: the caller checks for a site administrator first
-  ([DECISIONS.md](ai/DECISIONS.md) P29).
-  - **⚠ THE SAME EXCEPTION, EXTENDED (2026-12-23, bcc-core #240):** role,
-    ban and lift ban write `peepso_group_members` directly, through the
+  ([DECISIONS.md](ai/DECISIONS.md) P29). They are for ordinary
+  communities only: one with a kind (Hall, holder, delegator, system, or
+  a kind they don't know) is `refused` with the reason `not_ordinary`,
+  and a kind that can't be read is `unavailable`.
+  - **⚠ THE SAME EXCEPTION, EXTENDED (2026-12-23, bcc-core #240,
+    #241):** role, ban and lift ban write `peepso_group_members` directly, through the
     same repository. The reason is the same: `member_modify()` and
     `member_leave()` write whatever the row's status is, so they could
     overwrite a ban or a new owner that landed in between. Each statement
@@ -505,10 +521,22 @@ directory cards; the single-card path uses the same repository resolver.
     under the same per-person lock as `join()` and `leave()`. A role change
     and a ban reach every row of the pair, because there is no unique
     index. A lifted ban deletes the row; it doesn't restore the
-    membership, as PeepSo's own unban does.
-  - The two community doors are not part of the exception: they go through
-    PeepSo's `PeepSoGroup::update()` and `delete_cover_photo()`, and read
-    the result back.
+    membership, as PeepSo's own unban does. `transferOwnership()` and
+    `appointOwner()` change the owner rows the same way
+    (`promoteToOwner()`, `demoteOwner()`), each only from the state that
+    was checked.
+  - **Name and description** are written directly too, with one statement:
+    `PeepSoGroupMembershipWriteRepository::updateGroupText()`. PeepSo's
+    `PeepSoGroup::update()` uses `wp_update_post()`, which stores every
+    field of the post again as it was read, so it could undo a new owner
+    or a new status. The door runs WordPress's save filters on the text
+    first, then drops the post cache and fires `edit_post`, `save_post`,
+    `wp_insert_post` and `wp_after_insert_post`, with their per-type
+    forms, so the group search refreshes. `transition_post_status`,
+    `post_updated`, `pre_post_update` and `wp_insert_post_data` don't
+    run: don't hang a community listener on those.
+  - **Privacy** goes through `PeepSoGroup::update()` and the **cover**
+    through `delete_cover_photo()`; both are read back.
 
 ### RESOLVED (v1.55) — "Hall-ness" is a meta column, written by the provisioner
 
