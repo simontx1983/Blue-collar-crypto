@@ -3654,6 +3654,7 @@ List of available Halls (PeepSo Groups in BCC clothing).
     the authenticated response out of a shared cache, but says nothing
     about an ANONYMOUS response already cached under the same URL being
     replayed to a signed-in viewer; `Vary` is what keys those apart.
+- **Errors:** `bcc_invalid_request` 400 (`kind`, `q`) · `bcc_rate_limited` 429 · `bcc_unavailable` **503** *(v1.NEXT)*: the Halls or their total could not be read (retryable, `private, no-store` for everyone).
 - **Mapping:** `peepso-group` CPT posts filtered to Halls (`_bcc_group_kind = 'hall'` meta), JOINed with `peepso_group_members` for `member_count` and viewer membership; the viewer's primary pointer comes from `bcc_primary_hall_group_id` usermeta.
 
 **`card`** *(v1.NEXT, topic Halls 2b)*: the Hall's §3.2.4 community Card, from the same builder and inputs as a `GET /groups` item's `card`. It carries the viewer's join verdict (a failed read is `unavailable`), the 7-day activity, the kicker naming the Hall's kind, a chain Hall's `validators` stat, and `links.self` = `/communities/{slug}`. It is `null` for a Hall whose group context cannot be resolved, never a wrong card.
@@ -10148,6 +10149,7 @@ Every published Hall, chain and topic alike, filtered as `GET /halls` is. *(v1.2
 - **Query:** `page` (default 1), `page_size` (default 20, max 50), `kind` (`chain` | `topic`; anything else is `400 bcc_invalid_request`), `chain` (a chain slug), `q` (a name search, at most 100 characters, else `400`), *(v1.268)* `status` (`active`, the default, or `archived`; anything else is `400`, `reason` `invalid_value`, `field` `status`).
 - **`status=archived`:** the archived Halls by name, with the same `kind` / `chain` / `q` filters and pagination. A list that cannot be read whole is `503 bcc_unavailable`, never a shorter list.
 - **Response 200:** `{ "items": AdminHall[], "pagination": { "page", "page_size", "total", "total_pages" } }`. `total` uses the same filters as the rows.
+- **Errors:** `400 bcc_invalid_request`, `503 bcc_unavailable` when the Halls could not be read, *(v1.NEXT)* their names, the total and the `chain` filter included.
 - **Mapping:** `AdminHallsEndpoint::list` → `AdminHallsService::list` (the `GET /halls` reads, then `findManyByIds` + `HallRepository::kindFactsForHalls`; `status=archived` reads `HallRepository::archivedHallIds`). Every item's `archived` comes from a verified status read; when it cannot be read the answer is `503`, never a guessed `false`.
 
 #### `POST /bcc/v1/admin/halls`
@@ -10976,6 +10978,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-24 — behaviour change — a Halls list that could not be read answers 503
+
+Ships with bcc-trust #1126. No new route, field or error code.
+
+- **`GET /halls`:** when the Halls, their total or the chain of the `chain` filter could not be read, the answer is `503 bcc_unavailable`, `private, no-store`. Before, it was a `200` with no Halls or a total of 0, which a cache could keep for 5 minutes.
+- **`GET /admin/halls`:** the same failure is its existing `503 bcc_unavailable`. So is a failed read of the names, also on `GET /admin/halls/:id`, which answered `404` for it.
+- **Unchanged:** a list that was read and is empty, and an unknown `chain`, are still `200` with no items.
+- **Clients:** treat the 503 as retryable. Only a `200` with no items means "no Halls".
 
 ### v1.337 — 2026-12-24 — behaviour change — a post view counts only for a reader who may see the post
 
