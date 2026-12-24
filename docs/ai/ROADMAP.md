@@ -1,8 +1,8 @@
 # Roadmap
 
-**Snapshot: 2026-12-18** (finished items removed; the rest not re-planned since 2026-11-25).
+**Snapshot: 2026-12-24** (status, coordinator and finished items brought up to date; the rest not re-planned since 2026-11-25). Work in flight is in [CURRENT_STATE.md](CURRENT_STATE.md).
 
-**Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes".
+**Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes". Two exceptions (owner): the Articles page ([DECISIONS.md](DECISIONS.md) P26) and the staff tools in the app (A20, P29, P30).
 
 This page replaces [`docs/v2-roadmap.md`](../v2-roadmap.md) (status "as of 2026-07-19") and [`docs/TODO.md`](../TODO.md) (last updated 2026-08-06) as the current view. Both are stale, but they keep their historical detail and are linked below.
 
@@ -22,13 +22,13 @@ Removed as finished: Topic Halls cards and archive, the Halls admin screen, card
 | Item | Status | Notes |
 |---|---|---|
 | Phone bottom bar; member card backs | [PLANNED] | On hold until the owner's Figma drawing. The Explore and Communities layout is done (FE#658) |
-| Site speed and server calls | [IN PROGRESS: main agent 5] | Coordinated by main agent 5 ([CURRENT_STATE.md](CURRENT_STATE.md) "Who coordinates") |
+| Site speed and server calls | [IN PROGRESS] | Coordinated by Leader agent ([CURRENT_STATE.md](CURRENT_STATE.md) "Who coordinates") |
 | More project facts (website, chain, category, start date, an owner form) | [PLANNED] | Backend work first |
 | Validator teams: management screens and delegated tools | [IN PROGRESS: FE#395, trust#992, both drafts] | Team routes (trust#990, #991) and the read-only and member screens (FE#581, #588) are merged |
 | Validator self-send (memo) claim, end to end | [PLANNED] | Building blocks merged (core#183, #184; trust#874). Rulings in [DECISIONS.md](DECISIONS.md) W3–W5. The design doc lags the rulings, so confirm with the owner first |
 | Explained 72-hour locks for new owners | [PLANNED] | Tied to the self-send claim |
 | Reposts frontend | [IN PROGRESS: FE#326, draft] | The read side is merged (trust#1006, #1015) |
-| My Groups home tab | [IN PROGRESS: FE#330] | |
+| My Groups home tab | [IN PROGRESS: FE#330, draft] | Waits on a backend |
 | Mobile wallet connect, later stages | [IDEA] | "Open in wallet app" is merged (FE#401) |
 | Solana validator vote-account use | [PLANNED] | Its prerequisite (trust#832) shipped |
 | Dependency updates | [IN PROGRESS: FE#304] | |
@@ -37,7 +37,7 @@ Removed as finished: Topic Halls cards and archive, the Halls admin screen, card
 
 - **Ambassador programme** [IDEA]: mentors evolve into ambassadors. Members apply with their socials, staff approve, and ambassadors get a badge, a featured slot, early access and a capped trust credit. **Never money or tokens.**
 - **Manual validator ↔ member linking with team roles** [IN PROGRESS, partly]. Staff link, revoke and cancel for a single owner, and validator teams, have shipped. Delegated tools are still open (see above).
-- **All daily moderation in `/admin/*`** [IN PROGRESS, partly]. The Admin navigation group, validator admin and the Halls admin API have shipped.
+- **All daily moderation in `/admin/*`** [IN PROGRESS, partly]. The Admin navigation group, validator admin and the Halls admin API have shipped. The server side of the staff tools for communities is merged (core#240, trust#1069); the first screen is FE#681, a draft.
 - **Sponsorship records in wp-admin** [PLANNED, post-launch].
 - **The "Signals" tab returning** [IDEA].
 
