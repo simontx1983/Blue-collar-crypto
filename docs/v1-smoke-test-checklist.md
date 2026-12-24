@@ -194,8 +194,8 @@ Logged in as User A.
   30 seconds on different surfaces. Wait 11+ minutes. **Exactly one**
   "@you watched 3 cards" feed item renders, frozen — un-watching one of
   the cards doesn't change the post. (Backed by `bcc_watch_batch_sweep`;
-  the older "pull/binder" vocabulary is retired — legacy `/binder` URLs
-  still 308-redirect per §4.5.1.)
+  the older "pull/binder" vocabulary is retired, and the `/binder`
+  addresses are gone.)
 
 ## 4. Member profile
 
@@ -209,17 +209,20 @@ Logged in as User A. Visit `/u/<userA-handle>`.
   is intentional.)
 - [ ] **4.2** **Rank progress strip:** shows current rank + next-rank
   progress bar with "X reviews to go" copy (only on own profile).
-- [ ] **4.3** Tabs: Reviews, Disputes, Activity, Network, Watching,
-  Blog. Click each → content loads.
+- [ ] **4.3** Tabs: Activity, Reputation (Standing and Reliability on
+  your own profile; Reviews and Disputes on every profile), Network
+  (Vouches, Watchers, Watching, Communities), Content (Articles, Photos),
+  and My Profile on your own. Click each → content loads.
 - [ ] **4.4** Visit `/u/<userB-handle>` (someone else) → no rank
   progress strip, no own-profile-only chrome.
-- [ ] **4.5** Privacy: User B sets `watching_hidden=true` (legacy
-  alias `binder_hidden` accepted during the §1.1.1 deprecation window) in
-  `/settings/privacy`. User A visits `/u/<userB-handle>/watching` →
-  sees "Watchlist is private" placeholder.
-- [ ] **4.5.1** Visit the legacy URL `/u/<userB-handle>/binder` →
-  308 redirects to `/u/<userB-handle>/watching`. The legacy route
-  remains alive for one release per `api-contract-v1.md §4.5.1`.
+- [ ] **4.5** Privacy: User B turns on "Hide my watchlist"
+  (`watching_hidden`) in `/u/me?tab=privacy`. User A opens
+  `/u/<userB-handle>?tab=following` (Network → Watching) → sees
+  "<name> keeps their watching list private." On `?tab=watching`
+  (Network → Watchers) → "<name> keeps their watchers private."
+- [ ] **4.5.1** Visit the old address `/u/<userB-handle>/watching` →
+  308 redirects to the profile, `/u/<userB-handle>`. So do `/disputes`,
+  `/network` and `/activity` after the handle.
 - [ ] **4.6** **Reliability self-mirror (§J.5, SELF-ONLY):** as User A
   (who has cast some vouch/backing attestations), visit
   `/me/reliability` (also reachable via the profile Setup tab →
@@ -396,10 +399,10 @@ Settings, Sign Out.
 - [ ] **9.7** Click Unlink on a wallet → confirm step → row removed.
   Idempotent (clicking again on a phantom row returns `removed: false`,
   doesn't error).
-- [ ] **9.8** **/settings/privacy** — toggle a flag (e.g.
-  `watching_hidden`; legacy alias `binder_hidden` accepted during the
-  §1.1.1 deprecation window). Save → server returns the full prefs tree.
-  Verify on `/u/<handle>/watching` from a different account.
+- [ ] **9.8** **Privacy** (`/u/me?tab=privacy`; `/settings/privacy`
+  redirects there) — turn on "Hide my watchlist". There is no Save button:
+  the switch saves by itself and shows SAVED. Verify on
+  `/u/<handle>?tab=following` from a different account (see 4.5).
 - [ ] **9.9** **/settings/notifications** — toggles work; Save fires
   PATCH; "Saved" auto-fades after 3s; PATCH is partial-only (diff'd
   by the form).
