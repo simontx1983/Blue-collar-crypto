@@ -2077,7 +2077,7 @@ The `Comment` view-model used by §4.13 endpoints. One row per visible comment o
 - `body` is server-sanitized (PeepSo's `htmlspecialchars` + `strip_content`); the frontend SHOULD render plain text only and respect newlines but NOT trust HTML entities. The raw wire format `@peepso_user_<id>(name)` may appear in `body`; clients MUST overlay `mentions[]` to render those tokens as `<Link href="/u/:handle">@displayName</Link>` — see §3.3.12 invariant.
 - `mentions` is the §3.3.12 `Mention[]` overlay extracted from the raw `body`. Range offsets reference `body` as sent. *(v1.336)* A mention of an account that no longer exists reads `Deleted member` in `body`, without an entry (§3.3.12). Always present (`[]` when no mentions). V1d does NOT ship the comment-composer autocomplete picker — the array is still populated for any wire tokens authored via PeepSo's native UI or hand-typed by power users.
 - `posted_at` is ISO-8601 UTC.
-- `permissions.can_delete.allowed` is `true` only when the viewer is the comment's author. V1 does not support cross-author or admin moderation deletes through this endpoint.
+- `permissions.can_delete.allowed` is `true` for the comment's author and, *(v1.NEXT)* for a site administrator, on every comment in the list: the rule of `DELETE /posts/:feed_id/comments/:comment_id` (§4.13). Nobody else, the post's author and a community's owner included.
 - `author.viewer_attestation` + `author.can_vouch` — **authed-only**, identical shape + semantics to the §3.3 feed-item author block: the per-author **Vouch toggle** behind the commenter's name (vouch is author credibility, one vouch per person, full-weight via `POST /bcc/v1/me/attestations`). **Both OMITTED for anonymous viewers.** The same author vouched from a feed byline reads as already-VOUCHED here (and vice-versa) — one vouch, one weight, everywhere. Batched server-side across the page's distinct comment authors (no N+1).
 - `stoke_count` + `viewer_has_stoked` (v1.38) — the comment's **Stoke** pair, a plain X-"like" toggle (NO `heat_stage`: a comment is not the post rail's velocity signal). `stoke_count` is the public total (present for anonymous viewers too); `viewer_has_stoked` is the viewer's own toggle (`false` when anonymous). Both **additive-optional**: a pre-1.2.22 backend omits them, and the frontend hides the comment's stoke rail when absent rather than posting to a route that doesn't exist. Batched server-side across the page's comment act_ids (two bounded IN-list reads — no N+1). Toggled via §4's `POST`/`DELETE /comments/:id/stoke`.
 - `media` (v1.41) — the comment's single attachment: `{kind: "photo"|"gif", url}`, with `width`/`height` riding on `photo` only (from the attachment metadata; may be `0` when unknown — treat 0 as absent). One photo XOR gif per comment, set at create time via §4.13 `attachment_id`/`gif_url`; no post-hoc attach/detach (delete + recreate, matching the comment edit model). **Additive-optional:** absent on text-only comments and from pre-1.2.26 backends — render the row unchanged when absent. `photo` URLs are same-site WP uploads; `gif` URLs are Giphy-CDN (`giphy.com` host-validated server-side). Render both as plain `<img>`; the internal WP `attachment_id` is never emitted on the wire. Batched per page (one bounded IN-list post-meta read — no N+1). Media is stored as a sidecar on the comment's own wp_post, so a deleted comment takes its media record with it.
@@ -5388,7 +5388,7 @@ A block counts in both directions in every discussion, whoever made it.
 - **If only the count's own read fails,** a feed item says `0`, as it always did, and the page still loads. The announcement reads answer their `bcc_unavailable` 503.
 - **The same for everyone:** every reaction total, and a post's own analytics.
 - **Still possible:** deleting one's own comment, taking back one's own reaction, and reporting.
-- **Order:** blocks are asked after every other access rule. If they cannot be read, the answer is a retryable `bcc_unavailable` 503, and only where the request would otherwise have been allowed. A `DELETE` keeps its 403 in that case.
+- **Order:** blocks are asked after every other access rule. If they cannot be read, the answer is a retryable `bcc_unavailable` 503, and only where the request would otherwise have been allowed. A `DELETE` keeps its 403 in that case; a site administrator deleting somebody else's comment gets the 503 *(v1.NEXT)*.
 
 #### `GET /bcc/v1/posts/:feed_id/comments`
 
@@ -5452,10 +5452,10 @@ Create a comment on the parent post.
 
 #### `DELETE /bcc/v1/posts/:feed_id/comments/:comment_id`
 
-Delete the viewer's own comment. Cross-author + admin moderation deletes are NOT supported in V1 — they continue to flow through PeepSo's existing UI.
+Delete a comment: the viewer's own or, *(v1.NEXT)* for a site administrator, any comment in a thread they can read.
 
 - **Auth:** required. Anonymous → `bcc_unauthorized 401`.
-- **Authorization:** viewer MUST be the comment's author. Otherwise `bcc_forbidden 403`.
+- **Authorization:** the comment's author, or *(v1.NEXT)* a site administrator (`manage_options`) for a comment in a thread `GET /posts/:feed_id/comments` answers for them. A thread closed to them (a community they are not in, a removed post) answers `bcc_not_found 404`. Everybody else gets `bcc_forbidden 403`, the post's author and a community's owner included.
 - **Response 200 data shape:**
   ```json
   { "comment_id": "comment_2210184" }
@@ -5463,12 +5463,15 @@ Delete the viewer's own comment. Cross-author + admin moderation deletes are NOT
 - **Errors:**
   - `bcc_invalid_request 400` — malformed feed_id or comment_id.
   - `bcc_unauthorized 401` — anonymous.
-  - `bcc_forbidden 403` — viewer is not the author, and can see the parent post.
+  - `bcc_forbidden 403` — viewer is neither the author nor a site administrator, and can see the parent post.
   - `bcc_not_found 404` — comment doesn't exist or already trashed, **or (v1.99) it is someone else's comment on a post the viewer cannot see, or `feed_id` is not its parent**, *(v1.334)* or one the list leaves out for the viewer ([Blocks in a thread](#thread-blocks)). Same body ("Comment not found.") in every case.
+  - `bcc_unavailable 503` *(v1.NEXT)* — only for a site administrator deleting somebody else's comment: the blocks could not be read. Nothing was deleted. Retry.
   - `bcc_internal_error 500` — `wp_trash_post` returned false.
 - **Side effects:**
   - The comment's `wp_post.post_status` transitions to `trash`. Subsequent `GET` lists exclude it (filtered on `post_status='publish'`).
-  - `bcc_comment_deleted` event emitted on the §A3 bus.
+  - Replies stay, at the top level. An attached picture is deleted for good. The author isn't notified.
+  - `bcc_comment_deleted` event emitted on the §A3 bus. *(v1.NEXT)* Its fifth value says who deleted: `owner` (the author) or `admin`.
+  - *(v1.NEXT)* A site administrator deleting somebody else's comment is recorded in the audit log, without the text.
 - **Cache:** `no-store`.
 
 ### 4.14 Photo posts (v1.5)
@@ -10976,6 +10979,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — a site administrator can delete a comment
+
+Ships with bcc-trust #1137. No new route, field or error code.
+
+- **`DELETE /posts/:feed_id/comments/:comment_id`** (§4.13) also accepts a site administrator, for any comment in a thread they can read. A thread closed to them answers the 404 of an unknown comment. Everybody else gets the answers they got before.
+- **`permissions.can_delete`** on a comment (§3.5) is `true` for a site administrator too.
+- **Clients:** nothing to change. The Delete control already follows `can_delete`.
 
 ### v1.341 — 2026-12-24 — behaviour change — a listed member's details follow their profile's visibility
 
