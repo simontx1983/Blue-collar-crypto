@@ -3192,7 +3192,7 @@ Disputes this member has **filed** (§V1.5 disputes tab), offset-paginated. A di
     "hidden": false
   }
   ```
-  `status` ∈ `open|resolved|dismissed` (mapped from `bcc_disputes.status`: `reviewing` and `awaiting_staff` *(v1.NEXT)*→`open`, `accepted`/`rejected`/`timeout_no_quorum`→`resolved`, `dismissed`→`dismissed`; unknown → `open`). `status_label` carries the richer real outcome (`OPEN`/`ACCEPTED`/`REJECTED`/`NOT DECIDED`/`DISMISSED`, and *(v1.NEXT)* `CLOSED` when the downvote was already gone, see `downvote_gone` in §4.30). `subject` is the disputed page title, falling back to `"Page removed"`; `scope_label` is `PAGE`. Hidden behaves as reviews (`items: []`, totals `0`, `hidden: true`).
+  `status` ∈ `open|resolved|dismissed` (mapped from `bcc_disputes.status`: `reviewing` and `awaiting_staff` *(v1.NEXT)*→`open`, `accepted`/`rejected`/`timeout_no_quorum`→`resolved`, `dismissed`→`dismissed`; unknown → `open`). `status_label` carries the richer real outcome (`OPEN`/`ACCEPTED`/`REJECTED`/`NOT DECIDED`/`DISMISSED`, and *(v1.NEXT)* `CLOSED` when the downvote was already gone, see `downvote_gone` in §4.30). `subject` is the disputed page title, falling back to `"Page removed"`; `scope_label` is `PAGE`. A dispute about a review of this member *(v1.NEXT)* has the `subject` `"Review of this member"` and the `scope_label` `MEMBER`. Hidden behaves as reviews (`items: []`, totals `0`, `hidden: true`).
 - **Errors:** `bcc_not_found` (handle missing) · `bcc_invalid_request` **400** (an out-of-range or non-integer bound — refused, never clamped; the declared maximum does not bind in the route schema, so the handler enforces it — see the `/members` entry) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.91)* — the owner's `profile_visibility` does not admit this viewer, **or the account is suspended** *(v1.112)* · `bcc_unavailable` **503** *(v1.225, F-528)* — as on `/users/:handle/reviews`: the disputed pages' privacy could not be read (transient), or the member has disputes on more than 100 secret pages (**persistent** while they stay over that cap).
 - **Cache:** `Cache-Control: private, max-age=15`; `Vary: Authorization, Cookie`
 - **Pagination envelope:** offset (§1.5); `total_pages` is `0` on empty/hidden.
@@ -8171,6 +8171,7 @@ The disputes the caller has filed (page-owner view). Offset-paginated via header
   { "data": [ { "id": 41, "vote_id": 9912, "page_id": 5521, "page_title": "Stakecito", "voter_name": "Dale R.", "reporter_name": "Owner", "reason": "…", "evidence_url": "", "status": "reviewing", "awaiting_staff": false, "downvote_gone": false, "created_at": "…", "resolved_at": null } ], "_meta": {...} }
   ```
   Names *(v1.313)*: `voter_name` and `reporter_name` each follow the member's "Hide my real name" setting. Each is `@handle` where the member hides their name or the setting can't be read (a member still sees their own name); the plain handle, without `@`, where the stored name is a sign-in name. When the member no longer exists or can't be read, `voter_name` is `"Unknown"` and `reporter_name` is `null`.
+  `page_title` is the title of the disputed page, `""` when it has none. For a dispute about a review of the caller it is `"A review of you"` *(v1.NEXT)*.
   `status` ∈ `reviewing|accepted|rejected|dismissed|timeout_no_quorum`. `awaiting_staff` (`bool`, *v1.NEXT*): the community vote is closed and staff have not decided yet; `status` still reads `reviewing`, because the dispute is still open. `downvote_gone` (`bool`, *v1.NEXT*): the member had taken the downvote back or changed it before the staff decision was carried out, so nothing was removed or kept, whatever `status` says; show such a dispute as closed, not as accepted or rejected. It is `false` until the decision is carried out, and also when it could not be read just now. `timeout_no_quorum` is "No decision, the downvote stays". The panel-era `accepts`/`rejects`/`panel_size`/`my_decision` fields are GONE — outcome is carried by `status`, and the closed tally is served **exclusively** by `GET /disputes/:id/vote`, once staff have decided *(v1.NEXT)*.
 - **Errors:** `forbidden` 403 (`page_id` for a page the caller doesn't own / isn't admin)
 - **Cache:** `no-store`. **Headers:** `X-WP-Total`, `X-WP-TotalPages`.
@@ -10993,6 +10994,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-24 — additive — titles of disputes about a review of a member
+
+Ships with bcc-trust #1146. Follows the entry below and is merged after it.
+
+- **`GET /users/:handle/disputes`:** a dispute about a review of that member has the `subject` `"Review of this member"` and the new `scope_label` `MEMBER`. `"Page removed"` now only means a page that is gone.
+- **`GET /disputes/mine`:** the `page_title` of such a dispute is `"A review of you"`. It was `""`.
+- **`POST /disputes`:** new wording of the messages of `not_page_owner` and `dispute_limit_reached`, which now name the profile too. The codes are the same.
+- **Unchanged:** who may open a dispute, every other field, and disputes about a page.
 
 ### v1.NEXT — 2026-12-24 — additive + behaviour change — the dispute room
 
