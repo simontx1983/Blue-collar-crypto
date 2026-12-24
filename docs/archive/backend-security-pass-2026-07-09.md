@@ -1,4 +1,4 @@
-> **ARCHIVED 2026-07-19** — dated security/concurrency pass record (2026-07-09); the 3 confirmed fixes shipped (bcc-trust #54/#55, bcc-search #4) and the deferred observability items are mirrored in [TODO.md](../TODO.md) ▸ Observability. Retained for the A1–A9 verdict/refutation table and the live exploit proof (group 2043). Not current guidance.
+> **ARCHIVED 2026-07-19** — dated security/concurrency pass record (2026-07-09); the 3 confirmed fixes shipped (bcc-trust #54/#55, bcc-search #4). Retained for the A1–A9 verdict/refutation table. Not current guidance.
 
 # Backend Security + Bug-Hunt Pass — 2026-07-09
 
@@ -9,7 +9,7 @@ implementation audit. Method: 3 parallel read-only surface-map agents
 adversarial **refuter** per finding cluster (refute-first, per the dispute-writer
 misdiagnosis lesson — exhaust resolver filters / locator wiring / cron writers /
 legacy namespace before confirming), corroborated with read-only MySQL + the
-code. Fix scope (Phillip's call): **confirmed security/data-integrity only**;
+code. Fix scope (the owner's call): **confirmed security/data-integrity only**;
 observability polish deferred to backlog.
 
 **This is a snapshot.** Not committed by default — working-tree record for review.

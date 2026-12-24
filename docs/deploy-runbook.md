@@ -69,8 +69,8 @@ The target is exactly the one plugin dir — `…/stage/wp-content/plugins/<plug
 for staging, `…/wp-content/plugins/<plugin>/` for production. That means the
 **webroot `.htaccess` is never in range** — critically, it holds the
 hand-added LSCache Authorization-bypass block (see
-[testnet-deploy-checklist.md](testnet-deploy-checklist.md) §1.6 and the
-closed bug in [TODO.md](TODO.md)). Likewise `uploads/`, `wp-config.php`, and
+[testnet-deploy-checklist.md](testnet-deploy-checklist.md) §1.6).
+Likewise `uploads/`, `wp-config.php`, and
 every other plugin are untouched. Within the one plugin dir, `--delete`
 removes **every file not in the commit** — including server-only files —
 **except excluded paths**: anything matching an `--exclude` (`.git`, `.github`,

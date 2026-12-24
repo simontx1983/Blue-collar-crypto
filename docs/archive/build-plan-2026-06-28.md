@@ -1,4 +1,4 @@
-> **ARCHIVED 2026-07-19** — point-in-time "path to launch" status map dated 2026-06-28. Every feature/debt item on it shipped (see [TODO.md](../TODO.md) ▸ Recently shipped); the remaining launch gates live in [testnet-deploy-checklist.md](../testnet-deploy-checklist.md) §7 and [v1-smoke-test-checklist.md](../v1-smoke-test-checklist.md). Superseded by [TODO.md](../TODO.md) as the sole active-work source. Do not treat as current.
+> **ARCHIVED 2026-07-19** — point-in-time "path to launch" status map dated 2026-06-28. Every feature/debt item on it shipped; the remaining launch gates live in [testnet-deploy-checklist.md](../testnet-deploy-checklist.md) §7 and [v1-smoke-test-checklist.md](../v1-smoke-test-checklist.md). Superseded by [the roadmap](../ai/ROADMAP.md). Do not treat as current.
 
 # Build Plan — Path to Launch
 

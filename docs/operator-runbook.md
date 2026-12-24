@@ -1,6 +1,6 @@
 # Operator Runbook
 
-**Audience:** Phillip + Tialuxe. Both full superuser. Two-engineer team.
+**Audience:** the owner and the second engineer.
 **Format:** Lookup table — "I see X, what do I do?" Each row points at the admin surface that owns the signal and the next concrete action.
 **This is NOT:** A verification doctrine. For "prove the platform works end-to-end," use [GOLDEN_PATHS.md](GOLDEN_PATHS.md) — it walks every load-bearing seam systematically. This runbook is for incident triage at 2am, not periodic verification.
 **Last updated:** 2026-12-19:
@@ -179,13 +179,13 @@ To run a repair on prod:
 
 | Step | Action |
 |---|---|
-| 1 | Document WHY in writing (Slack / shared doc / commit message). Two engineers means a paper trail — Tialuxe wakes up next morning, has to know what Phillip did at 2am. |
+| 1 | Document WHY in writing (Slack / shared doc / commit message). Two engineers means a paper trail — whoever wakes up next has to know what was done at 2am. |
 | 2 | SSH into prod, edit wp-config.php, add `define('BCC_REPAIR_ENABLED', true);`. |
 | 3 | Open BCC System → Repair. Confirm the page renders the action buttons (gate notice gone). |
 | 4 | Run the specific repair. Logger::info captures the operator + action + counts to the activity log. |
 | 5 | **Remove the constant** from prod wp-config.php immediately. Don't leave the prod gate open. |
 
-If Tialuxe sees `BCC_REPAIR_ENABLED` accidentally left on prod overnight, treat as a P1 — remove and confirm with Phillip what was run.
+If you see `BCC_REPAIR_ENABLED` accidentally left on prod overnight, treat as a P1 — remove and confirm with the other engineer what was run.
 
 ---
 
@@ -206,14 +206,14 @@ If Tialuxe sees `BCC_REPAIR_ENABLED` accidentally left on prod overnight, treat 
 
 **When:** a copy of the database, or a signing key, may be out of our hands, or every session must end now. It changes no key, so it can run first, while the keys are rotated (§9c).
 
-**Who runs it, and on whose yes:** Only on Phillip's yes. ops runs it, in its own tab, only after Phillip's own yes there. No agent runs it on a peer's word.
+**Who runs it, and on whose yes:** Only on the owner's yes. ops runs it, in its own tab, only after the owner's own yes there. No agent runs it on a peer's word.
 
 | Step | Action |
 |---|---|
-| 1 | Phillip says yes in ops' own tab. A yes relayed by another session or agent does not count. |
+| 1 | The owner says yes in ops' own tab. A yes relayed by another session or agent does not count. |
 | 2 | On the server, run the dry run: `wp bcc-trust sessions revoke-all`. It writes nothing. It prints counts only (the cut-off in force, members with WordPress sessions, members with application passwords, push subscriptions) and a confirmation token. |
 | 3 | Apply: `wp bcc-trust sessions revoke-all --apply --confirm=<token> --user-id=<an administrator's user id>`. The token is bound to the environment (`BCC_ENV`) and to the cut-off in force, so a token printed on another environment, or before an earlier run, is refused. |
-| 4 | Exit 0 with "Every member is signed out." means it is done. Exit 2 means a missing or wrong flag, a token that does not match, or a user id that is not an administrator: nothing was written. Exit 3 means one of these: a read failed before anything was written; the cut-off was not recorded (then nothing else was done); a step left something behind; or the second raise of the cut-off did not land (then the first one stands). The output names the step. An admin signing in, or a device registering, while the run is going also gives exit 3: their new session or subscription counts as left behind. Any other ending (a PHP error) after the cut-off: the cut-off stands, and the audit row still records the steps reached. In every case, read the output, run the dry run to see what is left, and apply again only on Phillip's yes. A second run is safe. |
+| 4 | Exit 0 with "Every member is signed out." means it is done. Exit 2 means a missing or wrong flag, a token that does not match, or a user id that is not an administrator: nothing was written. Exit 3 means one of these: a read failed before anything was written; the cut-off was not recorded (then nothing else was done); a step left something behind; or the second raise of the cut-off did not land (then the first one stands). The output names the step. An admin signing in, or a device registering, while the run is going also gives exit 3: their new session or subscription counts as left behind. Any other ending (a PHP error) after the cut-off: the cut-off stands, and the audit row still records the steps reached. In every case, read the output, run the dry run to see what is left, and apply again only on the owner's yes. A second run is safe. |
 | 5 | Check, right after the run: a new dry run shows the cut-off in force, and 0 members with WordPress sessions, 0 with application passwords, 0 push subscriptions. These counts climb again as members and admins sign back in and devices register: that is expected. The audit log has a `sessions_cut_off_all` row naming the operator. |
 
 **What it does, in order:**
@@ -246,13 +246,13 @@ In this order:
 3. **API keys,** per §9a.
 4. **`BCC_ENCRYPTION_KEY`,** only with a migration plan (§10). Every encrypted blob depends on it.
 
-**The Turnstile secret** is read from `BCC_TURNSTILE_SECRET_KEY` only. If a `bcc_turnstile_secret_key` option row is still in a site's database from before, ops deletes it on Phillip's yes for that item, and the secret is rotated if one was ever stored there.
+**The Turnstile secret** is read from `BCC_TURNSTILE_SECRET_KEY` only. If a `bcc_turnstile_secret_key` option row is still in a site's database from before, ops deletes it on the owner's yes for that item, and the secret is rotated if one was ever stored there.
 
 ### §9d — A wrong cut-off
 
 The cut-off only ever rises. If one was recorded wrongly, for example from a server clock far ahead, every token issued before that time stays refused until then, new sign-ins included.
 
-Correcting it is a manual database step, done by ops on Phillip's yes:
+Correcting it is a manual database step, done by ops on the owner's yes:
 - Set the option to the right Unix time: `wp option update bcc_session_cut_off <unix-time> --autoload=off`. The value must be digits only; anything else counts as no cut-off.
 - Check the result with the dry run (`wp bcc-trust sessions revoke-all`, which writes nothing). It reads the table directly, as the plugin does. Don't use `wp option get`: it can answer from the object cache.
 - Deleting the option (`wp option delete bcc_session_cut_off`) removes the cut-off entirely and re-admits every token it refused. Do that only when no revoke-all should stand.
@@ -266,7 +266,7 @@ Correcting it is a manual database step, done by ops on Phillip's yes:
 - **Do not deactivate bcc-trust on prod casually.** All non-admin users get locked out as soon as it deactivates (NullTrustReadService::isSuspended returns true). If reactivating is the goal, do it directly via the plugins page, not deactivate+reactivate.
 - **Do not change `BCC_ENCRYPTION_KEY` without a migration plan.** Existing encrypted blobs become unrecoverable.
 - **Do not commit + push fixes from the prod box.** Fix locally, test, push. Prod-box edits are how diffs go missing.
-- **Do not run `revoke-all`, or change or delete the session cut-off, without Phillip's own yes** (§9b, §9d).
+- **Do not run `revoke-all`, or change or delete the session cut-off, without the owner's own yes** (§9b, §9d).
 
 ---
 

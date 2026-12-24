@@ -166,8 +166,7 @@ cache **anonymous** GETs of the public read endpoints:
     **This is not automatic — LSCWP only varies on login cookies, and JWT
     auth sets none.** The 2026-07 staging/prod environments shipped LSCache
     without this exclusion and served cached anonymous payloads to logged-in
-    API calls for the full TTL (found + fixed 2026-07-13, see the closed bug
-    in [TODO.md](TODO.md)). Concrete implementation — add this marked block
+    API calls for the full TTL (found + fixed 2026-07-13). Concrete implementation — add this marked block
     to the environment's `.htaccess`, ABOVE the plugin-managed
     `# BEGIN LSCACHE` section (the plugin rewrites only its own marker
     blocks, so a custom block placed outside survives settings saves —
@@ -205,7 +204,7 @@ cache **anonymous** GETs of the public read endpoints:
       second call HIT; same URL **with** `Authorization: Bearer <any value>`
       → must never HIT and must return the viewer-aware body.
       **Production freeze (2026-07-19): do not access, modify, deploy to,
-      purge, test, or configure production until Phillip explicitly
+      purge, test, or configure production until the owner explicitly
       authorizes the production phase. The probe refuses the production
       hostname by design; probing prod belongs to that later phase.**
 - [ ] **Public TTL trap (P1 — silent staleness).** LSCWP's default
@@ -222,7 +221,7 @@ cache **anonymous** GETs of the public read endpoints:
       optm-css_min 0; wp litespeed-option set optm-js_min 0`. After any option
       change: `wp litespeed-purge all`.
 - [ ] **Object cache:** Redis is NOT offered on Hostinger shared plans (VPS/
-      Agency only — see `capacity-model.md`); the shared-tier substitute is
+      Agency only); the shared-tier substitute is
       **LSMCD** (LiteSpeed Memcached) via LSCWP → Cache → Object → Test. If
       enabled, turn on **Purge All on Upgrade** (or purge in the deploy step),
       else a stale cached `bcc_trust_schema_version` re-runs the ~200-query

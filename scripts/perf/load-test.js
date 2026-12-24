@@ -1,7 +1,7 @@
 // k6 performance harness for the BCC hot-path REST endpoints (bcc/v1).
 // LOCAL-ONLY by default: refuses any host other than
 // blue-collar-crypto-custom.local / localhost / 127.0.0.1 unless
-// -e ALLOW_NON_LOCAL=1 is passed (staging re-run — see docs/TODO.md).
+// -e ALLOW_NON_LOCAL=1 is passed (see docs/capacity-model.md).
 //
 // Run from repo root (results are written relative to CWD):
 //   k6 run scripts/perf/load-test.js                                        # smoke (default): 1 VU, one pass, checks
@@ -57,7 +57,7 @@ const isLocal = targetHost !== null && LOCAL_HOSTS.includes(targetHost);
 if (!isLocal && __ENV.ALLOW_NON_LOCAL !== '1') {
   exec.test.abort(
     `Refusing non-local target "${targetHost}". Allowed hosts: ${LOCAL_HOSTS.join(', ')}. ` +
-    'Pass -e ALLOW_NON_LOCAL=1 only for a provisioned staging box (docs/TODO.md).'
+    'Pass -e ALLOW_NON_LOCAL=1 only for a provisioned test machine (docs/capacity-model.md).'
   );
 }
 if (SCENARIO === 'authed' && !__ENV.BEARER && (!__ENV.AUTH_IDENTIFIER || !__ENV.AUTH_PASSWORD)) {
@@ -298,7 +298,7 @@ export function smokePass(data) {
 }
 
 // 1 VU sequential round-robin = the warm-cache methodology of the recorded
-// baseline (docs/capacity-model.md "Measured baseline").
+// baseline.
 export function baselinePass(data) {
   for (const key of ANON_KEYS) { hitEndpoint(key, data); sleep(0.5); }
 }
@@ -338,8 +338,7 @@ export function authedPass(data) {
 
 // Byte-compatible with the pre-harness 13-line script — the recorded
 // baseline and the staging/Redis methodology depend on this exact shape.
-// Two opt-ins for the edge-cache-miss regime (2026-07-15, capacity-model
-// "Still unmeasured" §3): -e CACHE_BUST=1 appends a per-request unique
+// Two opt-ins for the edge-cache-miss regime (2026-07-15): -e CACHE_BUST=1 appends a per-request unique
 // param so EVERY request misses the LiteSpeed edge and hits origin PHP
 // (forced-miss / stampede shape); the lsc_* counters split responses by
 // the x-litespeed-cache header so TTL-roll runs can report hit ratio.

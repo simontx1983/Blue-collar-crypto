@@ -455,7 +455,7 @@ distinction from clawback: bad-judgment attestors gradually lose
 
    This collapses two failure modes at once: it removes the
    public stigma that would chill attestation supply, AND it
-   removes "@phillip's only got 0.62, why should I listen to him?"
+   removes "@example's only got 0.62, why should I listen to him?"
    as a debate-shutdown tactic — the number is simply not visible
    for anyone to weaponize.
 
@@ -796,7 +796,7 @@ Layout (desktop):
 ┌───────────────────────────────────────────────┬────────────────┐
 │  TRUST EVENTS (primary column)                │  LAYER 0       │
 │                                                │  CULTURE RAIL  │
-│  • @phillip backed Aera Labs · 2h             │                │
+│  • @example backed Aera Labs · 2h             │                │
 │    [linked context: 3 supporting posts]       │  • new posts   │
 │                                                │  • trending    │
 │  • 5 operators vouched for Builder-X this week │    discussions │
@@ -893,9 +893,9 @@ Trust events are first-class push. Seven event types in the V1
 taxonomy (full schema + recipient rules + Phase 1 vs Phase 1.5
 sequencing locked in `docs/api-contract-v1.md` §J.7):
 
-- `attestation_vouch_received` — "@phillip vouched for you"
+- `attestation_vouch_received` — "@example vouched for you"
 - `attestation_stand_behind_received` — "@marcus is backing you"
-- `attestation_revoked` — "@phillip revoked their vouch"
+- `attestation_revoked` — "@example revoked their vouch"
 - `attestation_reaffirmed` — "@marcus reaffirmed backing you"
 - `stand_behind_renewal_nudge` — self-only soft renewal nudge driven
   by §J.1 long-term graph health refinements

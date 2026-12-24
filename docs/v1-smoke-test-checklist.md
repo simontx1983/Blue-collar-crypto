@@ -205,7 +205,7 @@ Logged in as User A. Visit `/u/<userA-handle>`.
   file-style header: JOINED date, FILE no., reputation block, GOOD
   STANDING chip, rank chip. (The earlier Living Header spec —
   streak-flame, today's-impact line, comparison line — was not
-  rendered as of 2026-06-11; flag for Phillip to confirm the drop
+  rendered as of 2026-06-11; flag for the owner to confirm the drop
   is intentional.)
 - [ ] **4.2** **Rank progress strip:** shows current rank + next-rank
   progress bar with "X reviews to go" copy (only on own profile).
@@ -512,7 +512,7 @@ gaps. Mark them OK so future-you doesn't re-litigate.
 - [ ] **14.9** **Member self-dispute FE pending #12.** Backend is live
   (`can_open_dispute` + `negative_signals` on member cards, §7.7); the
   `/u/<handle>` filing affordance + the member `under_review`/`disputed`
-  signal rendering ship with Tia's feed/identity redesign (#12).
+  signal rendering ship with the feed/identity redesign (#12).
 - [ ] **14.10** **`is_claim_verified` per-page "✓ Verified Operator"
   badge pending #12.** Verified-search **ranking** is live (§1.6.1); the
   FE consuming `is_claim_verified` on search rows + cards to render the
