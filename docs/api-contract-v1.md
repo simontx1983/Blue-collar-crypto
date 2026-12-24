@@ -10986,7 +10986,7 @@ Ships with bcc-core #256 and bcc-trust #1124. No new route, field or error code.
 - **What the field reports:** the level the member's next post gets. A member who never chose one now sees their profile's level; before, the field said `members`.
 - **When the server can't read the setting** while posting, nothing is posted, and the composer gets the existing `bcc_unavailable`, so the member can try again.
 - **Existing posts** keep the level they were posted with.
-- **Clients:** nothing to change.
+- **Clients:** no code change is needed. Text beside the setting that says posting updates it is out of date.
 
 ### v1.337 — 2026-12-24 — behaviour change — a post view counts only for a reader who may see the post
 
