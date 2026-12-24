@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.337 · 2026-12-24 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.342 · 2026-12-24 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1122,7 +1122,7 @@ The full member view-model. Returned by `GET /users/:handle` and embedded everyw
 
 - `is_self: false`
 - `progression`, `capabilities`, `ux_helpers` are **omitted entirely** (not even `null`). They are own-only.
-- `privacy` block reduced to `{ watching_hidden, reviews_hidden, ... }` reflecting what the viewer can see, not what's set.
+- `privacy` is **absent** *(v1.339)*: the switch settings are the member's own. What they do is in the other fields, and `tabs[].hidden` says which tabs are private.
 - `permissions.can_follow` becomes meaningful (`allowed: true` if the viewer can watch this user as a member card).
 - `permissions.can_message` (v1.53) mirrors the DM write gates exactly — it runs the same messaging-policy evaluator as `POST /me/conversations` (mutual block, recipient `chat_enabled`, friends-only, sender suspension/ban). It was previously a bare chat-enabled probe, so a friends-only or mutually-blocked recipient rendered an enabled Message button that always failed on submit. `unlock_hint` may be non-null on this surface (e.g. the friends-only copy) and `allowed` is stricter. The mutual-block and DMs-off cases remain indistinguishable to the client.
 
@@ -1172,6 +1172,10 @@ The full member view-model. Returned by `GET /users/:handle` and embedded everyw
 - Hidden privacy fields (per `privacy.*_hidden: true`) cause the corresponding sections in `counts`, `wallets`, etc. to either be omitted or zeroed depending on the viewer's relationship — server decides, client doesn't.
 - **Secret pages in the counts *(v1.230, F-571)*:** on a single member's view (this `User`, and that member's `MemberSummary.engagement`), `counts.reviews_written` and `counts.disputes_signed` leave out the SECRET pages this viewer may not see, by the same rule as `/users/:handle/reviews` and `/disputes`. So the secret-page part of a count agrees with its list. The member and site admins see the full count. When the pages' privacy cannot be read, or the member has more than 100 secret pages, both counts are `0` for that viewer. *(v1.242)* The member profile's own counts (`GET /users/:handle`) follow this rule, and so do member cards built in batches, for their viewer: the directory, followers and watchers, the viewer's watching list (`/me/watching`), group rosters and join requests, suggestions, the feed cold start, and review and reply authors. For a batch, the viewer's own card and site admins see the full counts. When the pages' privacy cannot be read, or the members of one batch together have more than 100 secret pages, that count is `0` on every card in the batch except the viewer's own; the list itself never fails over it. `reviews_written` still counts every active vote, as before, so it can exceed the Reviews list's `total` by moderation-hidden reviews.
 - **`joined_at` for other viewers *(since v1.238, R12)*:** the member themselves receives the exact time. Every other viewer, anonymous included, receives the **first of the month at `00:00:00Z`** (e.g. `2026-01-12T09:41:07Z` → `2026-01-01T00:00:00Z`), so neither the payload nor a page built from it carries the day or the time. The same holds for `MemberSummary.joined_at` wherever it appears (review and reply authors, group request and invite items, rosters, member cards). `""` (unknown) is unchanged. Admin routes keep the stored value.
+- **The basics of a listed member *(v1.341)*:** three lists show a member even when the viewer may not open that member's profile (its privacy level, a suspended or banned account, a block in either direction): a review's `author` (`GET /entities/:target_kind/:target_id/reviews`), a community's member list (`GET /groups/:id/members`), and its join requests and open invitations (`GET /me/groups/:id/requests`, `…/invites`). There the `MemberSummary` carries the basics only:
+  - **Filled:** `id`, `handle`, `display_name`, `avatar_url`, `reputation_tier`, `reputation_tier_label`, `member_state`, `rank_label`, `current_rank_label`, `is_in_good_standing`, `trust_score`.
+  - **Empty, same keys and types:** `cover_photo_url` `null`, `joined_at` `""`, `flags` `[]`, `primary_hall` `null`, the follower, following and owned-page counts and every `engagement` count `0`, every `owned_pages_by_type` bucket `0`, and `verifications` `false` / `null` / `0`.
+  - The member themselves and site admins receive the full summary. A visibility check that can't be read gives the basics. Clients can't tell an empty field from a zero and should not try.
 - `cover_photo_url` is `null` when no custom cover photo is set; the frontend renders a default treatment in that case. URL is absolute (per §1.7) and points at PeepSo's stored cover image. Self-edits go through `PATCH /me/profile/cover` (multipart upload) — see §V2 Phase 2 endpoints.
 - `cover_photo_position` is `{x, y}` percentages (0–100) for the CSS `object-position` of the cover crop. Defaults to `{x: 50, y: 50}` (center). Self-edits go through `PATCH /me/profile/cover/position`.
 
@@ -1662,21 +1666,16 @@ Member-target rows (v1.48): `page_id` is the member's **self-page id** (`MemberS
 ```json
 "body": {
   "card_count": 5,
-  "summary_text": "Simon started watching 5 cards",
-  "top_cards": [
-    { "...": "summary Card view-model, max 3" }
-  ],
-  "more_count": 2,
-  "batch_id": "batch_abc123",
-  "frozen": true
+  "more_count": 2
 }
 ```
 
 **Rules (§C3):**
 - Batches close after exactly **10 minutes of watch inactivity**. At close, the server emits exactly one `watch_batch` FeedItem. (Pre-existing `peepso_activities` rows authored before the rename carry the legacy `act_module_id` value `pull_batch`; the bcc-core normalizer maps them to the canonical `watch_batch` post_kind on read.)
-- `top_cards` contains a **maximum of 3** summary Card view-models. If the batch has more than 3 cards, `more_count = card_count - 3` (always, never paginated, never expandable in V1).
-- `frozen: true` is always true once posted. There is no other value in V1.
-- If the user later stops watching cards in this batch, the batch post does NOT update. `card_count`, `top_cards`, `more_count` reflect the batch at the moment of posting.
+- The post says **how many** cards, never which ones *(v1.339)*. `more_count = card_count - 3`, or `0` for a batch of 3 or fewer. The client writes the sentence from `card_count`.
+- **It follows the author's "Hide my watchlist" switch** (`watching_hidden`, v1.339). While the switch is on, only the author and site admins get the post. For everybody else it is left out of every feed and of the profile's `live_shift`, and its own page, its thread, a reaction, a report and a repost answer as for a post that does not exist, and a view of it is not counted (taking back one's own reaction still works). A quote of it stays, without the original. The rule is applied on every read, so older posts come back when the switch goes off. If the switch cannot be read, these posts are withheld and the rest of the page is not affected.
+- **No post is made when the switch is on at the moment the batch closes,** and those watches are not posted later. The switch is asked once, at that moment: a member who turns it off before then does get the post, with the number of cards.
+- If the user later stops watching cards in this batch, the batch post does NOT update. `card_count` and `more_count` reflect the batch at the moment of posting.
 - The watchlist UI (separate from the feed) reflects unfollows immediately. Feed and watchlist are not synchronized after the post.
 
 **3.3.4 `dispute_signed`** — D2 dispute signing:
@@ -1925,17 +1924,17 @@ FeedItem) plus a `status` field:
 - `handle` — the mentionee's BCC handle at *response time*. Frontends route to `/u/:handle` for the link target. Re-resolved per-response so a handle change shows up after the mention was emitted.
 - `display_name` — the mentionee's display name at *response time*. Re-rendered (not the literal `(<name>)` token captured at write-time) so a renamed user reads correctly in old posts.
 - `avatar_url` — for hovercard / popover usage. Frontends MAY display.
-- `range` — `[start, end]` offsets, in UTF-16 code units (what JavaScript's `substring` counts), into the **body text as sent** (`status.body.text`, `photo.body.caption`, `gif.body.caption`, or `Comment.body`), before any client-side formatting. "Raw" in the invariant below means this text. *(changed in v1.312 — was: byte offsets into the raw stored body text.)* End-exclusive (`text.substring(start, end)` == the wire-format token `@peepso_user_<id>(name)`).
+- `range` — `[start, end]` offsets, in UTF-16 code units (what JavaScript's `substring` counts), into the **body text as sent** (`status.body.text`, `photo.body.caption`, `gif.body.caption`, or `Comment.body`), before any client-side formatting. "Raw" in the invariant below means this text. *(changed in v1.312 — was: byte offsets into the raw stored body text.)* End-exclusive (`text.substring(start, end)` == the wire-format token `@peepso_user_<id>(name)`). *(v1.338)* The name in the token that is sent is the member's `handle`, for every member, and `member-<id>` when the member has no handle or could not be read; it is not the name stored in the text. Clients render `display_name`, never the token.
 
 **§3.3.12 INVARIANT — range offsets are authoritative against RAW stored content, never post-render content.**
 
-The wire format on disk is PeepSo's mention shortcode `@peepso_user_<id>(<name>)`. Frontends overlay `mentions[]` on top of the raw text — they MUST NOT first apply markdown/emoji/embed/contentEditable transforms before slicing on `range`. Future formatting layers (markdown post-processing, emoji shortcode replacement, rich embed insertion, link autodetection, contentEditable upgrades) MUST not shift these offsets — they apply *around* the mention spans, not through them. If a future layer needs offsets-against-rendered-content, it MUST emit a separate `rendered_mentions[]` block; the canonical `mentions[]` always references offsets in the text as sent (the stored text, except for a [deleted member's mention](#deleted-member-mention), v1.336).
+The wire format on disk is PeepSo's mention shortcode `@peepso_user_<id>(<name>)`. Frontends overlay `mentions[]` on top of the raw text — they MUST NOT first apply markdown/emoji/embed/contentEditable transforms before slicing on `range`. Future formatting layers (markdown post-processing, emoji shortcode replacement, rich embed insertion, link autodetection, contentEditable upgrades) MUST not shift these offsets — they apply *around* the mention spans, not through them. If a future layer needs offsets-against-rendered-content, it MUST emit a separate `rendered_mentions[]` block; the canonical `mentions[]` always references offsets in the text as sent (v1.338: the stored text with the handle in each token, and, v1.336, with a [deleted member's mention](#deleted-member-mention) as words).
 
 **Render contract:**
 
 - A frontend rendering raw text + `mentions[]` walks the text, slices at each `range`, and replaces the slice with `<Link href="/u/${handle}">@${display_name}</Link>` (or equivalent platform-specific affordance — native iOS/Android tap targets, hovercard popovers, etc.).
 - The `@peepso_user_<id>(name)` wire token MUST NOT be rendered as-is; it is a server-side write-format only. A response missing `mentions[]` for content that contains the token is a server bug, except in the unreadable case below — clients MAY render the literal token rather than parse it themselves.
-- <a id="deleted-member-mention"></a>*(v1.336)* **A member whose account no longer exists.** The server puts the plain words `Deleted member` in place of that token in the text it sends: no `@`, and no entry in `mentions[]`, so clients show the words without a link. The ranges of the other mentions count in that sent text. Only an account that no longer exists reads this way: a suspended, hidden or blocked member's mention is unchanged. When the server cannot tell, the token stays in the text without an entry.
+- <a id="deleted-member-mention"></a>*(v1.336)* **A member whose account no longer exists.** The server puts the plain words `Deleted member` in place of that token in the text it sends: no `@`, and no entry in `mentions[]`, so clients show the words without a link. The ranges of the other mentions count in that sent text. Only an account that no longer exists reads this way: a suspended, hidden or blocked member's mention is unchanged. When the server cannot tell, the token stays in the text without an entry, *(v1.338)* as `@peepso_user_<id>(member-<id>)`.
 - Mentions outside the body's text field (e.g., a photo post with no caption) MUST emit `mentions: []` for shape stability.
 
 **Server-side enforcement (write-time):**
@@ -2944,6 +2943,7 @@ Personalized "who to follow" recommender. **Relevance/affinity-based, NOT popula
   - *(v1.61, additive)* `mutual_follows` rows may carry `suggestion_reason.avatars` — up to 3 `{ "handle": string, "avatar_url": string }` sampled mutual connections (`getSecondDegreeCandidatesWithSamples`) so the row can render avatar chips beside the count. Absent for other codes and on older backends; consumers treat missing as empty.
 - **Scoring (affinity only):** `W_RECIP·followsViewer + W_MUTUAL·min(mutualFollows, MUTUAL_CAP) + W_HALL·sharedHalls + W_NFT·sharedOtherGroups`, where `sharedOtherGroups` counts every shared group that is not a Hall (holder, delegator and member-made groups). Weights are server constants (tunable). **No popularity/trust term participates in ranking.** *(v1.307)* On-chain validator backing is no longer a term.
 - **Exclusions (security-sensitive):** self; already-following (**exact, whatever the size of the viewer's follow graph**, v1.146: checked over the final candidates, so a viewer following more than 200 members is never suggested one of them); caution/risky reputation tier; active suspensions; mutual blocks (either direction); and any candidate who hid their watching graph (`watching_hidden`). *(v1.218, F-454)* When the caution/risky list (with no usable last-good copy) or either block list cannot be read, the route answers `items: []`: no suggestions rather than suggestions without those exclusions.
+- **Hidden watchlists (v1.342):** `mutual_follows` counts only through members the viewer watches who show their watchlist. One with `watching_hidden` on is not in the number in `label`, not in `avatars`, and suggests nobody. If those switches cannot be read, no row has this reason; the other sources go on.
 - **Visibility (v1.168):** suggestions are discovery, so they apply the member directory's rule (PeepSo's privacy-aware user search; admins see everyone, as on the profile gate): a member is never suggested, nor shown in a `mutual_follows` reason's `avatars`, unless that rule admits the viewer. The rule covers profile visibility, banned or unvalidated accounts, blocks in either direction, and `hide_from_search`. It is applied before the cut, on the scored candidates and on the cold-start top-up, so a hidden member never takes a slot. A response may hold fewer than `limit` items. No shape change.
 - **Cold-start fallback:** when fewer than `limit` candidates survive scoring + exclusions (the dominant empty-graph case), the response tops up from the same civic recent-operators source the cold-start feed uses (recency + stable daily shuffle, NOT ranked), with `suggestion_reason: null`.
 - **Errors:** `bcc_unauthorized` (anonymous) · `bcc_rate_limited` 429 *(v1.333)*, answered `no-store`
@@ -3019,7 +3019,7 @@ Paginated directory of human members. Sibling to §4.9 `/cards` (entity-card dir
 - **Auth:** Anonymous OR Bearer (privacy-filtered — `real_name_hidden` honored)
 - **Exclusions** *(v1.112, behaviour change)*: **suspended members are not listed and are not counted**, so `pagination.total` and the page rows both drop them. Two exemptions, matching the profile gate exactly so a row and its profile can never disagree: a **site admin** (`manage_options`) sees everyone, and a viewer always sees **themselves**. A member with no trust record is **not** suspended and stays listed. *Since v1.222* `type_counts` goes through the same filter as the rows (see its field rule); before, it was one global count.
   - ⚠ This does **not** extend to wp-admin's Users screen or any other plain `WP_User_Query`; the exclusion is scoped to the member-directory and PeepSo search paths, so an administrator can still find a suspended account.
-- **Query:** `page` (1-indexed, default 1), `per_page` (default 20, max 50), `q` (optional — bounded to 64 chars, matched against the **display name** and the **@handle** (`bcc_handle`) only, as a substring; a leading `@` is ignored; a search matches at most the first 1000 members per field. Since v1.110 it never matches `user_login` (a login match on this anonymous route confirmed that a login name exists) or `user_nicename` (derived from the login), for any caller. Email is never matched.), `type` (optional — one of `validator | project | nft | dao`; restricts results to users with ≥1 owned page of that canonical type, intersecting with `q` when both are present), `mentors` (optional bool — *v1.62, Rank Phase 7 spec §21.4*; restricts results to **actively listed mentors**: explicit `mentor_opt_in` AND the live `list_as_mentor` capability (Veteran AND Trusted+ AND not suspended AND not in Rank recovery), composed at read time via `MentorListingService::activeMentorIds`; intersects (AND) with the other filter axes), `verified[]` (optional array — *documented v1.64, shipped earlier*; each ∈ `x | github | wallet`; **AND semantics** — every listed provider must be verified for the member to match; intersects with the other filter axes)
+- **Query:** `page` (1-indexed, default 1), `per_page` (default 20, max 50), `q` (optional — bounded to 64 chars, matched against the **display name** and the **@handle** (`bcc_handle`) only, as a substring; a leading `@` is ignored; a search matches at most the first 1000 members per field. Since v1.110 it never matches `user_login` (a login match on this anonymous route confirmed that a login name exists) or `user_nicename` (derived from the login), for any caller. Email is never matched.), `type` (optional — one of `validator | project | nft | dao`; restricts results to users with ≥1 owned page of that canonical type, intersecting with `q` when both are present), `mentors` (optional bool — *v1.62, Rank Phase 7 spec §21.4*; restricts results to **actively listed mentors**: explicit `mentor_opt_in` AND the live `list_as_mentor` capability (Veteran AND Trusted+ AND not suspended AND not in Rank recovery), composed at read time via `MentorListingService::activeMentorIds`; intersects (AND) with the other filter axes), `verified[]` (optional array — *documented v1.64, shipped earlier*; each ∈ `x | github | wallet`; **AND semantics** — every listed provider must be verified for the member to match; intersects with the other filter axes. *v1.341:* a member who switched their Verifications section off matches no `verified` filter, for any viewer, themselves and site admins included; `pagination.total` counts exactly the members listed, and the list is empty when the switch can't be read)
 - **Response 200:**
   ```json
   {
@@ -4172,7 +4172,7 @@ Withdraw one's own pending request. **200:** `{ "status": "none", "group_id": 42
 Owner / manager / site admin: the group's pending requests, newest first.
 
 - **Query:** `offset` (default 0), `limit` (default 24, max 100).
-- **Response 200:** `{ "items": [ UserSummary + { "requested_at": "<iso8601 UTC>" } ], "pagination": { "offset", "limit", "total", "has_more" } }` — same `UserSummary` shape as `GET /groups/:id/members`.
+- **Response 200:** `{ "items": [ UserSummary + { "requested_at": "<iso8601 UTC>" } ], "pagination": { "offset", "limit", "total", "has_more" } }` — same `UserSummary` shape as `GET /groups/:id/members`. Everyone waiting is listed with handle, name, picture and date; *(v1.341)* a person whose profile this viewer may not open carries the basics (§3.1).
 - **Errors:** 403 not an owner/manager/site admin; 404; `bcc_unavailable` 503 when the list cannot be read (never an empty list).
 
 #### `POST /bcc/v1/me/groups/:id/requests/:user_id/approve`
@@ -4185,7 +4185,7 @@ Owner / manager / site admin. Silent (D2): the requester is not notified; the re
 
 #### `GET /bcc/v1/me/groups/:id/invites`
 
-Owner / manager / site admin: the group's outstanding invitations, newest first. Same query and envelope as `GET …/requests`, each item carrying `invited_at` instead of `requested_at`.
+Owner / manager / site admin: the group's outstanding invitations, newest first. Same query and envelope as `GET …/requests`, each item carrying `invited_at` instead of `requested_at`, with the same rule for the person's fields.
 
 #### `POST /bcc/v1/me/groups/:id/invites`
 
@@ -5671,7 +5671,7 @@ Profile-wide visibility + post-on-my-wall default + birthday-year toggle.
   - `hide_birthday_year` → `peepso_hide_birthday_year` user_meta, "1"/"0".
   - `hide_online` *(documented v1.64 — shipped earlier)* → `peepso_hide_online_status` user_meta, "1"/"0" — PeepSo's presence indicators treat "1" as "hide the green dot".
   - `hide_from_search` *(documented v1.64 — shipped earlier)* → `peepso_is_hide_profile_from_user_listing` user_meta, "1"/"0" — "1" excludes the user from directory + member search (direct profile links still work). **Since v1.133 (F-257) this is THE one hidden-from-search flag:** `/me/privacy`'s `discovery_optout` is an alias that reads and writes it, so the two always agree. *(Since v1.235, F-519)* Directory and member search exclude the user when ANY stored row of this key reads as on: `1`, `true`, `on` or `yes`, in any case. The strictest row wins. BCC itself writes only `"1"`/`"0"`. The legacy `bcc_privacy_discovery_optout` counts only until the F-257 fold has completed, as before. Its old rows stay in place, so reading them afterwards would hide again a member who has since turned visibility back on.
-  - `default_post_audience` *(documented v1.64 — shipped earlier; `friends` added v1.121)* → `peepso_last_used_post_privacy` user_meta (int 10/20/30/40 ↔ public/members/friends/private) — defaults PeepSo's audience picker; PeepSo itself overwrites it on every post, so this is a default, not a lock. ⚠ The column is not a validated enum, so a value with no token at all is reported as `members`.
+  - `default_post_audience` *(documented v1.64 — shipped earlier; `friends` added v1.121)* → `peepso_last_used_post_privacy` user_meta (int 10/20/30/40 ↔ public/members/friends/private) — the level a new text post, repost, photo or GIF on the member's own profile gets *(v1.340: photos and GIFs too)*. Posts in a community follow the community's rules instead. *(v1.340)* Only this field changes the setting; posting never does. *(v1.340)* The answer is the level the member's next such post gets: a member who never chose one gets their profile's level (`profile_visibility`), a stored number between two levels counts as the stricter one, and a stored value that is no level, or one that can't be read right now, as `private`.
   - `show_groups_on_profile` *(v1.127 — F-270)* -> `bcc_show_groups_on_profile` user_meta, "1"/"0". Read/write bool. **⚠ ABSENT MEANS `true`.** The default preserves the pre-F-270 behaviour, so an account that has never touched the setting keeps listing its groups; only an explicit falsey value hides them. This is the only *permissive* default among the privacy prefs here.
     - ⚠⚠ *v1.NEXT (F-270):* **ABSENT AND UNREADABLE ARE DIFFERENT ANSWERS.** Absent means `true`, as above. A read that could not be TRUSTED reports **`false`** — the same answer the profile gate is giving at that moment, so the switch cannot claim the groups are listed while they are being withheld. The field is read through the gate's own reader (as `hide_from_search` and `hidden_hall_ids` are) and applies the **strictest stored row**: with several rows for the key, any row not reading as on reports `false`.
   - `hidden_hall_ids` *(v1.181 — F-341 PR 3)* → `bcc_hidden_hall_ids` user_meta, a **list of group ids** (not a bool). Read/write. The individual Halls the owner has hidden from their profile while the Halls **section** stays shown. **Absent or `[]` means nothing is hidden**, the same permissive default as the rest of F-341, so no existing profile changes until its owner opts out.
@@ -7981,7 +7981,8 @@ Paginated group roster. Offset-paginated (stable-ordered by role + joined_at).
 - **`card`** *(v1.251, additive)*: the member `Card` (§3.2, `card_kind: "member"`) that `GET /members` shows for the same member and viewer. It comes from the same builder and the same batched reads, and carries the directory's `is_mentor: true` on actively listed mentors (absent otherwise, as there).
   - The key is always present. It is `null` when the directory would not show this viewer that member: a profile private to the viewer, a suspended or banned account, or a block in either direction (`ProfileAccess::filterVisible`; `hide_from_search` does not apply, as for the roster). It is also `null` when the card could not be built; that item keeps its other fields and the rest of the page is unaffected.
   - The roster still shows every tile it showed before: to this group's owner and managers, to site admins, and on `closed`/`secret` rosters. Those tiles carry a card only where the directory would show one.
-  - `role`, `role_label`, the `MemberSummary` fields and `members_visible` are unchanged. Clients that render a card fall back to the tile when `card` is `null` or absent.
+  - `role`, `role_label` and `members_visible` are the same with or without a card. Clients that render a card fall back to the tile when `card` is `null` or absent.
+  - *(v1.341)* The `MemberSummary` fields of a member whose profile this viewer may not open are **the basics** (§3.1), by the same check as `card`.
   - The cards add batched reads per page, never one per member.
 - **Errors:** `bcc_invalid_request` 400 · `bcc_not_found` 404 (missing or secret-non-member) · `bcc_permission_denied` 403 (closed/secret non-member)
 - **Cache:** anon (open) → `public, max-age=300`; authed → `private, no-store` + `Vary`; denials → `private, no-store`.
@@ -8041,14 +8042,14 @@ Single Hall detail (auth-optional). Every key of a `/halls` directory row except
 
 Reviews-tab data plane for entity profiles AND member profiles (v1.48) — reviews filed **against** this target (by `votes.page_id`). Page-paginated. Auth-optional (public trust signal).
 
-- **Auth:** Anonymous OR Bearer (identical row set).
+- **Auth:** Anonymous OR Bearer (identical row set; an `author`'s fields follow the viewer, see below).
 - **Path:** `target_kind` ∈ `validator_card|project_card|creator_card|user_profile` · `target_id` (int > 0). For entity kinds, `target_id` is the page's `wp_post.ID`. For `user_profile` (v1.48), `target_id` is the **raw user id**, translated server-side to the member's self-page (`MemberSelfPageService::selfPageId`) — the same bridge the write path (`POST /posts kind=review target_kind=user_profile`) uses. Received member reviews are **public** and deliberately NOT governed by the subject's `reviews_hidden` privacy flag (that flag governs only the written list on `/users/:handle/reviews`) — locked 2026-07-22. ⚠ *(v1.168)* "Public" means `reviews_hidden` does not apply; the member's **profile** gate does. If their `profile_visibility` does not admit this viewer, or the account is suspended, the route answers `bcc_forbidden` **403** with `error.data.reason: "profile_private"`, asked about the raw user id before the self-page translation. Card kinds are not gated by a member's profile; a SECRET page is, as described under Response.
 - **Query:** `page` (default 1) · `per_page` (default 20, max 50)
 - **Response 200:**
   ```json
   { "items": [ { "id": 88, "grade": "A", "text": "Reliable validator.", "posted_at_label": "3 days ago", "author": { "...": "MemberSummary (§3.1)" }, "reply": null, "permissions": { "can_reply": { "allowed": true, "unlock_hint": null, "reason_code": null } } } ], "pagination": { "page": 1, "per_page": 20, "total": 12, "total_pages": 1 } }
   ```
-  `grade` ∈ `A|B|C`. `author` is the full §3.1 `MemberSummary` (hydrated like `/members`; authorless rows skipped). An unknown `target_id` returns `total: 0` (no 404). A SECRET page the viewer may not see (author, site admins, members and invitees may; see `GET /cards/:type/:id`) returns exactly that empty page *(since v1.178)*, so the answer never shows the page exists.
+  `grade` ∈ `A|B|C`. `author` is the §3.1 `MemberSummary` (hydrated like `/members`; authorless rows skipped); *(v1.341)* an author whose profile this viewer may not open carries the basics (§3.1). The review itself stays public. An unknown `target_id` returns `total: 0` (no 404). A SECRET page the viewer may not see (author, site admins, members and invitees may; see `GET /cards/:type/:id`) returns exactly that empty page *(since v1.178)*, so the answer never shows the page exists.
   **Replies (v1.159, F-345).** Every row also carries:
   - `reply` — `null`, or the page's ONE public response: `{ "id": int, "body": string, "author": MemberSummary (§3.1, the same shape as the row's `author`), "posted_at": ISO-8601, "edited_at": ISO-8601|null, "feed_id": "feed_<act_id>", "permissions": {…} }`. `null` when there is none, when the reply is moderation-hidden, and when its author no longer answers for the page (hand-over, below). A reply renders only under a visible review (a hidden review is not in this list at all). `feed_id` is the report target: send its number to `POST /me/reports` as `feed_item`. It is **not a post** anywhere else: comments, reactions, stoke, helpful marks, `DELETE /feed/{id}`, the view beacon and owner analytics answer `bcc_not_found` 404 for it.
   - `reply.permissions` — what the **viewer** may do with this reply, so clients never derive it. Each is `{allowed, unlock_hint, reason_code}`:
@@ -10710,9 +10711,9 @@ Retroactive: when a user crosses a threshold, the unlock applies to all past con
 
 ### 5.4 §C3 — watch batching frozen
 
-Watches accumulate into a batch while the user keeps watching. The batch closes after exactly **10 minutes of watch inactivity**; at close, the server emits one `watch_batch` FeedItem (legacy kind name `watch_batch` during the §1.1.1 deprecation window). The post body shows up to **3 top cards** + "+N more" (`more_count = card_count - 3`). Once posted, the FeedItem is **frozen**: subsequent unfollows do not edit or remove the post. Watchlist UI updates immediately on unfollow; feed does not.
+Watches accumulate into a batch while the user keeps watching. The batch closes after exactly **10 minutes of watch inactivity**; at close, the server emits one `watch_batch` FeedItem (legacy kind name `watch_batch` during the §1.1.1 deprecation window). The post body carries `card_count` and `more_count` and names no card (§3.3.3); no post is made when the member hides their watchlist at that moment. Once posted, the FeedItem is **frozen**: subsequent unfollows do not edit or remove the post. Watchlist UI updates immediately on unfollow; feed does not.
 
-Server contract: `watch_batch.frozen` is always `true` in V1. The field exists for forward compatibility (V2 may introduce live batches).
+There is no `frozen` field: a batch post is always frozen.
 
 ### 5.5 `unlock_hint` usage
 
@@ -10984,6 +10985,55 @@ Ships with bcc-trust #1125. No new route, field or error code.
 - **`bcc_comment_received` (bell and push):** sent to the post's author and to the author of the comment replied to only when that member can open the post, by the same gate as `GET /feed/{id}`. Others are dropped silently, and the commenter isn't told. When the server can't check, nothing is sent. `bcc_mention` has had this rule since v1.200.
 - **Bells already in the list** stay.
 - **Clients:** nothing to change.
+
+### v1.342 — 2026-12-24 — behaviour change — suggestions count only through members who show their watchlist
+
+Ships with bcc-trust #1118 (needs bcc-core #255). No new route, field or error code.
+
+- **`GET /suggestions/users`:** the `mutual_follows` reason ("Watched by N you watch") leaves out everybody whose `watching_hidden` is on: from the number, from `avatars` and from who is suggested.
+- **Clients:** nothing to change.
+
+### v1.341 — 2026-12-24 — behaviour change — a listed member's details follow their profile's visibility
+
+Ships with bcc-trust #1122. No new route, field or error code.
+
+- **Three lists** (`GET /entities/:target_kind/:target_id/reviews`, `GET /groups/:id/members`, and `GET /me/groups/:id/requests` with `…/invites`) keep listing everyone they listed. A person whose profile the viewer may not open carries the basics (§3.1): id, handle, name, picture, tier, rank, standing and score. The other `MemberSummary` fields are empty, under the same keys and types.
+- **`GET /members?verified=…`** lists only members who show their Verifications section, for every viewer, and `pagination.total` counts exactly them.
+- **Unchanged:** the reviews, the order, `total` of the three lists, `card`, `role`, `requested_at` and `invited_at`.
+- **Clients:** nothing to change.
+
+### v1.340 — 2026-12-24 — behaviour change — photo and GIF posts follow the member's default audience
+
+Ships with bcc-core #256 and bcc-trust #1124. No new route, field or error code.
+
+- **`default_post_audience`** (`/me/profile-prefs`, §4) now also decides the level of a photo or GIF post on the member's own profile. Text posts and reposts followed it already. Posts in a community still follow the community's rules.
+- **Posting no longer changes the setting.** Only `PATCH /me/profile-prefs` does.
+- **What the field reports:** the level the member's next post gets. A member who never chose one now sees their profile's level; before, the field said `members`.
+- **When the server can't read the setting** while posting, nothing is posted, and the composer gets the existing `bcc_unavailable`, so the member can try again.
+- **Existing posts** keep the level they were posted with.
+- **Clients:** no code change is needed. Text beside the setting that says posting updates it is out of date.
+
+### v1.339 — 2026-12-24 — behaviour change, fields removed — watch posts follow the watchlist switch
+
+Ships with bcc-trust #1117. No new route, field or error code. The rules are in §3.3.3.
+
+- **`watch_batch` posts** are for their author and site admins only while the author's `watching_hidden` is on. Everybody else gets the answer for a post that does not exist. No post is made when it is on at the moment the batch closes.
+- **Removed from a `watch_batch` body:** `top_cards` and `batch_id`. It holds `card_count` and `more_count`.
+- **Removed from `GET /users/:handle` for everybody but the member:** `privacy` (§3.1). `tabs[].hidden` is unchanged.
+- **Documentation only:** `summary_text` and `frozen` leave the `watch_batch` body. The server never sent them.
+- **Clients:** nothing to change. The website reads none of these fields; its `MemberProfile.privacy` type becomes optional.
+
+### v1.338 — 2026-12-24 — behaviour change — the mention token in a text carries the handle
+
+Ships with bcc-trust #1114. No new route or field.
+
+- **The rule (§3.3.12):** in a status post's `text`, a photo or GIF post's `caption` and a comment's `body`, each mention token is sent as `@peepso_user_<id>(<handle>)`, for every member. Before, it held the name stored with the post. The token is `@peepso_user_<id>(member-<id>)` when the member has no handle or could not be read.
+- **Names with brackets:** a stored name such as `Jane (CEO) Doe` is now read as one name, so no part of it is left behind the mention or behind `Deleted member`.
+- **Ranges:** every `range` counts in the text as sent, as before. All other characters of the text stay the same, and so does the stored text.
+- **Staff:** the `preview` of a reported status or GIF post shows its mentions the same way.
+- **Writing:** what a client sends doesn't change. A token still needs the number and may hold any name.
+- **How long an old copy can still show:** about 8 minutes at most on the hot feed (5 on the server, 3 in the browser).
+- **Clients:** nothing to change if they render from `mentions[]`. Don't take a name out of the token.
 
 ### v1.337 — 2026-12-24 — behaviour change — a post view counts only for a reader who may see the post
 
