@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.336 · 2026-12-24 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.337 · 2026-12-24 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -7590,7 +7590,10 @@ server-side only.
   from the session; a signed-out one is bucketed by coarsened network.
 - **Not counted** *(v1.328)*: a post that is not published (a draft, or in
   the trash) or that moderation has hidden, for views and profile visits.
-  Counts from before stay, and it counts again once it is back.
+  Counts from before stay, and it counts again once it is back. *(v1.337)*
+  Nor a post this reader may not see: one of a community or page that
+  doesn't show it to them, or whose audience leaves them out. When the
+  server can't tell, nothing is counted.
 - **Body:**
   - `source` (**required**) — one of `feed` | `hot` | `tag` | `profile` |
     `group` | `direct`. ⛔ There is deliberately **no `cold-start` value**:
@@ -10973,6 +10976,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.337 — 2026-12-24 — behaviour change — a post view counts only for a reader who may see the post
+
+Ships with bcc-trust #1115. No new route, field or error code.
+
+- **`POST /posts/:id/view`** (§4) counts a view or a profile visit only when this reader may see the post: its community or page shows it to them and its audience includes them. When the server can't tell, nothing is counted. It still answers 204 every time. Counts from before stay.
+- **`/feed/hot`**: the server also drops its shared copy at once when a published community is deleted outright. A copy that a browser, a proxy or the website already holds can still show its posts until it expires, normally within about five minutes.
+- **Clients:** nothing to change.
+
 
 ### v1.336 — 2026-12-24 — behaviour change — a mention of a deleted account reads "Deleted member"
 
