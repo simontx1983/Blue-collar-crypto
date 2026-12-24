@@ -1934,12 +1934,13 @@ FeedItem) plus a `status` field:
 
 **§3.3.12 INVARIANT — range offsets are authoritative against RAW stored content, never post-render content.**
 
-The wire format on disk is PeepSo's mention shortcode `@peepso_user_<id>(<name>)`. Frontends overlay `mentions[]` on top of the raw text — they MUST NOT first apply markdown/emoji/embed/contentEditable transforms before slicing on `range`. Future formatting layers (markdown post-processing, emoji shortcode replacement, rich embed insertion, link autodetection, contentEditable upgrades) MUST not shift these offsets — they apply *around* the mention spans, not through them. If a future layer needs offsets-against-rendered-content, it MUST emit a separate `rendered_mentions[]` block; the canonical `mentions[]` always references raw stored offsets.
+The wire format on disk is PeepSo's mention shortcode `@peepso_user_<id>(<name>)`. Frontends overlay `mentions[]` on top of the raw text — they MUST NOT first apply markdown/emoji/embed/contentEditable transforms before slicing on `range`. Future formatting layers (markdown post-processing, emoji shortcode replacement, rich embed insertion, link autodetection, contentEditable upgrades) MUST not shift these offsets — they apply *around* the mention spans, not through them. If a future layer needs offsets-against-rendered-content, it MUST emit a separate `rendered_mentions[]` block; the canonical `mentions[]` always references offsets in the text as sent (the stored text, except for a [deleted member's mention](#deleted-member-mention), v1.NEXT).
 
 **Render contract:**
 
 - A frontend rendering raw text + `mentions[]` walks the text, slices at each `range`, and replaces the slice with `<Link href="/u/${handle}">@${display_name}</Link>` (or equivalent platform-specific affordance — native iOS/Android tap targets, hovercard popovers, etc.).
-- The `@peepso_user_<id>(name)` wire token MUST NOT be rendered as-is; it is a server-side write-format only. A response missing `mentions[]` for content that contains the token is a server bug — clients MAY render the literal token rather than parse it themselves.
+- The `@peepso_user_<id>(name)` wire token MUST NOT be rendered as-is; it is a server-side write-format only. A response missing `mentions[]` for content that contains the token is a server bug, except in the unreadable case below — clients MAY render the literal token rather than parse it themselves.
+- <a id="deleted-member-mention"></a>*(v1.NEXT)* **A member whose account no longer exists.** The server puts the plain words `Deleted member` in place of that token in the text it sends: no `@`, and no entry in `mentions[]`, so clients show the words without a link. The ranges of the other mentions count in that sent text. Only an account that no longer exists reads this way: a suspended, hidden or blocked member's mention is unchanged. When the server cannot tell, the token stays in the text without an entry.
 - Mentions outside the body's text field (e.g., a photo post with no caption) MUST emit `mentions: []` for shape stability.
 
 **Server-side enforcement (write-time):**
@@ -2080,7 +2081,7 @@ The `Comment` view-model used by §4.13 endpoints. One row per visible comment o
 - `author.trust_score` *(v1.142, additive)* — as on the §3.3 FeedItem author: the profile's 0–100 trust score, optional for one release.
 - `feed_id` echoes the **parent post's** feed_id, not the comment's own — useful for re-resolving the parent if the drawer was deep-linked. Form: `feed_<int>`.
 - `body` is server-sanitized (PeepSo's `htmlspecialchars` + `strip_content`); the frontend SHOULD render plain text only and respect newlines but NOT trust HTML entities. The raw wire format `@peepso_user_<id>(name)` may appear in `body`; clients MUST overlay `mentions[]` to render those tokens as `<Link href="/u/:handle">@displayName</Link>` — see §3.3.12 invariant.
-- `mentions` is the §3.3.12 `Mention[]` overlay extracted from the raw `body`. Range offsets reference raw stored content. Always present (`[]` when no mentions). V1d does NOT ship the comment-composer autocomplete picker — the array is still populated for any wire tokens authored via PeepSo's native UI or hand-typed by power users.
+- `mentions` is the §3.3.12 `Mention[]` overlay extracted from the raw `body`. Range offsets reference `body` as sent. *(v1.NEXT)* A mention of an account that no longer exists reads `Deleted member` in `body`, without an entry (§3.3.12). Always present (`[]` when no mentions). V1d does NOT ship the comment-composer autocomplete picker — the array is still populated for any wire tokens authored via PeepSo's native UI or hand-typed by power users.
 - `posted_at` is ISO-8601 UTC.
 - `permissions.can_delete.allowed` is `true` only when the viewer is the comment's author. V1 does not support cross-author or admin moderation deletes through this endpoint.
 - `author.viewer_attestation` + `author.can_vouch` — **authed-only**, identical shape + semantics to the §3.3 feed-item author block: the per-author **Vouch toggle** behind the commenter's name (vouch is author credibility, one vouch per person, full-weight via `POST /bcc/v1/me/attestations`). **Both OMITTED for anonymous viewers.** The same author vouched from a feed byline reads as already-VOUCHED here (and vice-versa) — one vouch, one weight, everywhere. Batched server-side across the page's distinct comment authors (no N+1).
@@ -10951,6 +10952,17 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-24 — behaviour change — a mention of a deleted account reads "Deleted member"
+
+Ships with bcc-trust #1112. No new route or field.
+
+- **The rule (§3.3.12):** in a status post's `text`, a photo or GIF post's `caption` and a comment's `body`, a mention of a member whose account no longer exists is sent as the plain words `Deleted member`. The words carry no `@` and have no entry in `mentions[]`, so they come without a link. Before, the stored token was sent as it is.
+- **Ranges:** the other entries' `range` counts in the text as sent, as before. The stored text doesn't change.
+- **Only a deleted account:** a suspended, hidden or blocked member's mention stays as it was. When the server can't read whether an account exists, the token stays in the text without an entry, and nobody is called deleted.
+- **How long an old name can still show:** a page served from a cache keeps the name until that copy is renewed. The hot feed's shared first page is renewed about every minute and lasts 5 minutes at most.
+- **Not covered:** articles, private messages, comments on announcements, and the staff preview of a reported post.
+- **Clients:** nothing to change.
 
 ### v1.331 — 2026-12-23 — behaviour change — no commission while a validator's status reads `unknown`
 
