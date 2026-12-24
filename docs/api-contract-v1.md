@@ -1112,13 +1112,8 @@ The full member view-model. Returned by `GET /users/:handle` and embedded everyw
     "can_edit_profile": { "allowed": true, "unlock_hint": null }
   },
   "links": {
-    "self":      "/u/simontx",
-    "watching":  "/u/simontx/watching",
-    "reviews":   "/u/simontx/reviews",
-    "activity":  "/u/simontx/activity",
-    "disputes":  "/u/simontx/disputes",
-    "network":   "/u/simontx/network",
-    "blog":      "/u/simontx/blog"
+    "self":    "/u/simontx",
+    "reviews": "/u/simontx/reviews"
   }
 }
 ```
@@ -3477,8 +3472,8 @@ field names (`pulled_at`, `tier_at_pull`, `card_tier_at_pull`, `tier_label_at_pu
 `binder_size`, `already_in_binder`), the `links.binder` profile-link alias, and the
 `bcc_card_pulled`/`bcc_card_unpulled` events emitted in parallel with `bcc_card_watched`
 are gone. The canonical names are the only ones emitted: `watched_at`, `reputation_tier_at_watch`,
-`reputation_tier_label_at_watch`, `watching_size`, `already_watching`, `links.watching`,
-`bcc_card_watched`. The physical storage tables/columns were also renamed
+`reputation_tier_label_at_watch`, `watching_size`, `already_watching`,
+`bcc_card_watched`. *(v1.NEXT)* `links.watching` is no longer sent. The physical storage tables/columns were also renamed
 (`bcc_pull_meta`→`bcc_watch_meta`, `bcc_pull_batches`→`bcc_watch_batches`, the `*_at_pull`
 columns→`*_at_watch`) via a data-preserving migration. Canonical celebration copy is
 `"Now watching <name>."` (icon `watch`).
@@ -10951,6 +10946,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-24 — fields removed — a member profile's `links` holds only `self` and `reviews`
+
+Ships with bcc-trust #1110. No new route or field.
+
+- **Removed (§3.1):** `links.watching`, `links.activity`, `links.disputes`, `links.network` and `links.blog`, in `GET /users/:handle` and in the profile that the `/me/profile` writes send back. The website retired these five addresses and only redirects them.
+- **Unchanged:** `links.self` and `links.reviews`; the `links` of cards, feed items and every other answer; the website's redirects.
+- **Clients:** nothing to change. The website doesn't read the five fields; its `MemberLinks` type drops them.
 
 ### v1.331 — 2026-12-23 — behaviour change — no commission while a validator's status reads `unknown`
 
