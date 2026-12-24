@@ -325,13 +325,13 @@ a *polarizing* operator that smart operators genuinely disagree
 about. These are different intelligence shapes and deserve
 different surfaces.
 
-Each entity is classified by the synthesis layer into exactly one
+Each entity is classified by the synthesis layer into at most one
 of five derived states (replacing the single contested boolean):
 
 | State | Reputation Score | Engagement | Consensus | Meaning |
 |---|---|---|---|---|
 | `untested` | Low | Low | n/a | Insufficient signal — not enough attestations to grade |
-| `well_regarded` | High | Adequate | High | Safe pick, broad agreement |
+| `well_regarded` | High | Adequate | High | Safe pick, broad agreement. Never while a Caution review counts on the page: there is then no state and no label |
 | `poorly_regarded` | Low | Adequate | High | Genuinely bad — operators agree this entity is weak |
 | `polarizing` | High | High | Low | Smart operators disagree — examine the camps |
 | `disputed` | Low | High | Low | Actively contested, multiple open claims, examine evidence |
