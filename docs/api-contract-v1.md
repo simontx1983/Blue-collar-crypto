@@ -1670,7 +1670,7 @@ Member-target rows (v1.48): `page_id` is the member's **self-page id** (`MemberS
 - Batches close after exactly **10 minutes of watch inactivity**. At close, the server emits exactly one `watch_batch` FeedItem. (Pre-existing `peepso_activities` rows authored before the rename carry the legacy `act_module_id` value `pull_batch`; the bcc-core normalizer maps them to the canonical `watch_batch` post_kind on read.)
 - The post says **how many** cards, never which ones *(v1.NEXT)*. `more_count = card_count - 3`, or `0` for a batch of 3 or fewer. The client writes the sentence from `card_count`.
 - **It follows the author's "Hide my watchlist" switch** (`watching_hidden`, v1.NEXT). While the switch is on, only the author and site admins get the post. For everybody else it is left out of every feed and of the profile's `live_shift`, and its own page, its thread, a reaction, a report and a repost answer as for a post that does not exist, and a view of it is not counted (taking back one's own reaction still works). A quote of it stays, without the original. The rule is applied on every read, so older posts come back when the switch goes off. If the switch cannot be read, these posts are withheld and the rest of the page is not affected.
-- **What is watched while the switch is on is never posted,** also not later.
+- **No post is made when the switch is on at the moment the batch closes,** and those watches are not posted later. The switch is asked once, at that moment: a member who turns it off before then does get the post, with the number of cards.
 - If the user later stops watching cards in this batch, the batch post does NOT update. `card_count` and `more_count` reflect the batch at the moment of posting.
 - The watchlist UI (separate from the feed) reflects unfollows immediately. Feed and watchlist are not synchronized after the post.
 
@@ -10705,7 +10705,7 @@ Retroactive: when a user crosses a threshold, the unlock applies to all past con
 
 ### 5.4 §C3 — watch batching frozen
 
-Watches accumulate into a batch while the user keeps watching. The batch closes after exactly **10 minutes of watch inactivity**; at close, the server emits one `watch_batch` FeedItem (legacy kind name `watch_batch` during the §1.1.1 deprecation window). The post body carries `card_count` and `more_count` and names no card (§3.3.3); no post is made while the member hides their watchlist. Once posted, the FeedItem is **frozen**: subsequent unfollows do not edit or remove the post. Watchlist UI updates immediately on unfollow; feed does not.
+Watches accumulate into a batch while the user keeps watching. The batch closes after exactly **10 minutes of watch inactivity**; at close, the server emits one `watch_batch` FeedItem (legacy kind name `watch_batch` during the §1.1.1 deprecation window). The post body carries `card_count` and `more_count` and names no card (§3.3.3); no post is made when the member hides their watchlist at that moment. Once posted, the FeedItem is **frozen**: subsequent unfollows do not edit or remove the post. Watchlist UI updates immediately on unfollow; feed does not.
 
 There is no `frozen` field: a batch post is always frozen.
 
@@ -10976,7 +10976,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 Ships with bcc-trust #1117. No new route, field or error code. The rules are in §3.3.3.
 
-- **`watch_batch` posts** are for their author and site admins only while the author's `watching_hidden` is on. Everybody else gets the answer for a post that does not exist. No post is made while it is on.
+- **`watch_batch` posts** are for their author and site admins only while the author's `watching_hidden` is on. Everybody else gets the answer for a post that does not exist. No post is made when it is on at the moment the batch closes.
 - **Removed from a `watch_batch` body:** `top_cards` and `batch_id`. It holds `card_count` and `more_count`.
 - **Removed from `GET /users/:handle` for everybody but the member:** `privacy` (§3.1). `tabs[].hidden` is unchanged.
 - **Documentation only:** `summary_text` and `frozen` leave the `watch_batch` body. The server never sent them.
