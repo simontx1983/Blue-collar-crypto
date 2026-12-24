@@ -3113,6 +3113,7 @@ The member's long-form blog posts (§D6 blog tab), newest-first, cursor-paginate
 - ⚠⚠ **THE BLOGS SECTION SWITCH GATES THIS ROUTE AS OF v1.163** (bcc-trust **#692**). When the owner has turned their Blogs section off, a viewer who is not the owner and not an exempt admin receives a **documented EMPTY** — `items: []`, `has_more: false`, `next_cursor: null` — and **never a 403**. A refusal would itself disclose that the member has blog posts they have chosen not to show, and the empty response is shape-identical to "this member has not written any", so no client needs a second branch.
   The posts are **never queried**: the gate short-circuits before the repository read, so a hidden tab cannot leak later through a filter applied after the fact. (It is not a free read — resolving the switch is itself a user-meta lookup. What is avoided is the POST query.)
   ⚠ **Do not confuse this with the `profile_private` 403 below.** That one is §F-02 profile-level privacy refusing the whole profile to this viewer. The section switch is narrower: the profile stays readable and only this tab's contents do not.
+- **Blocks** *(v1.NEXT)*: when the viewer and the member have blocked each other, in either direction, the answer is the same documented empty as above, as on `GET /users/:handle/activity`. Anonymous viewers and the member are never asked. When the blocks can't be read the answer is `bcc_unavailable` 503.
 - **Path:** `handle`
 - **Query:** `cursor` (optional, opaque base64url `{t,id}`, same family as `/feed`) · `limit` (optional, default 20, min 1, max 50 — **refused above 50**, not clamped)
 - **Response 200:** `CursorEnvelope<FeedItem>` — same shape as `/feed`: `data = { items: FeedItem[] (§3.3), pagination: { next_cursor: string|null, has_more: bool } }`, scoped to `act_user_id = handle AND act_module_id = 'blog'`. The blog body carries the full `full_text` (the Floor variant omits it): `{ excerpt, full_text, wp_post_id, title, category (string|null), tags (string[]), chain_tags ([{id, slug, name, color, icon_url}]), disclosure ({tickers, note}|null), cover_image_url (string|null), cover_image_id (int|null), sources (string[]), reading_minutes (int, v1.318) }`.
@@ -10976,6 +10977,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-24 — behaviour change — the Articles tab respects blocks
+
+Ships with bcc-trust #1129. No new route or field.
+
+- **`GET /users/:handle/blog`:** empty (`items: []`, `has_more: false`, `next_cursor: null`) between two members when one has blocked the other, as `GET /users/:handle/activity` already is. `bcc_unavailable` 503 when the blocks can't be read.
+- **Unchanged:** the member's own tab, anonymous viewers, every other member, and `GET /feed/:id`.
+- **Clients:** nothing to do. The empty tab and the 503 have the shapes they had.
 
 ### v1.338 — 2026-12-24 — behaviour change — the mention token in a text carries the handle
 
