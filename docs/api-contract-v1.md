@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.332 · 2026-12-24 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.336 · 2026-12-24 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -177,9 +177,9 @@ The canonical envelope's `message` is presentation; the *behavior fork* is on `c
 - **A 429 that no rate limit caused** carries no injected `Retry-After`, `X-RateLimit-*` or `retry_after_seconds`. For example, `bcc_captcha_required` on `POST /auth/login`: re-submit with a token straight away.
 - *(since v1.193, F-391)* **The trust engine's own limits carry it too:** `POST /me/watching/watch`, `DELETE /me/watching/:follow_id`, `POST /bcc-trust/v1/device-fingerprint`, `POST /bcc-trust/v1/x/verify-share`, and on `POST /posts` `kind=review` the daily downvote cap and the per-account review limit. A signed-in member is limited per account AND per network, so the wait is until a retry would pass both.
 
-Rate-limit buckets are per-user (when authenticated) AND per-IP. Both must allow the request through; the more conservative rejection wins. The server never returns 429 from cached read paths (cached responses bypass throttling).
+Unless an entry in §4 says otherwise, a limit counts per member when signed in and per network (never a single address) when signed out. *(v1.333)* The trust engine's own limits named above count a signed-in member per account AND per network: both must allow the request. The network's number is higher, normally four times the member's. A copy served by a browser or a shared cache does not count, because the request never reaches the server; an answer the server takes from its own cache can count.
 
-**Self-scoped writes (since v1.115, F-134) — a per-ACCOUNT-only exception to the per-user-AND-per-IP rule above.** Every signed-in write to the caller's own state under `/me/*` that §4 does not give its own rate limit — profile, profile fields, prefs, privacy, onboarding, handle, mark-read, celebrations, highlights, primary hall, push-subscription revoke, review removal — shares **one bucket of 120 ATTEMPTS / 60 s per account**, keyed on the account and never on the IP (calls come from the frontend server's few IPs). Every attempt counts, successful or not. A tripped bucket answers `429 bcc_rate_limited`. Routes with their own documented limit (account email/password/recovery, uploads, reports, joins, blocks, …) keep it and are not counted here. `PATCH /me/handle` has further limits of its own — see its §4 entry.
+**Self-scoped writes (since v1.115, F-134) — per ACCOUNT only.** Every signed-in write to the caller's own state under `/me/*` that §4 does not give its own rate limit — profile, profile fields, prefs, privacy, onboarding, handle, mark-read, celebrations, highlights, primary hall, push-subscription revoke, review removal, and since v1.333 tours seen, avatar and cover removal and the operator profile (its logo upload has its own limit) — shares **one bucket of 120 ATTEMPTS / 60 s per account**, keyed on the account and never on the IP (calls come from the frontend server's few IPs). Every attempt counts, successful or not. A tripped bucket answers `429 bcc_rate_limited`. Routes with their own documented limit (account email/password/recovery, uploads, reports, joins, blocks, …) keep it and are not counted here. `PATCH /me/handle` has further limits of its own — see its §4 entry.
 
 #### 1.4.5 Capability-denied semantics
 
@@ -204,7 +204,7 @@ User-relationship errors (blocked, muted) use `bcc_blocked` (403). The frontend 
 | `bcc_blocked` | 403 | Client error | Blocked or muted by counter-party (do not explain) |
 | `bcc_not_found` | 404 | Resource state | Resource does not exist or is hidden from this viewer |
 | `bcc_conflict` | 409 | Resource state | State collision (claim already won, batch already closed) |
-| `bcc_rate_limited` | 429 | Transient | Per-user / per-IP rate limit hit (optionally `data.retry_after_seconds`) |
+| `bcc_rate_limited` | 429 | Transient | A rate limit was hit: per member signed in, per network signed out (§1.4.4) (optionally `data.retry_after_seconds`) |
 | `bcc_internal` / `bcc_internal_error` | 500 | Transient | Unhandled server error — never exposes internals. Both spellings are emitted (`bcc_internal_error` is the dominant one, ~47 handlers); clients MUST treat both as retryable-transient. |
 | `bcc_upstream_unavailable` | 502 | Transient | Upstream chain RPC / indexer down |
 
@@ -1565,7 +1565,7 @@ Feed items share an envelope and vary by `post_kind`.
 - `id` is a string in the form `feed_<int>` (the underlying activity ID is opaque to the client — using a string lets us migrate if needed).
 - `external_id` is the module-specific FK (e.g. `wp_posts.ID` for status / blog / review backings, `bcc_watch_batches.id` for `watch_batch` posts (table name retains its legacy `watch_batches` form per §4.5.1), `bcc_onchain_claims.id` for `page_claim`, `0` for system-authored signals). Used by server-side hydrators and by the client as a stable React key. Treat as opaque.
 - `scope_tags` lists which feed-mode tabs (§N6) this post is eligible for. Used for client-side optimistic filtering when switching tabs without refetching.
-- `comment_count` is the number of visible (non-trashed) comments on the post at response-time. Server-computed via one batched COUNT(*) GROUP BY across the page. Clients MUST treat this as a count badge — the actual list is fetched separately via §4.13. `0` when there are no comments. ⚠ **Optional, not always present:** it is **omitted** for the `announcement` kind, whose discussion lives in its own comment type — §4.32.15 requires the real count or none, never the activity count this field is hydrated from. *(Corrected in v1.NEXT; the line said "Always present", which predates §4.32.15.)*
+- `comment_count` is the number of visible (non-trashed) comments on the post at response-time. Server-computed via one batched COUNT(*) GROUP BY across the page. Clients MUST treat this as a count badge — the actual list is fetched separately via §4.13. *(v1.334)* It leaves out what the reader's thread leaves out ([Blocks in a thread](#thread-blocks)). `0` when there are no comments. ⚠ **Optional, not always present:** it is **omitted** for the `announcement` kind, whose discussion lives in its own comment type — §4.32.15 requires the real count or none, never the activity count this field is hydrated from. *(Corrected in v1.NEXT; the line said "Always present", which predates §4.32.15.)*
 - `view_count` *(v1.NEXT)* — how many times the post has been read, as an integer. ⭐ **Present ONLY when the figure may be shown; otherwise the key is ABSENT.** Not `0`, not `null` — absent. A client renders nothing when the key is missing and must not substitute a zero.
   - **The floor is 10.** Below ten views nothing is published. Two reasons point the same way: "3 views" under a member's name is a statement about how few people read them, on a surface they cannot opt out of; and a single-digit count is also the least reliable one, since views de-duplicate per reader per post per 30 minutes, so at that size the figure is mostly one reader's refresh habit.
   - ⚠⚠ **An absent key is deliberately ambiguous, and a client must not try to resolve it.** Four different situations produce it: the post is under the floor, the server could not read the figure, the viewer may not see engagement signal on that post (a non-member of the group it was posted in), or the post is not a kind that carries one. Telling them apart would publish the very number the floor withholds — a `null` that meant "under ten" says the post has between one and nine views. All four mean *show nothing*.
@@ -1929,12 +1929,13 @@ FeedItem) plus a `status` field:
 
 **§3.3.12 INVARIANT — range offsets are authoritative against RAW stored content, never post-render content.**
 
-The wire format on disk is PeepSo's mention shortcode `@peepso_user_<id>(<name>)`. Frontends overlay `mentions[]` on top of the raw text — they MUST NOT first apply markdown/emoji/embed/contentEditable transforms before slicing on `range`. Future formatting layers (markdown post-processing, emoji shortcode replacement, rich embed insertion, link autodetection, contentEditable upgrades) MUST not shift these offsets — they apply *around* the mention spans, not through them. If a future layer needs offsets-against-rendered-content, it MUST emit a separate `rendered_mentions[]` block; the canonical `mentions[]` always references raw stored offsets.
+The wire format on disk is PeepSo's mention shortcode `@peepso_user_<id>(<name>)`. Frontends overlay `mentions[]` on top of the raw text — they MUST NOT first apply markdown/emoji/embed/contentEditable transforms before slicing on `range`. Future formatting layers (markdown post-processing, emoji shortcode replacement, rich embed insertion, link autodetection, contentEditable upgrades) MUST not shift these offsets — they apply *around* the mention spans, not through them. If a future layer needs offsets-against-rendered-content, it MUST emit a separate `rendered_mentions[]` block; the canonical `mentions[]` always references offsets in the text as sent (the stored text, except for a [deleted member's mention](#deleted-member-mention), v1.336).
 
 **Render contract:**
 
 - A frontend rendering raw text + `mentions[]` walks the text, slices at each `range`, and replaces the slice with `<Link href="/u/${handle}">@${display_name}</Link>` (or equivalent platform-specific affordance — native iOS/Android tap targets, hovercard popovers, etc.).
-- The `@peepso_user_<id>(name)` wire token MUST NOT be rendered as-is; it is a server-side write-format only. A response missing `mentions[]` for content that contains the token is a server bug — clients MAY render the literal token rather than parse it themselves.
+- The `@peepso_user_<id>(name)` wire token MUST NOT be rendered as-is; it is a server-side write-format only. A response missing `mentions[]` for content that contains the token is a server bug, except in the unreadable case below — clients MAY render the literal token rather than parse it themselves.
+- <a id="deleted-member-mention"></a>*(v1.336)* **A member whose account no longer exists.** The server puts the plain words `Deleted member` in place of that token in the text it sends: no `@`, and no entry in `mentions[]`, so clients show the words without a link. The ranges of the other mentions count in that sent text. Only an account that no longer exists reads this way: a suspended, hidden or blocked member's mention is unchanged. When the server cannot tell, the token stays in the text without an entry.
 - Mentions outside the body's text field (e.g., a photo post with no caption) MUST emit `mentions: []` for shape stability.
 
 **Server-side enforcement (write-time):**
@@ -2075,7 +2076,7 @@ The `Comment` view-model used by §4.13 endpoints. One row per visible comment o
 - `author.trust_score` *(v1.142, additive)* — as on the §3.3 FeedItem author: the profile's 0–100 trust score, optional for one release.
 - `feed_id` echoes the **parent post's** feed_id, not the comment's own — useful for re-resolving the parent if the drawer was deep-linked. Form: `feed_<int>`.
 - `body` is server-sanitized (PeepSo's `htmlspecialchars` + `strip_content`); the frontend SHOULD render plain text only and respect newlines but NOT trust HTML entities. The raw wire format `@peepso_user_<id>(name)` may appear in `body`; clients MUST overlay `mentions[]` to render those tokens as `<Link href="/u/:handle">@displayName</Link>` — see §3.3.12 invariant.
-- `mentions` is the §3.3.12 `Mention[]` overlay extracted from the raw `body`. Range offsets reference raw stored content. Always present (`[]` when no mentions). V1d does NOT ship the comment-composer autocomplete picker — the array is still populated for any wire tokens authored via PeepSo's native UI or hand-typed by power users.
+- `mentions` is the §3.3.12 `Mention[]` overlay extracted from the raw `body`. Range offsets reference `body` as sent. *(v1.336)* A mention of an account that no longer exists reads `Deleted member` in `body`, without an entry (§3.3.12). Always present (`[]` when no mentions). V1d does NOT ship the comment-composer autocomplete picker — the array is still populated for any wire tokens authored via PeepSo's native UI or hand-typed by power users.
 - `posted_at` is ISO-8601 UTC.
 - `permissions.can_delete.allowed` is `true` only when the viewer is the comment's author. V1 does not support cross-author or admin moderation deletes through this endpoint.
 - `author.viewer_attestation` + `author.can_vouch` — **authed-only**, identical shape + semantics to the §3.3 feed-item author block: the per-author **Vouch toggle** behind the commenter's name (vouch is author credibility, one vouch per person, full-weight via `POST /bcc/v1/me/attestations`). **Both OMITTED for anonymous viewers.** The same author vouched from a feed byline reads as already-VOUCHED here (and vice-versa) — one vouch, one weight, everywhere. Batched server-side across the page's distinct comment authors (no N+1).
@@ -2236,7 +2237,7 @@ Issues a single-use challenge nonce for wallet signing, for a **signed-in** memb
   }
   ```
 - **Errors:** `bcc_unauthorized` 401; `bcc_invalid_request` 400 (missing field, unsupported chain, bad wallet format) / **422** (unknown `purpose`); **`bcc_unavailable` 503** (a `confirm_*` purpose while the server's bcc-core predates purpose-bound challenges — retryable later; `verify` is unaffected); `bcc_rate_limited` 429.
-- **Rate limit:** 10/min/IP, 5/min/wallet
+- **Rate limit:** 10/min per member *(v1.333)*
 - **Cache:** `Cache-Control: no-store`
 - **Message (since v1.106, F-25):** the text to sign is `Verify your wallet on Blue Collar Crypto (<host>). This request will not trigger a transaction or cost any fees. Code: <nonce> Chain: <slug>`. `<host>` is the public site's host: the canonical `BCC_FRONTEND_ORIGIN` entry, else `home_url()`'s host, so staging names its own host. If neither yields a host, the ` (<host>)` part is omitted (the rest of the text is unchanged). Clients sign the returned text **as is** and never build it themselves.
 - **Session start (since v1.130):** every token carries an `auth_time` claim — when the sign-in happened. It is set **only at a real sign-in** (password + 2FA, OAuth, wallet sign-in / sign-up, the email-verification sign-in). **Every in-session re-mint keeps it**: `POST /auth/refresh`, and the fresh tokens returned by `POST /me/account/email/verify`, `PATCH /me/account/password` and `DELETE /wallets/{id}`. So the "wallet verified before this sign-in" rule can't be reset by refreshing, unlinking a wallet, or changing a credential. A token minted before v1.130 has no `auth_time` and counts as having **no** session start (not its `iat`, which an older refresh re-minted): it can't confirm with a wallet, so a wallet-only member signs in once after the upgrade.
@@ -2687,7 +2688,6 @@ Returns a full Card view-model.
 - **Response 200:** Card view-model (§3.2)
 - **Errors:** `bcc_not_found` (entity missing OR risky-tier hidden OR a SECRET page the viewer may not see), `bcc_invalid_request` (bad type)
 - **SECRET pages** *(since v1.178)*: a page card whose page is secret (`peepso_page_privacy = 2`) is shown only to the page's author, site admins, and its members and invitees (PeepSo status `member*` or `pending_user`, with no `banned` row). Everyone else, anonymous included, gets the same `bcc_not_found` a missing page gets. An unreadable privacy state also answers `bcc_not_found`. Mapping: `PageAccess` → bcc-core `PeepSoPagePrivacy::isVisibleTo`.
-- **Rate limit:** 60/min/user (anonymous: 60/min/IP)
 - **Cache:** `Cache-Control: max-age=30, stale-while-revalidate=60`; React Query `staleTime: 30s`
 - **Mapping:**
   - `trust_score`, `reputation_tier`, `reputation_tier_label`, `is_in_good_standing` ← `bcc_page_read_model` (§A4)
@@ -2712,7 +2712,6 @@ Authenticated personalized feed (§F1, §N6).
   - `limit` (optional, default 20, max 50)
 - **Response 200:** `CursorEnvelope<FeedItem>` per §1.5 / §3.3
 - **Errors:** `bcc_unauthorized`, `bcc_invalid_request` (bad scope), `bcc_unavailable` **503** *(v1.188)* when the feed could not be read: see [Feed read failure](#feed-read-failure-vnext) below
-- **Rate limit:** 60/min/user
 - **Cache:** `Cache-Control: private, max-age=15`; React Query `staleTime: 15s`
 - **Mapping:**
   - Items ← `peepso_activities` filtered by scope + `BccFeedRankingService` (§F3)
@@ -2740,12 +2739,12 @@ Anonymous-friendly trending feed (§F2 zero-follow fallback).
 - **Auth:** Anonymous OR Bearer
 - **Query:** `cursor`, `limit` as above, plus `authored_only` *(v1.NEXT)*
 - **Response 200:** `CursorEnvelope<FeedItem>` (same shape as `/feed`)
-- **Errors:** `bcc_invalid_request`, `bcc_unavailable` **503** *(v1.188)* when the feed could not be read, answered `private, no-store` and never under the public cache header below: see [Feed read failure](#feed-read-failure-vnext) below
+- **Errors:** `bcc_rate_limited` 429 *(v1.333)*, answered `no-store`; `bcc_invalid_request`, `bcc_unavailable` **503** *(v1.188)* when the feed could not be read, answered `private, no-store` and never under the public cache header below: see [Feed read failure](#feed-read-failure-vnext) below
 - `authored_only` *(v1.NEXT, boolean, default `false`)* — return only posts a **person wrote**, never the items the platform generates on a member's behalf. Admitted `post_kind`s are `status`, `photo`, `gif`, `review`, `blog_excerpt` and `announcement`; excluded are `watch_batch` ("started watching N cards"), `page_claim` and `dispute_signed`. ⚠ **`gif` is a member's own post**: a status carrying a GIF attachment is reported under that kind rather than as `status`, and it was missing from this list until v1.NEXT — see §10. It is an **allowlist**, so a `post_kind` added to the contract later is absent from this page until it is classified — a client must not assume a new kind will appear here. **No response-shape change:** the items are ordinary `FeedItem`s and `authored_only=false` is byte-identical to the route before this revision.
   - ⚠ **The page may be SHORT, and `has_more` is always `false`.** The filter is applied to a bounded candidate page rather than to the whole feed, so this variant returns **at most** `limit` items and may return fewer — including zero — when the hottest candidates are automatic items. `next_cursor` is always `null`: the filter removed rows from inside the candidate page, so that cursor would resume past authored posts it had no room for. **This page is not pageable, by design.** A client that wants more asks for a larger `limit`, and one showing a "right now" section should hide the section below its own minimum rather than paging.
   - ⚠ `authored_only=1` **with** a `cursor` is refused with `bcc_invalid_request` **400**, rather than silently ignoring one of the two.
   - **Cache:** this variant is a **separate cache entry** at each page size, under the same headers as the row below. The two variants never share a cached payload.
-- **Rate limit:** 60/min/IP (anon), 60/min/user (authed)
+- **Rate limit:** 60/min per network (signed out), 60/min per member (signed in) *(v1.333)*
 - **Cache (v1.109 — NOW VARIES BY VIEWER):**
   - Anonymous: `Cache-Control: public, max-age=60, stale-while-revalidate=120`
   - Signed in: `Cache-Control: private, max-age=15`
@@ -2784,8 +2783,8 @@ Anonymous-friendly hashtag feed — the hot feed narrowed to a single tag.
   - `cursor` (optional)
   - `limit` (optional, default 20, min 1, max 50)
 - **Response 200:** `CursorEnvelope<FeedItem>` — **identical shape to `/feed` and `/feed/hot`**: `data = { items: FeedItem[], pagination: { next_cursor: string|null, has_more: bool } }`
-- **Errors:** `bcc_invalid_request` (missing/empty `tag`), `bcc_unavailable` **503** *(v1.188)* when the feed could not be read: see [Feed read failure](#feed-read-failure-vnext) below
-- **Rate limit:** 60/min/IP (anon), 60/min/user (authed)
+- **Errors:** `bcc_rate_limited` 429 *(v1.333)*, answered `no-store`; `bcc_invalid_request` (missing/empty `tag`), `bcc_unavailable` **503** *(v1.188)* when the feed could not be read: see [Feed read failure](#feed-read-failure-vnext) below
+- **Rate limit:** 60/min per network (signed out), 60/min per member (signed in) *(v1.333)*
 - **Cache:** `Cache-Control: private, max-age=15`; `Vary: Authorization, Cookie`
 - **Mapping:** Same `FeedRankingService` single brain (§F3) as `/feed/hot` — identical visibility gates (caution/risky shadow-limit, moderation hide, non-open group exclusion at the anonymous posture, the global `public_all` visibility gate, and *(v1.316)* the suspension rule, [Posts by a suspended member](#suspended-member-posts)). The candidate set is then narrowed to posts that carry `#<tag>` as a **whole word**, by PeepSo's own predicate (`PeepSo::hashtags_query_where`: content wrapped in spaces, tab/CR/LF/NBSP read as spaces, `LIKE '% #<tag> %'`, case-insensitive). It is the same predicate the public trending recount uses (`GET /hashtags/trending`), so the feed lists exactly the posts a tag's trending count counts. `#eth` does not match `#ethereum` or `#eth2`, and a tag followed directly by punctuation (`#eth.`) matches in neither (since v1.126; previously a bare substring `LIKE '%#<tag>%'`). The narrowing predicate can only remove posts from the gated set. ⚠ That gated set is read **as the viewer** (the §F-02 per-post gate gets the real viewer id), so for a **signed-in** viewer it is wider than `/feed/hot`'s anonymous one in exactly three ways: the viewer's **own** restricted posts (F-269), members-only posts (level 20, e.g. by an author whose `profile_visibility` is `members`) by any member, and friends-only posts (level 30) by the viewer's friends. Nothing at level 40 (`private`) by anyone else appears. The friend list is **empty in production today** (the peepso-friends plugin is not installed), so in practice no other member's friends-only post appears; the rule is stated for when a friend graph exists. For an anonymous viewer the gated set is `/feed/hot`'s exactly. *(Corrected in v1.180: this entry used to say the tag feed never surfaces a post `/feed/hot` would not, which was not true for a signed-in viewer.)*
 
@@ -2908,7 +2907,6 @@ Most-used hashtags, ordered most-used first. Non-personalized.
   - `tag` — the hashtag text **without** the leading `#`
   - `count` — number of posts **anyone can see** that carry the tag (`int`, ≥ 1). Since v1.122 this is not PeepSo's raw `ht_count`, which also counts closed/secret-group, members-only, private and private-profile posts. A post counts when it is published, is outside any group or marked `public_all` (and, for a group that is now closed or secret, was made `public_all` while it was already non-open: the v1.120 global-feed rule), and both its own access and its author's profile are public. A tag used only in hidden posts is not listed, and `items` are ordered by this count. The ranking is recomputed at most every 10 minutes from PeepSo's 50 most-used tags.
 - **Errors:** none beyond the standard envelope
-- **Rate limit:** 60/min/IP (anon), 60/min/user (authed)
 - **Cache:** `Cache-Control: public, max-age=300` (non-personalized, share-cacheable)
 - **Mapping:** read-only projection over PeepSo's `peepso_hashtags` (`ht_name`, `ht_count`), `WHERE ht_count > 0 ORDER BY ht_count DESC, ht_id DESC`. PeepSo owns the write path / counter — no parallel BCC tag counter (§11).
 
@@ -2948,8 +2946,8 @@ Personalized "who to follow" recommender. **Relevance/affinity-based, NOT popula
 - **Exclusions (security-sensitive):** self; already-following (**exact, whatever the size of the viewer's follow graph**, v1.146: checked over the final candidates, so a viewer following more than 200 members is never suggested one of them); caution/risky reputation tier; active suspensions; mutual blocks (either direction); and any candidate who hid their watching graph (`watching_hidden`). *(v1.218, F-454)* When the caution/risky list (with no usable last-good copy) or either block list cannot be read, the route answers `items: []`: no suggestions rather than suggestions without those exclusions.
 - **Visibility (v1.168):** suggestions are discovery, so they apply the member directory's rule (PeepSo's privacy-aware user search; admins see everyone, as on the profile gate): a member is never suggested, nor shown in a `mutual_follows` reason's `avatars`, unless that rule admits the viewer. The rule covers profile visibility, banned or unvalidated accounts, blocks in either direction, and `hide_from_search`. It is applied before the cut, on the scored candidates and on the cold-start top-up, so a hidden member never takes a slot. A response may hold fewer than `limit` items. No shape change.
 - **Cold-start fallback:** when fewer than `limit` candidates survive scoring + exclusions (the dominant empty-graph case), the response tops up from the same civic recent-operators source the cold-start feed uses (recency + stable daily shuffle, NOT ranked), with `suggestion_reason: null`.
-- **Errors:** `bcc_unauthorized` (anonymous)
-- **Rate limit:** 60/min/user
+- **Errors:** `bcc_unauthorized` (anonymous) · `bcc_rate_limited` 429 *(v1.333)*, answered `no-store`
+- **Rate limit:** 30/min per member *(v1.333)*
 - **Cache:** `Cache-Control: private, max-age=120`; `Vary: Authorization, Cookie` (per-viewer personalization — no shared cache)
 - **Mapping:** candidate union from `peepso_user_followers` (reciprocity + 2nd-degree mutual counts) and `peepso_group_members` (every group both joined: Halls, holder, delegator and member-made groups). *(v1.307)* `bcc_onchain_delegations` is no longer read. Member view-model fields composed via `UserViewService::getSummary` with the shared `MemberSummaryPrefetcher` batch (no parallel hydration).
 
@@ -2965,7 +2963,6 @@ Full User view-model.
 - **Response 200:** User view-model (§3.1) — own variant if `is_self`, others' variant otherwise
 - **Errors:** `bcc_not_found` (handle missing) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.91, widened v1.112)* — this profile is withheld from this viewer: either the owner's `profile_visibility` does not admit them, **or the account is suspended**. ⚠ The `reason` does **not** distinguish the two, and that is deliberate — a suspended account's moderation state is not disclosed to the people it is hidden from. A client must therefore not read `profile_private` as "the owner chose this".
   - ⚠ **`bcc_permission_denied` is NOT emitted on this route** *(v1.112)*. It was documented here as "account suspended; rare" and **no producer ever existed**: the route registers `permission_callback => '__return_true'` and the handler has no viewer-standing gate, so the only refusals are the 404 above and the 403. Same defect class as the `bcc_permission_denied` this contract removed from the claim route in **v1.86**, for the same measured reason — zero producers in the endpoint. A documented code no producer emits is a code a client would wait forever to see. **A suspended VIEWER still reads other members' profiles**; suspension hides the SUBJECT, not the reader.
-- **Rate limit:** 60/min/viewer
 - **Cache:** `Cache-Control: private, max-age=30` (own: `no-store`); React Query `staleTime: 30s` (own: 0)
 - **Mapping:**
   - Identity fields ← `wp_users` + `wp_usermeta.bcc_handle`
@@ -3330,7 +3327,7 @@ Returns the viewer's watchlist (§C2 — UI projection of PeepSo follows + `bcc_
     - `items` length and `total_pages` are **not** guaranteed identical across the two modes: requesting `page_size` above the hydrated cap returns a smaller page (clamped to 24), which necessarily changes both. That is the clamp, not row dropping. Compare the two modes at the same *effective* `page_size` (≤ 24) if you need a like-for-like diff.
 - **Paging (v1.131, F-255):** the two sources are paged as **one ordered list** — the viewer's pre-claim page follows (`bcc_page_follows`, newest first) first, then the PeepSo follows (newest watch first) — so every watched item appears on **exactly one** page and **`items.length <= page_size` on every page**. There is **no cap** on how many things a member can watch; `page_size` (max 50, 24 with `include=cards`) is a page size only, and `total` / `total_pages` count every watch. *(Before v1.131, page 1 prepended at most 100 page follows on top of the page budget, page follows past the 100th were never listed, and page 2+ skipped as many PeepSo follows as page 1 held page follows.)* To know whether ONE card is watched, read the card's `viewer_is_watching` / `viewer_watch` (§3.2), not this list.
 - **Errors:** `bcc_unauthorized`
-- **Rate limit:** 60/min/user
+- **Rate limit:** for a search, the one named under `q` *(v1.333)*
 - **Cache:** `Cache-Control: no-store` *(doc corrected v1.76 — was documented `private, max-age=30`, never shipped)*
 - **Mapping:** JOIN of `peepso_user_followers` + `bcc_watch_meta` (§C2), merged with `bcc_page_follows` rows (the pre-claim follows come first in the one ordered list; see Paging). Removed cards (unwatched) do not appear. `reputation_tier_at_watch` is the followee's tier at the moment the card was watched, not the current tier — preserved for historical narrative; label pre-rendered per §A2. Rows written before v1.57 held rarity slugs and were rewritten by `watch_tier_vocabulary_v1`; rows snapshotted as risky were stored NULL and are unrecoverable. Hydration (`include=cards`) reuses the §L5 list builders behind `/members` and `/cards` with one batch prefetch per kind — no per-row queries.
 
@@ -3371,7 +3368,6 @@ Returns the viewer's identity-snapshot (§N9) — pre-computed tier distribution
 - **Legacy fields:** top-level `total` and `tier_distribution` retain their existing PeepSo-follow scope and rarity-key shape for older clients. They exclude pre-claim page follows; do not use them as a full-watchlist reputation breakdown. `monthly_activity` counts the last 30 days. *(Doc corrected v1.254: the example showed `handle`, `watching_size` and `monthly_activity.reviews_written`, which the server has never sent. It sends `total` and `reviews`, and no `handle`.)*
 - **`reputation_distribution` (v1.265, additive):** `{total, buckets}`. `total` and all buckets come from one aggregate read over active PeepSo follows plus pre-claim page follows, the same two sources as the watchlist. Buckets are ordered `elite`, `trusted`, `neutral`, `caution`, `risky`, then `null`, and each is `{tier, label, count, percent}`. `label` is server-rendered through the canonical reputation-tier map; all six buckets are present, including zeros. These are tiers **recorded at watch time**, not current standing or score state. A missing, retired-rarity or unrecognized snapshot belongs in the `null` bucket, labelled `Tier not recorded`; never infer a reputation tier or an unscored state from that history. `percent` is an integer-rounded percentage of this block's `total` and may not sum to exactly 100; a positive `count` may round to zero percent. Clients retain positive-count buckets in the legend and may give their bar segments a minimum visible width. Older servers omit the block: clients show an unavailable breakdown and keep the watchlist usable, without translating legacy rarity values.
 - **Errors:** `bcc_unauthorized`; `bcc_unavailable` (503) when the reputation summary cannot be read. A failed read never reports an empty distribution.
-- **Rate limit:** 60/min/user
 - **Cache:** `Cache-Control: private, no-store`
 - **Mapping:** server-pre-computed identity snapshot per §A2 / §L5; clients render, never derive percentages.
 
@@ -3424,8 +3420,8 @@ Starts watching a card (= creates a PeepSo follow + `bcc_watch_meta` row).
   - `bcc_forbidden` (403) — the viewer's account is suspended, **or** a block exists between the viewer and the card's owner, in either direction. The block case's message is the generic "You can't watch this account."; it does not say who blocked whom.
   - `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.168)* — `target_kind: member` only: the member's `profile_visibility` does not admit this viewer, or the account is suspended. Checked before anything is written. Page kinds watch a page, not a person: the profile gate does not apply to them; the secret-page rule below does.
   - `bcc_not_found` **404** "Target not found." — no such member, or a page kind whose `target_id` is not a published page. *(since v1.192)* Also a SECRET page (`peepso_page_privacy = 2`) the viewer may not see (its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`): exactly the missing-page answer, checked before anything is written, so nothing is followed and the owner is not notified. *(The missing-target 404 predates v1.192; it was undocumented.)*
-  - `bcc_rate_limited` — soft limit (per §L3)
-- **Rate limit:** 120/hour/user (soft), 600/day/user (hard)
+  - `bcc_rate_limited`
+- **Rate limit:** 30/min per member, and about 120/min for everyone on the same network together; both must allow *(v1.333)*. 30 is the base: a member's standing can raise or lower their own number
 - **Cache:** `Cache-Control: no-store`
 - **Mapping:**
   - Side effects: PeepSo follow created, `bcc_watch_meta` row inserted, `bcc_card_watched` event emitted (§A3 async — request returns before subscribers run). `bcc_card_watched` is the only event emitted — the legacy `bcc_card_pulled` event was removed per §4.5.1.
@@ -3447,8 +3443,8 @@ Stops watching a card (= PeepSo unfollow).
     "watching_size": 38
   }
   ```
-- **Errors:** `bcc_not_found`, `bcc_unauthorized`
-- **Rate limit:** 60/min/user
+- **Errors:** `bcc_not_found`, `bcc_unauthorized`, `bcc_rate_limited`
+- **Rate limit:** 30/min per member, and about 120/min for everyone on the same network together; both must allow *(v1.333)*. 30 is the base: a member's standing can raise or lower their own number. A bucket of its own, not the one watching uses
 - **Cache:** `Cache-Control: no-store`
 - **Mapping:** PeepSo unfollow + cascade `bcc_watch_meta`. **Does not** edit any prior feed post per §C3.
 
@@ -4422,7 +4418,8 @@ Server half of the site-wide product-tour "seen" store (bcc-trust `MeToursSeenEn
 - **Auth:** Bearer (401 anonymous).
 - **Body:** `tour_id` (string, required) — slug shape `^[a-z0-9][a-z0-9_-]{0,63}$`.
 - **Response 200:** `{ "seen": string[] }` — the updated set (idempotent add; capped at 100 stored ids as a runaway-client guard).
-- **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (malformed `tour_id`).
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (malformed `tour_id`).
+- **Rate limit:** the shared bucket for own writes (§1.4.4) *(v1.333)*
 - **Mapping:** `MeToursSeenEndpoint::markSeen` → `bcc_tours_seen` wp_usermeta (JSON array).
 
 ### 4.8 Ranks
@@ -4630,7 +4627,8 @@ clears a shared text field.
 - **Auth:** An authenticated WordPress account and at least one verified validator operator claim are required. Anonymous → `bcc_unauthorized` 401; no verified validator operator claim → `bcc_forbidden` 403.
 - **Body (JSON):** Any subset of `brand_name` (≤100 characters), `bio` (≤1,000 characters), `website_url`, `x_url`, `discord_url`, `telegram_url` (each ≤255 characters). URLs must be absolute HTTP(S) URLs without embedded credentials. Text is sanitized server-side. Logo is managed by the separate upload route below.
 - **Response 200:** the updated `GET /me/operator-profile` data.
-- **Errors:** `bcc_unauthorized` (401) · `bcc_forbidden` (403) · `bcc_invalid_request` (400) · `bcc_profile_save_failed` (503)
+- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429) · `bcc_forbidden` (403) · `bcc_invalid_request` (400) · `bcc_profile_save_failed` (503)
+- **Rate limit:** the shared bucket for own writes (§1.4.4) *(v1.333)*
 - **Cache:** `Cache-Control: private, no-store`
 
 #### `PATCH /bcc/v1/me/operator-profile/pages/:page_id`
@@ -4642,7 +4640,8 @@ explicitly suppresses that field on this page.
 - **Auth:** An authenticated WordPress account is required; the caller must be the single verified operator for this published validator page. Every request re-resolves the operator claim and fails closed for missing or ambiguous ownership.
 - **Body (JSON):** Same fields and length/URL rules as `PATCH /me/operator-profile`; values may also be `null` to inherit the shared value.
 - **Response 200:** the updated `GET /me/operator-profile` data.
-- **Errors:** `bcc_unauthorized` (401) · `bcc_forbidden` (403, generic reason; does not reveal claim state) · `bcc_invalid_request` (400) · `bcc_profile_save_failed` (503)
+- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429) · `bcc_forbidden` (403, generic reason; does not reveal claim state) · `bcc_invalid_request` (400) · `bcc_profile_save_failed` (503)
+- **Rate limit:** the shared bucket for own writes (§1.4.4) *(v1.333)*
 - **Cache:** `Cache-Control: private, no-store`
 
 #### `DELETE /bcc/v1/me/operator-profile/pages/:page_id`
@@ -4652,7 +4651,8 @@ profile again.
 
 - **Auth:** Same verified-operator check as `PATCH /me/operator-profile/pages/:page_id`.
 - **Response 200:** the updated `GET /me/operator-profile` data.
-- **Errors:** `bcc_unauthorized` (401) · `bcc_forbidden` (403) · `bcc_profile_save_failed` (503)
+- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429) · `bcc_forbidden` (403) · `bcc_profile_save_failed` (503)
+- **Rate limit:** the shared bucket for own writes (§1.4.4) *(v1.333)*
 - **Cache:** `Cache-Control: private, no-store`
 
 #### `POST /bcc/v1/me/operator-profile/logo`
@@ -4673,7 +4673,8 @@ deleted from the media library.
 
 - **Auth:** An authenticated WordPress account and at least one verified validator operator claim are required.
 - **Response 200:** `{ logo_url: null }` under the standard `data` envelope.
-- **Errors:** `bcc_unauthorized` (401) · `bcc_forbidden` (403) · `bcc_profile_save_failed` (503)
+- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429) · `bcc_forbidden` (403) · `bcc_profile_save_failed` (503)
+- **Rate limit:** the shared bucket for own writes (§1.4.4) *(v1.333)*
 - **Cache:** `Cache-Control: private, no-store`
 
 #### `POST /bcc/v1/me/findings/:id/appeal`
@@ -5375,6 +5376,21 @@ Since Rank mirrors the feature-access **level** 1:1 (Apprentice=New, Journeyman=
 
 Three endpoints under `/bcc/v1/posts/:feed_id/comments`. Comments are a hybrid PeepSo-proxy: BCC reads `peepso_activities` directly via a join to `wp_posts` + `wp_users`; BCC writes route through PeepSo's `add_comment` so moderation, notification fan-out, and the `peepso_disable_comments` gate apply automatically.
 
+<a id="thread-blocks"></a>
+##### Blocks in a thread *(v1.334)*
+
+A block counts in both directions in every discussion, whoever made it.
+
+- **A post by a blocked member:** its thread, a new comment and a reaction on it or its comments answer the same `bcc_not_found` 404 as a missing post or comment. As on the post's own page (`GET /feed/:id`), site admins are not excepted.
+- **A blocked member's comment under anyone else's post** is left out of the list, and out of `reply_count`. Replying to it, reacting to it or naming it in a `DELETE` answers as for a comment that does not exist. Site admins are excepted: they get the whole thread. A community's own moderators are not.
+- **Under an announcement** (§4.32) a blocked member's comments are left out in the same way, tombstones included. The page's operator and site admins get them all.
+- **A page is full** while there is more, and its cursor continues where it ended. A reply to a comment that is left out stays in the list; its `parent_id` then names a comment the client does not have, so it is shown at the top level.
+- **`comment_count` is this reader's:** on a feed item, a post and an announcement it leaves out the comments the reader's thread leaves out. Whoever gets the whole thread gets the whole count: signed out, site admins, and the page's operator under an announcement. One exception: `GET /feed/hot` is one shared page, so its items carry the signed-out count for every reader.
+- **If only the count's own read fails,** a feed item says `0`, as it always did, and the page still loads. The announcement reads answer their `bcc_unavailable` 503.
+- **The same for everyone:** every reaction total, and a post's own analytics.
+- **Still possible:** deleting one's own comment, taking back one's own reaction, and reporting.
+- **Order:** blocks are asked after every other access rule. If they cannot be read, the answer is a retryable `bcc_unavailable` 503, and only where the request would otherwise have been allowed. A `DELETE` keeps its 403 in that case.
+
 #### `GET /bcc/v1/posts/:feed_id/comments`
 
 Paginated list of visible comments on the parent post.
@@ -5394,9 +5410,10 @@ Paginated list of visible comments on the parent post.
   ```
 - **Errors:**
   - `bcc_invalid_request 400` — malformed `feed_id`.
-  - `bcc_not_found 404` — feed_id resolves to no activity, **or (v1.99) the viewer fails the holder-groups gate on a post they cannot see at all** (a secret group, or a members-only post in a group they are not in). Same body as the missing case ("Post not found."), so it never confirms the post exists. *(v1.323)* Also a post by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)).
+  - `bcc_not_found 404` — feed_id resolves to no activity, **or (v1.99) the viewer fails the holder-groups gate on a post they cannot see at all** (a secret group, or a members-only post in a group they are not in). Same body as the missing case ("Post not found."), so it never confirms the post exists. *(v1.323)* Also a post by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)). *(v1.334)* Also a post by a member blocked either way ([Blocks in a thread](#thread-blocks)).
   - `bcc_forbidden 403` — viewer fails the holder-groups gate on a post they **can** see (e.g. a group-teaser post), so the "join the group" hint reveals nothing new.
-- **Cache:** `private, no-store`. Per-viewer (delete permission depends on identity).
+  - `bcc_unavailable 503` *(v1.334)* — the blocks or the comments could not be read. Never an empty list. Retry.
+- **Cache:** `private, no-store`. Per-viewer (delete permission and blocks depend on identity).
 
 #### `POST /bcc/v1/posts/:feed_id/comments`
 
@@ -5421,14 +5438,14 @@ Create a comment on the parent post.
   }
   ```
 - **Errors:**
-  - `bcc_invalid_request 400` — malformed `feed_id`, empty body **with no media** (v1.44 — a body-less comment carrying `attachment_id`/`gif_url` is valid), body over cap; (v1.41) `attachment_id` resolves to no attachment / a non-image attachment, or `gif_url` is not a Giphy-host URL; (v1.42) `parent_id` is malformed, resolves to no live comment, or points at a comment on a different post.
+  - `bcc_invalid_request 400` — malformed `feed_id`, empty body **with no media** (v1.44 — a body-less comment carrying `attachment_id`/`gif_url` is valid), body over cap; (v1.41) `attachment_id` resolves to no attachment / a non-image attachment, or `gif_url` is not a Giphy-host URL; (v1.42) `parent_id` is malformed, resolves to no live comment, or points at a comment on a different post; *(v1.334)* or at one the list leaves out for the caller ([Blocks in a thread](#thread-blocks)).
   - `bcc_unauthorized 401` — anonymous.
   - `bcc_forbidden 403` — gate fails on a post the caller can see, OR PeepSo refused (parent has `peepso_disable_comments`, parent owner blocked the commenter); (v1.41) `attachment_id` exists but is not owned by the caller. *(v1.99: gate failure on a post the caller cannot see at all is the `bcc_not_found 404` below.)*
   - `bcc_invalid_mention_target 400` — body contains `@peepso_user_<id>(name)` token for a user_id that fails the §3.3.12 `MentionPolicy` privacy filter. Error payload echoes `{user_id: <int>}` but does NOT leak the failure reason (privacy posture).
   - `bcc_too_many_mentions 400` — body contains more than `max` mention tokens. Error payload echoes `{max: 10}`.
   - `bcc_rate_limited 429` — burst seatbelt fired.
-  - `bcc_not_found 404` — feed_id resolves to no activity, **or (v1.99) the caller fails the gate on a post they cannot see at all**, or *(v1.323)* the post is by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)). Same body ("Post not found.") in every case.
-  - `bcc_unavailable 503` — PeepSo `add_comment` returned a falsey result for any other reason; *(v1.276, F-482)* or the post's comment setting could not be read. The setting is read after BCC's parent access gate and before both PeepSo's owner-level check and the write throttle, so this refusal spends no throttle slot. Retry.
+  - `bcc_not_found 404` — feed_id resolves to no activity, **or (v1.99) the caller fails the gate on a post they cannot see at all**, or *(v1.323)* the post is by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)), or *(v1.334)* by a member blocked either way ([Blocks in a thread](#thread-blocks)). Same body ("Post not found.") in every case.
+  - `bcc_unavailable 503` — PeepSo `add_comment` returned a falsey result for any other reason; *(v1.276, F-482)* or the post's comment setting could not be read. The setting is read after BCC's parent access gate and before both PeepSo's owner-level check and the write throttle, so this refusal spends no throttle slot. *(v1.334)* Or the blocks could not be read; that is answered right before the write, after the throttle. Retry.
 - **Side effects:**
   - PeepSo notifications fire to the parent post author + post followers. Mentions are notified by BCC's dispatcher (§4.10), not PeepSo's `Tags::after_save_comment` *(since v1.196, F-423)*.
   - `bcc_comment_created` event emitted on the §A3 bus (subscribers: NotificationDispatcher, future analytics).
@@ -5448,7 +5465,7 @@ Delete the viewer's own comment. Cross-author + admin moderation deletes are NOT
   - `bcc_invalid_request 400` — malformed feed_id or comment_id.
   - `bcc_unauthorized 401` — anonymous.
   - `bcc_forbidden 403` — viewer is not the author, and can see the parent post.
-  - `bcc_not_found 404` — comment doesn't exist or already trashed, **or (v1.99) it is someone else's comment on a post the viewer cannot see, or `feed_id` is not its parent**. Same body ("Comment not found.") in every case.
+  - `bcc_not_found 404` — comment doesn't exist or already trashed, **or (v1.99) it is someone else's comment on a post the viewer cannot see, or `feed_id` is not its parent**, *(v1.334)* or one the list leaves out for the viewer ([Blocks in a thread](#thread-blocks)). Same body ("Comment not found.") in every case.
   - `bcc_internal_error 500` — `wp_trash_post` returned false.
 - **Side effects:**
   - The comment's `wp_post.post_status` transitions to `trash`. Subsequent `GET` lists exclude it (filtered on `post_status='publish'`).
@@ -6200,7 +6217,7 @@ Cast a new attestation. Idempotent on `(attestor_user_id, target_kind, target_id
   - `bcc_attestation_self` (422) — attestor and target identity match
   - `bcc_attestation_ineligible` (403) — tier/standing gate failed; `error.unlock_hint` carries the plain-English path forward
   - `bcc_attestation_bandwidth_exhausted` (409) — only for `kind=stand_behind` when slots are full; body includes a `slot_holders[]` array so the FE can render the "drop one to add one" picker server-supplied
-  - `bcc_rate_limited` (429) — per-user attestation throttle tripped
+  - `bcc_rate_limited` (429) — more than 10 a minute per member, in one bucket shared with `POST /bcc-trust/v1/endorse` and `POST /bcc-trust/v1/revoke-endorsement` *(v1.333)*
   - `bcc_attestation_fraud_blocked` (403) — fingerprint dedup or fraud orchestrator denied
 - **Cache:** `private, no-store`. Mutation endpoint.
 - **Audit:** lands a row in `bcc_trust_activity` per the Destructive Mutation Hardening recipe — `action ∈ {attestation_vouch_created, attestation_stand_behind_created}`.
@@ -6603,8 +6620,8 @@ Remove a token from the showcase. Body shape matches POST. Idempotent — removi
 - **Auth:** required.
 - **JSON body:** identical to POST.
 - **Response 200 data shape:** `{ "ok": true | false }`.
-- **Errors:** `bcc_invalid_request 422` (malformed body), `bcc_rate_limited 429` (shares the 60/60 bucket with POST).
-- **Rate limit:** 60/60/user (shared with POST).
+- **Errors:** `bcc_invalid_request 422` (malformed body), `bcc_rate_limited 429`.
+- **Rate limit:** 60/min per member, a bucket of its own (POST has another) *(v1.333)*
 - **Side effects:** bumps the per-user selections generation counter on `ok: true`.
 
 #### `POST /bcc/v1/nft-selections/refresh`
@@ -6685,10 +6702,10 @@ Anonymous-readable per §J trust-graph doctrine: attestation data is public-by-d
   - `trust_score` may be `null` when the page has no read-model row (e.g., a stub created by claim flow before the first scoring tick). Frontend should not display the score per the §J anti-leaderboard posture; it's exposed for non-UI consumers.
 - **Errors:**
   - `bcc_not_found 404` — handle does not resolve to a known user.
-  - `bcc_rate_limited 429` — 30/60/IP shared throttle bucket (`users_endorsements`).
+  - `bcc_rate_limited 429` — see the rate limit below.
   - `bcc_forbidden 403` *(v1.91)* — `error.data.reason: "profile_private"`; the owner's `profile_visibility` does not admit this viewer, **or the account is suspended** *(v1.112)*.
   - `bcc_unavailable 503` *(v1.199, F-421)* — the vouches could not be read. *"Vouches are temporarily unavailable. Please try again."*, `private, no-store` (never the cache header below), no `data`. Before, that answered 200 with `items: []`, which the tab showed as "Hasn't vouched for any pages yet". Retryable: show an error with a retry action, not the empty state. *(v1.230, F-571)* Also answered when the vouched pages' privacy could not be read (transient), or the member has vouched for more than 100 secret pages (persistent while they stay over that cap; logged and counted as `page_privacy` / `member_list_over_cap`).
-- **Rate limit:** 30/60/IP (shared across all `/users/:handle/endorsements` callers — per-handle granularity isn't worth the bucket sprawl).
+- **Rate limit:** 30/min per member (signed in) or per network (signed out), for all handles together *(v1.333)*
 - **Cache:** `private, max-age=15` with `Vary: Authorization, Cookie` *(changed in v1.91 — was `public, max-age=15` with `Vary: Authorization`)*. React Query `staleTime: 15_000`.
   - ⚠ The short shared cache it used to keep is no longer available: since v1.91 this route can answer 403 for one viewer and 200 for another, and a shared cache holding the 200 would replay it to refused viewers. `Vary: Authorization` alone does not help — the owner/admin/friend distinctions turn on the session.
 - **Frontend consumer:** `BackingPanel` "Given" sub-tab on `/u/[handle]`. The "Received" sub-tab consumes `GET /entities/user_profile/:user_id/attestations` (§J.6); together they form the two faces of the operator's trust graph.
@@ -7043,7 +7060,7 @@ Endorse a PeepSo page. Thin controller → `EndorsementService::endorsePage` (ow
 - **Query/Body:** `page_id` (**required**, int, `absint`) · `context` (optional, string, default `"general"`, **enum `["general"]`**, `sanitize_key`) · `reason` (optional, string, capped) · `fingerprint` (optional, passthrough anti-fraud signal)
 - **Response 200:** `{ "success": true, "data": { "action": "endorse", "page_id": int, "vote": null, "endorsement": { "endorsement_id": int, "page_title": string, "context": string, "weight": number } | null, "score": <PageScore>, "votes_up": int, "votes_down": int, "endorsement_count": int } }`. FE reads `endorsement_count` and ignores server-only fraud fields.
 - **Errors:** `bcc_invalid_request` (400) · `bcc_unauthorized` (401) · `bcc_endorse_self` (403) · `bcc_conflict` (409, already endorsed) · `bcc_fraud_locked` (403) · `bcc_rate_limited` (429) · `bcc_permission_denied` (403, soft gate — message + `error.data.unlock_hint` per §1.4.5) · `bcc_internal` (500)
-- **Rate limit:** 10 / 300s / user (`BCC_TRUST_RATE_LIMIT_ENDORSE`), plus per-page daily/velocity caps in the service.
+- **Rate limit:** 10/min per member, one bucket shared with `POST /bcc-trust/v1/revoke-endorsement` and `POST /bcc/v1/me/attestations` (§J.2) *(v1.333)*
 - **Mapping:** `TrustRestController::endorse` → `AttestationService::cast` (Slice E cutover, §J.11 — was `EndorsementService::endorsePage`; entity endorse now casts a `vouch` attestation on the `*_card` target, which folds into `attestation_bonus`). The PUBLIC contract (request/response/error vocabulary) is UNCHANGED: the response shape is preserved verbatim by `buildEndorseResponse`, and `TrustRestController::mapEndorseError` maps the attestation eligibility codes back to this endpoint's documented codes. (`bcc_conflict` 409 is now unreachable — re-endorse is idempotent → 200.) FE `endorse-endpoints.ts:endorsePage`. Canonical UX gate is the server-rendered `permissions.can_endorse` + `unlock_hint`; the 4xx codes are the race/direct-call fallback.
 
 #### `POST /bcc-trust/v1/revoke-endorsement`
@@ -7054,7 +7071,7 @@ Revoke a previously-given endorsement. Same controller/service split and respons
 - **Query/Body:** `page_id` (**required**, int, `absint`) · `context` (optional, string, default `"general"`, `sanitize_key`; no enum restriction here)
 - **Response 200:** identical envelope/shape to `/endorse` with `"action": "revoke_endorsement"`; `endorsement` is `null`, `endorsement_count` reflects the post-revoke count.
 - **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429) · `bcc_not_found` (404, endorsement not found) · `bcc_internal` (500)
-- **Rate limit:** 5 / 60s / user (`RateLimiter::enforce('revoke_endorse', 5, 60)`)
+- **Rate limit:** 10/min per member, one bucket shared with `POST /bcc-trust/v1/endorse` and `POST /bcc/v1/me/attestations` (§J.2) *(v1.333)*
 - **Mapping:** `TrustRestController::revoke_endorsement` → `AttestationService::revokeByTarget` (Slice E cutover — was `EndorsementService::revokePageEndorsement`; revokes the viewer's active `vouch` attestation on the entity, re-folding the score). Response shape + error vocabulary preserved (idempotent: a missing row is a no-op 200). FE `endorse-endpoints.ts:revokeEndorsement`.
 
 #### `POST /bcc-trust/v1/device-fingerprint`
@@ -7103,7 +7120,8 @@ Remove the custom avatar (revert to default). Idempotent — a failed PeepSo del
 
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized 401`.
 - **Response 200:** full updated **User view-model** (§3.1, own variant).
-- **Errors:** `bcc_unauthorized` (401) · `bcc_peepso_unavailable` (503) · `bcc_internal_error` (500, only if the post-delete view-model load fails)
+- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429) · `bcc_peepso_unavailable` (503) · `bcc_internal_error` (500, only if the post-delete view-model load fails)
+- **Rate limit:** the shared bucket for own writes (§1.4.4) *(v1.333)*
 - **Mapping:** `MyProfileEndpoint::deleteAvatar` (route `MyProfileEndpoint.php:114`, DELETABLE) → `PeepSoUser::delete_avatar()`. FE `profile-endpoints.ts:deleteAvatar`.
 
 #### `POST /bcc/v1/me/profile/cover`
@@ -7122,7 +7140,8 @@ Remove the cover photo. Idempotent.
 
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized 401`.
 - **Response 200:** full updated **User view-model** (§3.1, own variant).
-- **Errors:** `bcc_unauthorized` (401) · `bcc_peepso_unavailable` (503) · `bcc_internal_error` (500, only if the post-delete view-model load fails)
+- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429) · `bcc_peepso_unavailable` (503) · `bcc_internal_error` (500, only if the post-delete view-model load fails)
+- **Rate limit:** the shared bucket for own writes (§1.4.4) *(v1.333)*
 - **Mapping:** `MyProfileEndpoint::deleteCover` (route `MyProfileEndpoint.php:136`, DELETABLE) → `PeepSoUser::delete_cover_photo()`. FE `profile-endpoints.ts:deleteCover`.
 
 #### `PATCH /bcc/v1/me/profile/cover/position`
@@ -7507,6 +7526,9 @@ Create a post. The `kind` discriminator routes to one of three writers (`status`
 - **Body (`kind=review`):** the target is **either** an entity page **or** a member. Entity: `target_page_id` (int, > 0; `group_id` ignored). Member (Slice 2, Architecture A — a person is a trust subject): `target_kind` = `user_profile` + `target_user_id` (int, > 0) — resolved server-side to the member's lazily-provisioned self-page; the self-page id scheme stays a backend detail. Always: `grade` (string, **required**) ∈ `trust|neutral|caution` (→ vote_type +1/0/−1) · content 1–4000 chars (the written reason — required for every review, incl. a down-review). A member down-review additionally fails closed (`bcc_forbidden`) when the target reported the voter within `BCC_TRUST_RETALIATION_WINDOW_DAYS`; self-reviews and the Trusted/Elite downvote gate apply identically to entity votes. *(v1.327)* A review of a member follows the rule a vouch for one does (`POST /me/attestations`, `user_profile`): the reviewer may open the member's profile, the member is not suspended, and there is no block in either direction. Otherwise the answer is the one a member who does not exist gets, `bcc_not_found` 404 "Target not found.", with nothing written; unreadable blocks answer `bcc_unavailable` 503. It holds for a new review and for a change to one, and also when the member is named by the self-page id in `target_page_id`. Reviews already written stay, and `DELETE /me/reviews/:id` is never refused by it. *(since v1.192)* An entity page that is SECRET (`peepso_page_privacy = 2`) and that the reviewer may not see (its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`) is refused exactly as a page that does not exist: `bcc_forbidden` 403 "Invalid page". Nothing is written and nobody is notified. An unreadable privacy state refuses too.
 - **Body (`kind=blog`, §D6):** `content` (**required**, full_text, 1–60000) · `excerpt` (**required**, 80–500) · `title` (optional, ≤ 120) · `category` (optional) ∈ `news|analysis|guide|opinion|tools|events` · `tags` (string[], ≤ 5; lowercase `[a-z0-9-]`, ≤ 24 each, deduped) · `chain_tags` (string[], ≤ 3 — chain **slugs** over the wire, resolved via `ChainRepository::getBySlug`) · `disclosure` ({tickers ≤ 20 uppercase `[A-Z0-9]` ≤ 12 each, note ≤ 500} | null — empty struct rejected, send `null`) · `sources` (string[], ≤ 20, ≤ 280 each, deduped) · `cover_image_id` (int, > 0 — from `POST /blog/cover-image`, must be an `attachment` owned by the author) · `status` (optional, default `publish`) ∈ `draft|publish` (a draft fires no `bcc_blog_post_created`, gets no activity row, reachable only via `GET /posts/:id`) · **`group_id` (int, optional, > 0 — v1.96, §D6 group blogs)** publishes the blog into a PeepSo group, with **`visibility`** taking the same three values and the same per-group authorization as `kind=status`, `public_all` policy included: the service calls the identical group gate, so membership, closed/secret rules, posting permission and the `public_all` opt-in are byte-for-byte the rules a status post gets, and the gate runs **before** the content and throttle checks so a refused caller writes nothing and spends no throttle slot. A post targets a page **or** a group, never both. **`hall_feed` must be `main` for a blog** — a blog is main-feed only, and a ranked channel is refused whether or not a group is named (a wall has no ranked channel either). ⚠ **A DRAFT DOES NOT NOTIFY THE GROUP:** attaching stamps the group marker and fires `peepso_groups_new_post`, so a draft parks its intended target in sidecar meta and the attach — with its single notification — happens at the draft→publish transition. Exactly one notification per publish; re-saving a published blog fires none. *(The pre-v1.96 rule, "`group_id` is rejected for `kind=blog`", is withdrawn — it was a V1 scope fence, not a technical limit.)*
 - **Rate limit:** burst seatbelt — 5 / 120s / author, keyed separately for status / blog. Reviews additionally pass through `VoteService`'s fraud/rate/coordination pipeline.
+- **New articles per day** *(v1.335, `kind=blog` with `status: "publish"`, and `PATCH /posts/:id`)*: a member can publish 5 new articles a day. Only an article's **first publication** counts. A draft, an edit, unpublishing, and publishing the same article again don't, and neither does a publish that failed or was answered `"status": "draft"`. Over it, `bcc_rate_limited` 429, "You can publish 5 new articles a day. Keep this one as a draft and publish it later."; `error.data.retry_after_seconds` says how long to wait (§1.4.4).
+  - **Nothing is written on that answer.** On `POST` no post exists yet, so the client keeps the text and can send it again with `status: "draft"`. On `PATCH` the draft stays exactly as it was, without the changes of the refused request; send them again with `status: "draft"` to save them.
+  - **"A day"** is the limiter's rolling window: never more than 5 between two midnights UTC, and after a full day the places come back one at a time through the next, the first after 4 hours 48 minutes. Trying again while refused doesn't make the wait longer.
 - **Response 200 (`kind=status`):** `{ "ok": true, "feed_id": "feed_2210184", "post_id": 4012, "act_id": 2210184 }`
 - **Response 200 (`kind=review`):** `{ "ok": true, "feed_id": null, "vote_id": 9001, "page_id": 55, "grade": "trust" }` — `feed_id` is `null` (the activity row is written async by `ActivityStreamWriter` on `bcc_review_published`). For a member review `page_id` is the resolved self-page id.
 - **Response 200 (`kind=blog`):** `{ "ok": true, "post_id": 4012, "excerpt_length": 142, "full_text_length": 5300, "status": "publish" }`
@@ -7542,9 +7564,10 @@ Owner blog **partial update** (§D6 PR-B). Registered as `WP_REST_Server::EDITAB
 - **Body (group target, v1.96 — §D6 group blogs):** `group_id` (int, optional) and `visibility` (string, optional). ⚠⚠ **THE GROUP IS IMMUTABLE ONCE PUBLISHED.** On a published blog any **change** to `group_id` is `bcc_invalid_request` 400, with the current group echoed in `error.data.group_id`. Its group decided who was notified, who may comment and who sees it on the author's profile; re-pointing it would silently re-stage all three for a different audience. **An EQUAL value is a no-op, not an error**, so a client that echoes the whole view-model back is not punished for including the field. A **draft's** group may still change — it has notified nobody and sits on no surface — and the change is re-gated. ⚠ **Absent and `0` are different:** omitted leaves the target alone, `0` takes a draft out of its group. Use `has_param` semantics, not a `0` default. **Publishing re-runs the group gate**: if the author has left the group or lost permission since saving, nothing is written — the post **stays a draft**, keeps its parked target, and the gate's own error is returned (`bcc_not_found` / `bcc_permission_denied` / `bcc_forbidden`). Surface that as "could not publish", never as "saved".
 - **Backslashes** *(v1.319)*: `title`, `excerpt`, `content`, `disclosure` and `sources` keep their backslashes. *(v1.324)* `title`, `excerpt` and `content` also keep every `<`, `>` and `&`, HTML tags included, as text (§3.3.8); the length caps count what was sent, without spaces at the start and end, and a title after its line breaks and repeated spaces have become one space. `POST /posts` (`kind=blog`) does the same.
 - **Rate limit** *(v1.328)*: 20 edits a minute and 120 an hour per member, checked right after the sign-in check. Over either, `bcc_rate_limited` 429; `error.data.retry_after_seconds` says how long to wait (§1.4.4).
+- **New articles per day** *(v1.335)*: `status: "publish"` on an article that was never published takes one of the member's 5 new articles a day, by the rule under `POST /posts`. When the server can't read whether it was published before, the answer is `bcc_unavailable` 503, "We couldn't check this article just now. Please try again in a moment.", and nothing is written.
 - **Response 200:** `{ "ok": true, "post_id": 4012, "status": "publish" }` (`status` reflects the post-update state).
 - ⚠ *v1.NEXT:* **publishing a parked group draft can be answered 503 `bcc_unavailable`**, "Could not publish to the group. Your post is still a draft.", when the publish went back to draft after the write. That happens when the group details could not be saved, when the group could not be read, or when the group gate refused inside the publish itself after the request's own check had passed (for example, the membership ended in between). The request's **other field changes ARE saved**; only the status stays `draft`, with the group target kept. Retryable: send `status: "publish"` again. Surface it as "could not publish", never as "saved". Before v1.NEXT this answered 200 with `"status": "publish"` while the post was a draft. A post that stayed published is answered `200` only when it reads back as in a group. Otherwise, including when the group read cannot be trusted, the answer is 503 `bcc_unavailable`, "Could not publish to the group. Try again in a moment.". ⚠ A failed save of the group details is detected once the bcc-core release carrying core #203 is live; see the §10 entry.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_forbidden` 403 (a publish-time group gate only — see above) · `bcc_not_found` 404 (missing / not a blog / **not the author — v1.99, was `bcc_forbidden` 403**) · `bcc_invalid_request` 400 (any field validation failure; echoes `{max}`/`{category}`/`{chain_id}`) · *(v1.328)* `bcc_rate_limited` 429 (above) · `bcc_unavailable` 503 · *(v1.NEXT)* `bcc_unavailable` 503 when a parked group draft's publish went back to draft, or stayed published without being confirmed in a group (above)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_forbidden` 403 (a publish-time group gate only — see above) · `bcc_not_found` 404 (missing / not a blog / **not the author — v1.99, was `bcc_forbidden` 403**) · `bcc_invalid_request` 400 (any field validation failure; echoes `{max}`/`{category}`/`{chain_id}`) · *(v1.328, v1.335)* `bcc_rate_limited` 429 (above) · `bcc_unavailable` 503 · *(v1.NEXT)* `bcc_unavailable` 503 when a parked group draft's publish went back to draft, or stayed published without being confirmed in a group (above)
 - **Cache:** `no-store`.
 - **Mapping:** `PostsEndpoint::updateBlog` (route `PostsEndpoint.php:298`, EDITABLE) → `PostsService::updateBlog`. FE `blog-endpoints.ts:updateBlog` (PATCH).
 
@@ -7771,7 +7794,7 @@ Stoke — the forge-fire engagement toggle (v1.33 backfill). X-"like" model: one
   - `heat_stage` (int, ≥ 1) — the post's aggregate stoke heat tier
   - `viewer_has_stoked` (bool)
   - `stoke_count` (int) — public total
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 *(v1.323)*: the post is missing or this viewer cannot open it, which includes a post by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`, same posture as the other engagement writes) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 *(v1.323)*: the post is missing or this viewer cannot open it, which includes a post by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)) and *(v1.334)* by a member blocked either way ([Blocks in a thread](#thread-blocks)) · `bcc_unavailable` 503 *(v1.334)*: the blocks could not be read; retry · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`, same posture as the other engagement writes) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** none (toggles the stoke row only).
 - **Cache:** `no-store`.
 - **Mapping:** `StokeEndpoint::addStoke` / `removeStoke` → `StokeRepository`. FE `stoke-endpoints.ts`.
@@ -7843,7 +7866,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 - **Path:** `id` (int — the comment's raw act_id; the FE strips its `comment_` prefix client-side).
 - **Rate limit:** 60/min/user (key `comment_stoke`, shared across add/remove, separate bucket from post `stoke`).
 - **Response 200 (both verbs):** the comment's stoke pair only — `{ stoke_count, viewer_has_stoked }`. No reaction envelope, no `heat_stage`.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a published comment row — top-level post act_ids 404 here by design; *(v1.323)* or its parent post is by a member whose suspension is in force, [Posts by a suspended member](#suspended-member-posts)) · `bcc_permission_denied` 403 (parent post is group-scoped, viewer not a member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a published comment row — top-level post act_ids 404 here by design; *(v1.323)* or its parent post is by a member whose suspension is in force, [Posts by a suspended member](#suspended-member-posts); *(v1.334)* or the post or the comment is by a member blocked either way, [Blocks in a thread](#thread-blocks)) · `bcc_unavailable` 503 *(v1.334)*: the blocks could not be read; retry · `bcc_permission_denied` 403 (parent post is group-scoped, viewer not a member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** none (toggles the comment stoke row only).
 - **Cache:** `no-store`.
 - **Mapping:** `CommentStokeEndpoint::addStoke` / `removeStoke` → `CommentRepository::getCommentMeta` (parent resolve) + `StokeRepository`. FE `comment-endpoints.ts:setCommentStoke/removeCommentStoke` via `useCommentStoke`.
@@ -7856,7 +7879,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 - **Path:** `id` (int — raw activity id, same as `GET /feed/:id`).
 - **Rate limit:** 60/min/user (key `helpful_mark`, shared across add/remove and the comment variant).
 - **Response 200 (both verbs):** the mark pair only — `{ helpful_count (int, public total), viewer_has_marked (bool) }`. No reaction envelope.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 *(v1.323)*: the post is missing or this viewer cannot open it, which includes a post by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)) · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 *(v1.323)*: the post is missing or this viewer cannot open it, which includes a post by a member whose suspension is in force ([Posts by a suspended member](#suspended-member-posts)) and *(v1.334)* by a member blocked either way ([Blocks in a thread](#thread-blocks)) · `bcc_unavailable` 503 *(v1.334)*: the blocks could not be read; retry · `bcc_permission_denied` 403 (group-scoped post, non-member — `GroupInteractionGate`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`), or the post's kind takes no reactions (an announcement): `error.data.reason_code: "reactions_not_applicable"`, "This kind of post does not take reactions." Final; do not retry · `bcc_internal_error` 500 (repository write failed)
 - **Side effects:** `bcc_helpful_mark_added` (`userId, actId, markId`) / `bcc_helpful_mark_removed` on the §A3 bus. The ADD event drives Rank helping evidence; DELETE reverses it (`reverse('helpful_mark', markId)`).
 - **Cache:** `no-store`.
 - **Mapping:** `HelpfulMarkEndpoint::addPostMark` / `removePostMark` → `HelpfulMarkRepository`.
@@ -7869,7 +7892,7 @@ Stoke on a **comment** (v1.38). A comment is itself a `peepso_activities` row, s
 - **Path:** `id` (int — the comment's raw act_id).
 - **Rate limit:** 60/min/user (key `helpful_mark`).
 - **Response 200 (both verbs):** `{ helpful_count, viewer_has_marked }`.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a comment row; *(v1.323)* or its parent post is by a member whose suspension is in force, [Posts by a suspended member](#suspended-member-posts)) · `bcc_permission_denied` 403 (parent post group-scoped, non-member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500
+- **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (non-positive id) · `bcc_not_found` 404 (act_id is not a comment row; *(v1.323)* or its parent post is by a member whose suspension is in force, [Posts by a suspended member](#suspended-member-posts); *(v1.334)* or the post or the comment is by a member blocked either way, [Blocks in a thread](#thread-blocks)) · `bcc_unavailable` 503 *(v1.334)*: the blocks could not be read; retry · `bcc_permission_denied` 403 (parent post group-scoped, non-member — `GroupInteractionGate::checkPost`) · `bcc_forbidden` 403 *(listed in v1.274; the route already sent it)*: the account is suspended (the one write gate's `error.data.reason_code: "account_suspended"`, see `GET /auth/session`) · `bcc_internal_error` 500
 - **Side effects:** `bcc_helpful_mark_added` / `bcc_helpful_mark_removed` on the §A3 bus (same events as post marks).
 - **Cache:** `no-store`.
 - **Mapping:** `HelpfulMarkEndpoint::addCommentMark` / `removeCommentMark` → `CommentRepository::getCommentMeta` (parent resolve) + `HelpfulMarkRepository`.
@@ -8627,10 +8650,11 @@ Auth **optional**. The public list — published public data only.
 | `cursor` | string | — | opaque; tagged `ann_active` or `ann_archived` per `state` |
 
 - **Cache:** `Cache-Control: no-store` · `Vary: Authorization, Cookie` *(since v1.191, for
-  SECRET pages; still no TTL)* — see "Freshness" below.
+  SECRET pages, and since v1.334 for `comment_count`; still no TTL)* — see "Freshness" below.
 
-⚠⚠ **Identical for every viewer, including the resolved operator** (§4.32.11), with one
-exception: a SECRET page. No `capabilities`, no `status`, no `body`, and no
+⚠⚠ **Identical for every viewer, including the resolved operator** (§4.32.11), with two
+exceptions: a SECRET page, and *(v1.334)* `comment_count`, which leaves out what the reader's
+thread leaves out ([Blocks in a thread](#thread-blocks)). No `capabilities`, no `status`, no `body`, and no
 draft/scheduled/`blocked` row.
 
 - **SECRET pages** *(since v1.191)*: a page with `peepso_page_privacy = 2` that the viewer
@@ -8834,6 +8858,8 @@ Auth **optional**. The canonical chronological discussion for one announcement.
 - **Errors:** `404 bcc_not_found` (feature off, **or the announcement is not publicly
   readable**, or *(since v1.191)* it is on a SECRET page the viewer may not see:
   its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`) · `503 bcc_unavailable`
+- **Blocks** *(v1.334)*: a reader does not get the comments of members blocked either
+  way ([Blocks in a thread](#thread-blocks)).
 
 ⚠⚠ **A thread on a non-public announcement is `404`, and that is true even for the
 operator.** §4.32.4's read-side rule hides the row's EXISTENCE, which is a different
@@ -8904,7 +8930,8 @@ in position as a tombstone.
 - **Success:** `200` with the tombstone shape — four keys, nothing else.
 - **Errors:** `403 bcc_forbidden` + `reason_code: not_comment_author` · `404 bcc_not_found`
   (feature off, no such comment, or the announcement is not publicly readable, or *(since
-  v1.191)* it is on a SECRET page the viewer may not see) ·
+  v1.191)* it is on a SECRET page the viewer may not see, or *(v1.334)* the thread leaves
+  the comment out for this viewer, [Blocks in a thread](#thread-blocks)) ·
   `409 bcc_conflict` (already removed) · `503 bcc_unavailable`
 
 ⚠⚠ **`not_comment_author` IS THE PUBLIC REASON FOR EVERY REMOVAL DENIAL**, whoever asks.
@@ -10957,6 +10984,49 @@ Ships with bcc-trust #1115. No new route, field or error code.
 - **`POST /posts/:id/view`** (§4) counts a view or a profile visit only when this reader may see the post: its community or page shows it to them and its audience includes them. When the server can't tell, nothing is counted. It still answers 204 every time. Counts from before stay.
 - **`/feed/hot`**: the server also drops its shared copy at once when a published community is deleted outright. A copy that a browser, a proxy or the website already holds can still show its posts until it expires, normally within about five minutes.
 - **Clients:** nothing to change.
+
+
+### v1.336 — 2026-12-24 — behaviour change — a mention of a deleted account reads "Deleted member"
+
+Ships with bcc-trust #1112. No new route or field.
+
+- **The rule (§3.3.12):** in a status post's `text`, a photo or GIF post's `caption` and a comment's `body`, a mention of a member whose account no longer exists is sent as the plain words `Deleted member`. The words carry no `@` and have no entry in `mentions[]`, so they come without a link. Before, the stored token was sent as it is.
+- **Ranges:** the other entries' `range` counts in the text as sent, as before. The stored text doesn't change.
+- **Only a deleted account:** a suspended, hidden or blocked member's mention stays as it was. When the server can't read whether an account exists, the token stays in the text without an entry, and nobody is called deleted.
+- **How long an old name can still show:** a page served from a cache keeps the name until that copy is renewed. The hot feed's shared first page is renewed about every minute; with the browser's own copy an old one can show for about 8 minutes at most.
+- **Not covered:** articles, private messages, comments on announcements, and the staff preview of a reported post.
+- **Clients:** nothing to change.
+
+### v1.335 — 2026-12-24 — behaviour change — at most 5 new articles per member per day
+
+Ships with bcc-trust #1111. No new route, field or error code. The project owner's decision, 2026-12-22.
+
+- **`POST /posts` (`kind=blog`, `status: "publish"`) and `PATCH /posts/:id` (`status: "publish"`)** (§4.28): a member can publish 5 new articles a day. Only an article's first publication counts; drafts, edits, unpublishing and publishing it again don't. Over it, `bcc_rate_limited` 429 with `error.data.retry_after_seconds`, and nothing is written. Before, creating had only the limit of 5 in 2 minutes, and publishing a draft only the limits on edits.
+- **`PATCH /posts/:id`** with `status: "publish"` answers `bcc_unavailable` 503 when the server can't read whether the article was published before. Nothing is written.
+- **Clients:** show the message of this 429 as it is sent, so the member learns the limit and that the article can be kept as a draft. A general "slow down" text would hide that. Keep the text in the editor.
+
+### v1.334 — 2026-12-24 — behaviour change — a block counts in both directions in comment threads and reactions
+
+Ships with bcc-trust #1102. No new route, field or error code. The rule is §4.13, [Blocks in a thread](#thread-blocks).
+
+- **Posts by a blocked member** take no comments or reactions from the other side: thread, new comment and reaction answer the existing `bcc_not_found` 404, for admins too.
+- **Comments by a blocked member** under other posts and under announcements are left out of the list and of `reply_count`. Site admins get every comment, and so does the page's operator under an announcement. A moderator of a community who has blocked a member does not get that member's comments there either, unless they are a site admin.
+- **`comment_count`** on feed items, posts and announcements says how many comments the reader gets: the same are left out, for the same readers. `GET /feed/hot` keeps the signed-out count for every reader. The public announcement list and rotator are therefore no longer identical for every viewer in this one field; both were already `no-store`.
+- **Comments whose author's account is gone** were never in the list. `comment_count` on feed items and posts, `reply_count` and a post's analytics no longer count them either.
+- **Unchanged by blocks:** reaction totals, a post's analytics, deleting one's own comment, taking back one's own reaction, and reporting.
+- **`GET /posts/:feed_id/comments`** now answers `bcc_unavailable` 503 when the comments cannot be read, instead of an empty list. The comment and reaction routes also answer it when the blocks cannot be read.
+- **Clients:** treat that 503 as retryable, and show a reply whose `parent_id` is not in the list at the top level.
+
+### v1.333 — 2026-12-24 — behaviour change, documentation — request limits
+
+Ships with the bcc-trust PR that adds the limits. No route or field changes.
+
+- **`GET /feed/hot` and `GET /feed/tag`** each answer `bcc_rate_limited` (429, `no-store`) past 60 requests a minute: per member signed in, per network signed out.
+- **`GET /suggestions/users`** answers `bcc_rate_limited` (429, `no-store`) past 30 requests a minute per member.
+- **These writes now count in the shared bucket for own writes** (120 a minute per account, §1.4.4): `POST /me/tours-seen`, `DELETE /me/profile/avatar`, `DELETE /me/profile/cover`, `PATCH /me/operator-profile`, `PATCH` and `DELETE /me/operator-profile/pages/:page_id`, `DELETE /me/operator-profile/logo`.
+- **Numbers taken out, no behaviour change:** `GET /feed`, `GET /me/watching` (its search keeps the limit under `q`), `GET /me/watching/summary`, `GET /cards/:type/:id`, `GET /users/:handle` and `GET /hashtags/trending`.
+- **Entries corrected to what the server does, no behaviour change:** `POST /me/watching/watch`, `DELETE /me/watching/:follow_id`, `POST /bcc-trust/v1/endorse`, `POST /bcc-trust/v1/revoke-endorsement`, `POST /me/attestations` (these three share one bucket), `GET /auth/nonce`, `DELETE /nft-selections`, `GET /users/:handle/endorsements`, and in §1.4.4 how a limit counts.
+- **Clients:** a 429 is not an empty answer. Say that there were too many requests and wait for `Retry-After`.
 
 ### v1.332 — 2026-12-24 — fields removed — a member profile's `links` holds only `self` and `reviews`
 
