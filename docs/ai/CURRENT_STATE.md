@@ -1,6 +1,6 @@
 # Current state
 
-**Snapshot: 2026-12-22, about 05:30 UTC** (coordination, repo tips, work in flight and dated checks; the rest dates from 18 December). The Articles lines: 2026-12-22, about 21:30 UTC. Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2026-12-24, about 09:00 UTC** (repo tips, work in flight, the newest "Shipped" table and the open pull requests; the rest dates from 18 to 22 December). Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 **Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes". Two exceptions (owner): the Articles page (2026-12-22, [DECISIONS.md](DECISIONS.md) P26), and the staff tools in the app (2026-12-23, A20, P29, P30).
 
@@ -22,15 +22,15 @@ Any other workstream has no coordinator. New sessions coordinate fresh from thes
 
 ## Where `main` is
 
-Source tips, not deployment records. The API contract is at v1.311.
+Source tips, not deployment records. The API contract is at v1.332.
 
 | Repo | main tip |
 |---|---|
-| umbrella | `b3e4f2e5` |
-| bcc-core | `5b0c4c29` |
+| umbrella | `4334ff8f` |
+| bcc-core | `a788378a` |
 | bcc-search | `97d8dca9` |
-| bcc-trust | `ce2a38fb` |
-| bcc-frontend | `206ac7a8` |
+| bcc-trust | `85eae728` |
+| bcc-frontend | `59403413` |
 
 **What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
@@ -43,9 +43,11 @@ Source tips, not deployment records. The API contract is at v1.311.
 - Site speed (fewer server calls, capacity) and security: Leader agent's workstream (see "Who coordinates"). Ask it which files its agents hold before you start nearby work.
 - Platform engineering audit, read-only, across all five repos. Roles and rules: [ENGINEERING_TEAM.md](ENGINEERING_TEAM.md). Findings are kept privately; fixes arrive as ordinary PRs.
 - Articles: one page for all members' articles, a readable article page, and Blogs renamed to Articles ([DECISIONS.md](DECISIONS.md) P25 to P28, S13, S14). Coordinated by Leader agent.
-  - Merged: core#232 (a feed of one kind of post), trust#1062, trust#1071 and umbrella#595 (the list route and its contract).
-  - Open: trust#1066 with umbrella#593 (an article's full text on its own page), then FE#677 and FE#679, which wait for the plugin release and the owner's go.
-  - After that: the daily limit, picture upload and the sitemap. Category and chain filters are a later build.
+  - Merged: the list route, an article's full text on its own page, and the website's Articles page with the new name (FE#677).
+  - Open: the whole article on the website (FE#679), a draft that is kept while you type (FE#685), and at most 5 new articles a day (trust#1111, umbrella#622).
+  - After that: picture upload and the sitemap. Category and chain filters are a later build.
+- Disputes: members vote and staff confirm every result ([DECISIONS.md](DECISIONS.md) T11). The backend (trust#1106 to #1109) and its contract (umbrella#618 to #620) are approved drafts and wait for trust#1097. The website part is FE#718.
+- Mentions: "Deleted member" where a mentioned account no longer exists (trust#1112, umbrella#623), then the member's handle in the mention itself (trust#1114, umbrella#625; website FE#728).
 
 ## Decided on 18 December (owner)
 
@@ -103,6 +105,29 @@ Each needs the owner's own yes.
 
 The uptime check due on 18 December is done and healthy: most active Cosmos-type validators show uptime again. The NEAR staking page check (FE#640) on 18 December is done too: most NEAR validator pages show a commission, the sampled figures match each validator's own record, and the live texts match the approved ones.
 
+## Shipped 2026-12-18 → 12-24 (merged to `main`)
+
+Source changes only; feature work, not hardening.
+
+| Area | What | PRs |
+|---|---|---|
+| Articles | One public page lists every member's articles, and Blogs are called Articles; the full text on an article's own page; text comes back as typed; pictures in the text go with the article; an article keeps its feed id | core#232, #233; trust#1061, #1065, #1066, #1071, #1078, #1091; FE#677, #680; umbrella#590, #593–#595, #602, #609 |
+| Communities | A community that is not published is hidden with its posts, articles and photos, and nobody can join it; staff can appoint an owner where there is none, and the new owner is told; the server side of the staff tools | core#235, #239–#242; trust#979, #1069, #1076, #1077, #1079; umbrella#510, #596, #600, #601, #603 |
+| Communities (website) | Start a community says its rules first; joining an NFT holder group leads to the wallet step; one card and one page per NFT collection | FE#689, #695, #696 |
+| Suspended members | Their posts leave the feeds and take no comments or reactions while the suspension lasts | trust#1062, #1072; umbrella#591, #599 |
+| Deleted accounts | Mentions and export files are removed too; their messages show as deleted; their handles stay taken | core#231, #234, #236, #238; trust#1068, #1082; FE#684; umbrella#592, #597, #606 |
+| Reviews and vouches | A review of a member follows the rule a vouch does, and the site says why one is refused; a saved vouch shows; every review and dispute on a profile can be reached | trust#1080; FE#682, #688, #690; umbrella#604 |
+| Validators | No figures that no longer hold, and no commission while the status reads unknown; failed reads are counted per hour | trust#1056, #1098, #1103; umbrella#615 |
+| Feed | Captions are plain text; a mention shows the member's name while you write; Home keeps the posts you loaded for ten minutes; the text field grows with the text | trust#1057; FE#678, #701, #702, #706, #709, #715, #725, #726; umbrella#587 |
+| Information pages | A public contact page, links to the official accounts, how a validator page and a member account differ, and how our team can link a page by hand | FE#697, #708, #711, #714, #716 |
+| Sign-up and settings | An email typed before the wallet step is kept; clearer sign-up messages; every privacy switch saves on its own; dates and times are right in every time zone | FE#354, #683, #687, #699, #700, #707, #720 |
+| Messages and notifications | Older messages can be read; a notification is a link; Messages opens each page at its top | FE#673, #686, #713, #723 |
+| Look and feel | The site's own windows for confirmations; first-visit repairs; no zoom into fields on iPhones; bigger small buttons; the header on tablets; the Watching page; the analytics question on phones | FE#593, #691–#694, #698, #703–#705, #710, #712, #717, #719, #721, #722, #729 |
+| Site speed | Fewer server calls from the page frame, profiles, announcements and Home; signed-out copies are never more than two windows old; short caches for member counts and other shared lists | core#230; trust#1047, #1051–#1053, #1055; FE#659–#667, #672; umbrella#580, #582, #583 |
+| Front end | PeepSo's own pages on the cms address are closed to administrators too | trust#1073 |
+| Photos | Photo ids are sent as text | trust#1060; FE#676; umbrella#591 |
+| Health and tooling | The new Sentry organization; nine unused routes and five unused profile links removed; the wallet link lookup reads in parts | core#254; trust#1004, #1009, #1074, #1105, #1110; FE#668, #671; umbrella#542, #586, #589, #621 |
+
 ## Shipped 2026-12-17 → 12-18 (merged to `main`)
 
 Source changes only; feature work, not hardening.
@@ -144,21 +169,28 @@ Source changes only; feature work, not hardening.
 
 ## Open pull requests
 
-State at the snapshot; check `gh pr list -R simontx1983/<repo>` and each PR's comments for the live state.
+State at the snapshot. The work named under "In flight" is not repeated here, and security and hardening work is not listed. Check `gh pr list -R simontx1983/<repo>` and each PR's comments for the live state.
 
 | PRs | What | State |
 |---|---|---|
-| trust#1004, umbrella#542 | Remove nine routes no client calls | approved |
-| trust#1009 | Chunk the wallet link lookup instead of truncating it | approved |
+| trust#1115, umbrella#626 | A post view counts only for a reader who may see the post | approved |
+| trust#1101, umbrella#613 | Request limits match the contract | approved |
+| trust#1102, umbrella#614 | A block counts in both directions in comment threads and reactions ([DECISIONS.md](DECISIONS.md) S20) | approved; merges before trust#1112 |
+| trust#1100, umbrella#612 | Trending counts only posts a signed-out visitor sees | draft; the bcc-core part (core#248) is merged |
+| trust#1104, umbrella#616 | An NFT community carries only the collection's name ([DECISIONS.md](DECISIONS.md) P32) | draft |
+| trust#1097, umbrella#611 | Announcement text comes back as typed, and a bell keeps its whole sentence | draft; the dispute PRs wait for it |
+| FE#681 | Staff screen: appoint an owner for a community that has none | draft |
+| FE#724 | The website's type for a profile's links holds only the two that are pages | approved |
+| FE#727 | Sentences on the website that were wrong or out of date | approved; waits for the owner's go |
+| FE#730 | Your own new post stays in every post list when you press Load more | draft |
 | trust#981, umbrella#512, FE#569 | Sitemap: announcements section and `updated_at` | approved; contract, then backend; frontend after the release |
-| trust#979, umbrella#510, #511 | Plain group join: ban reason code and documented refusals | approved |
-| FE#593 | Vouch, review and finding confirms use the app's own dialog | needs review |
+| umbrella#511 | Plain group join: documented refusals | approved |
 | FE#486 | Post view counts and author stats | approved; waits for the owner's launch date |
 | trust#992, #993, #995; FE#395, #576; umbrella#534 | Validator teams: delegated tools and management screens | drafts; #995 has conflicts |
 | trust#913, #914; FE#440; umbrella#435, #437 | Signup age eligibility | drafts |
 | FE#438, #439; umbrella#433, #436 | Copyright links and privacy disclosures | drafts |
 | FE#441 | Sentry 11 upgrade with telemetry privacy kept | draft |
-| FE#326, #330, #354 | Reposts, My Groups tab, wallet sign-up email | drafts; each waits on a backend |
+| FE#326, #330 | Reposts, My Groups tab | drafts; each waits on a backend |
 | FE#304 | Dependency update (Dependabot) | needs review |
 | umbrella#518, #519 | Agent hooks (output logger, session state) | changes requested |
 | umbrella#520, #521 | Agent scripts (`wait-ci.sh`, `show-at-main.sh`) | needs review |
@@ -240,7 +272,7 @@ Fix these opportunistically in small, separate PRs. The PR that added this page 
 
 **Repo hygiene:**
 - `bcc-core` has no README and no tracked agent instructions.
-- Several open PR titles carry obsolete hold labels (FE#354, FE#330), and some merged PR titles still say "[HELD]".
+- An open PR title still carries an obsolete hold label (FE#330), and some merged PR titles still say "[HELD]".
 - `bcc-trust` `tests/golden/cards.json` predates `score_state` and `handle_is_machine_made`. `scripts/verify-golden.sh` needs a live WordPress and is not in CI, and the CI staleness guard only checks that pinned fields are still emitted, so an added field is invisible to it. Re-capture both fields from a local seeded site.
 - Some frontend surfaces shipped before their backend field: the card cover photo (FE#411) and the Hall Validators stat (FE#423/#425). [UNKNOWN] Confirm they degrade gracefully while the field is absent.
 
