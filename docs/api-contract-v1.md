@@ -6386,7 +6386,7 @@ Returns the signed-in operator's own reliability surface. Mirror, not stigma —
       "reliability_90d_ago": 0.95,
       "direction": "softening" | "steady" | "improving"
     },
-    "divergence_state": "untested" | "well_regarded" | "poorly_regarded" | "polarizing" | "disputed",
+    "divergence_state": "untested" | "well_regarded" | "poorly_regarded" | "polarizing" | "disputed" | null,
     "explainer": {
       "state": "untested",
       "headline": "No reads yet.",
@@ -6396,7 +6396,7 @@ Returns the signed-in operator's own reliability surface. Mirror, not stigma —
   ```
 - **`consensus_reliability` / `early_read_accuracy`** — the two §J.3.2.1 Early Read sub-tracks, both SELF-ONLY (this surface only; never on third-party endpoints). `consensus_reliability` is the weighted-average goodness over the operator's *stand_behind* attestations (how often the operators they back earn subsequent confirming flow); `early_read_accuracy` is the same weighted average restricted to *pre-consensus* stand_behinds (`attestation_order_in_target ≤ 5`, excluding the operator's first-5 first-mover-protected casts), so the early-conviction multiplier is reflected. Both ∈ [0,1], `0.0` when the operator has no qualifying attestations.
 - **`stand_behind_allocation.slots_total`** — the operator's *current effective* slot count = tier baseline + graduated slots (§J.1; graduation needs sustained reliability — `highly_reliable` / `consistent` standing — and is capped at +3 above baseline).
-- **`divergence_state`** — the operator's own divergence-state classification per §J.8. The same value flows to the public §J.6 `negative_signals.divergence_state` for entity-card targets **and, as of the member-disputes slice (2026-06-30), for `user_profile`/member targets too** — members get the full public 5-state surface, same as entities (people are first-class trust subjects). PR-8a ships this as a read-time `DivergenceStateClassifier` output.
+- **`divergence_state`** — the operator's own divergence-state classification per §J.8, or `null` when no state fits *(v1.NEXT)*; `explainer.state` is then `null` too, with a neutral `headline` and `body`. The same value flows to the public §J.6 `negative_signals.divergence_state` for entity-card targets **and, as of the member-disputes slice (2026-06-30), for `user_profile`/member targets too** — members get the full public 5-state surface, same as entities (people are first-class trust subjects). PR-8a ships this as a read-time `DivergenceStateClassifier` output.
 - **`explainer`** — server-pinned copy block explaining the current state in plain language. Per the §J.5 critical-risk-mitigation item #7 ("self-only 'why am I in this state' view"), the operator's self-mirror is the only surface that carries this — never on third-party endpoints. The `headline` + `body` strings are server-rendered per §A2; the FE renders them verbatim.
 - **Cache:** `private, max-age=60` · `Vary: Authorization, Cookie` *(v1.283)*.
 - **`slots_recyclable_count`:** number of currently-allocated Backing slots whose decayed_weight has crossed the 50% threshold and are eligible to auto-free on the next write. FE renders this as a soft "you have N slots about to recycle" hint.
@@ -6419,7 +6419,7 @@ Existing card and profile endpoints (`/bcc/v1/cards/:type/:id`, `/bcc/v1/users/:
   },
   "negative_signals": {
     "under_review": false,
-    "divergence_state": "polarizing",
+    "divergence_state": "polarizing",   // or null: no label (§J.8)
     "volatile": false,
     "unresolved_claims_count": 0
   },
@@ -6473,14 +6473,15 @@ The negative signals on entity cards are derived, not user-cast:
 | Field | Trigger | Computed at |
 |---|---|---|
 | `under_review` | active dispute exists on this target (state = `'reviewing'`, per `DisputeStatus::REVIEWING`) | read-time |
-| `divergence_state` | classification into one of five derived states per §J.2 polarization-as-intelligence — `untested` / `well_regarded` / `poorly_regarded` / `polarizing` / `disputed`. `polarizing` requires divergence among **high-reliability** attestors (reliability standing ≥ `consistent`); cheap low-reliability dispute-bombing does not trigger it | read-time in V1 (PR-8a `DivergenceStateClassifier`); nightly worker in Slice E.5+ once the threshold-tunables table populates |
+| `divergence_state` | classification into one of five derived states per §J.2 polarization-as-intelligence — `untested` / `well_regarded` / `poorly_regarded` / `polarizing` / `disputed`. `polarizing` requires divergence among **high-reliability** attestors (reliability standing ≥ `consistent`); cheap low-reliability dispute-bombing does not trigger it. `well_regarded` also requires that no Caution review counts on the page *(v1.NEXT)*: with one that does (active, not hidden by a moderator, not successfully disputed), or when the reviews can't be read, the value is `null` | read-time in V1 (PR-8a `DivergenceStateClassifier`); nightly worker in Slice E.5+ once the threshold-tunables table populates |
 | `volatile` | `reputation_score` swung > VOLATILITY_THRESHOLD points in a rolling 90-day window | nightly worker |
 | `unresolved_claims_count` | active dispute count (state = `'reviewing'`) + open content-report count | read-time |
 
 `divergence_state` replaces the previous separate `contested`
 boolean + `divergence_signal` string. The five-state enum is
-mutually exclusive — every entity is classified into exactly one
-state. The classification is the load-bearing intelligence surface:
+mutually exclusive — an entity is classified into at most one state.
+`null` *(v1.NEXT)* means no state fits: a client leaves the label out and
+says nothing in its place. The classification is the load-bearing intelligence surface:
 `polarizing` is not a negative state, it's a *signal worth examining*.
 
 Thresholds are intentionally not locked in this contract — they're tunable parameters lifted to a `bcc_attestation_thresholds` config table populated by the nightly worker. The contract guarantees the *shape* of the surfaces; the *numbers* tune on real data once Phase 3 lands negative-badge surfaces in the UI.
@@ -10977,6 +10978,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — "well regarded" needs a page no Caution review counts on
+
+Ships with bcc-trust #1139. No new route, field or error code. The rule is in §J.8.
+
+- **`divergence_state`** (`negative_signals` on every card, and `GET /me/reliability`) can now be `null`. It is `null` where it used to be `well_regarded` while at least one Caution review counts on the page, or while the reviews can't be read. A removed, moderator-hidden or successfully disputed review doesn't count.
+- **`explainer.state`** (`GET /me/reliability`) is `null` in the same case, with the existing neutral text.
+- **Unchanged:** the five values, how the other four are decided, `under_review`, `volatile`, `unresolved_claims_count` and every score.
+- **Clients:** print nothing for `null`, and no word in its place. The website already does on cards; its types follow.
 
 ### v1.342 — 2026-12-24 — behaviour change — suggestions count only through members who show their watchlist
 

@@ -1039,6 +1039,8 @@ Moderator-hidden activity ids.
 
 #### wp_bcc_target_divergence_state
 §J.8 divergence-state notifier sidecar (prior-state memory + cooldown).
+`current_state` holds one of the five states, or `mixed` for "no state": an
+internal word that no response carries.
 - id · bigint unsigned · NO · PK auto
 - target_kind · varchar(20) · NO · K
 - target_id · bigint unsigned · NO
