@@ -5123,7 +5123,7 @@ The `bcc_post_created` event fires **both** subscribers when a mention sits insi
 
 Three behaviours are intentional and load-bearing — do not relitigate without explicit re-planning:
 
-1. **Recipients (v1.45).** A **top-level comment** notifies the parent post's author ("@x commented on your post."). A **threaded reply** (v1.42 `parent_id`) notifies the replied-to comment's author ("@x replied to your comment.") AND the post author — except when they are the same user, who then receives ONLY the reply notification, never both. Post author resolved fresh at dispatch time by walking `parentActId → PeepSoActivityRepository::getById → act_external_id → wp_posts.post_author`; reply recipient via the reply's `_bcc_parent_comment` meta → `CommentRepository::getCommentMeta` (a parent comment that no longer resolves — deleted/unpublished — degrades to top-level routing). Self-activity is never notified (self-comment, self-reply). Both notifications ride the **same `bcc_comment_received` type** — same bell/push pref toggles, same payload shape and `link` — only the server-rendered `message` differs. At most two recipients per comment; dispatch is sync.
+1. **Recipients (v1.45).** A **top-level comment** notifies the parent post's author ("@x commented on your post."). A **threaded reply** (v1.42 `parent_id`) notifies the replied-to comment's author ("@x replied to your comment.") AND the post author — except when they are the same user, who then receives ONLY the reply notification, never both. Post author resolved fresh at dispatch time by walking `parentActId → PeepSoActivityRepository::getById → act_external_id → wp_posts.post_author`; reply recipient via the reply's `_bcc_parent_comment` meta → `CommentRepository::getCommentMeta` (a parent comment that no longer resolves — deleted/unpublished — degrades to top-level routing). Self-activity is never notified (self-comment, self-reply). Both notifications ride the **same `bcc_comment_received` type** — same bell/push pref toggles, same payload shape and `link` — only the server-rendered `message` differs. At most two recipients per comment; dispatch is sync. *(v1.NEXT)* Each recipient is told only when they can open the post, by the same gate as `GET /feed/{id}` (see [Audience](#mention-audience)); when that can't be checked, nothing is sent. The others are dropped silently: no bell, no push.
 2. **Bell coalesced via 5-min per-(recipient, post) transient** (`bcc_comment_received_notified_{userId}_{postId}`). A hot post with 50 comments in 10 min produces at most 2 bell rows for the author (one per 5-min window). Recipient-scoped, so reply recipient and post author never share a window. Push uses the existing `PushDispatcher` 5-min `(recipient, eventType)` debounce + count aggregation, coalescing rapid bursts into "N new comments on your post." / "N new replies."
 3. **Original-write only.** Comment edits do not re-dispatch — no `bcc_comment_edited` action emission exists in bcc-trust, so the edit-as-ping vector is structurally closed by absence (same posture as mention + hall-post).
 
@@ -10977,6 +10977,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — a comment or reply bell is only sent for a post its receiver can open
+
+Ships with bcc-trust #1125. No new route, field or error code.
+
+- **`bcc_comment_received` (bell and push):** sent to the post's author and to the author of the comment replied to only when that member can open the post, by the same gate as `GET /feed/{id}`. Others are dropped silently, and the commenter isn't told. When the server can't check, nothing is sent. `bcc_mention` has had this rule since v1.200.
+- **Bells already in the list** stay.
+- **Clients:** nothing to change.
 
 ### v1.342 — 2026-12-24 — behaviour change — suggestions count only through members who show their watchlist
 
