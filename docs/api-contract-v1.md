@@ -10693,7 +10693,7 @@ The page `/no-more-messages?c=CODE` on the website has one button, "Do not conta
 
 `CODE` is exactly 12 characters, `0-9` and `a-f`. The server stores the code and the time, and nothing else. It doesn't know which codes were given out and doesn't say so: every well-formed code gets the same answers.
 
-#### `POST /no-more-messages`
+#### `POST /bcc/v1/no-more-messages`
 
 Only the website's own server may call it. Both the button and a mail program's one-press unsubscribe (RFC 8058) arrive at the website first.
 
@@ -10704,11 +10704,12 @@ Only the website's own server may call it. Both the button and a mail program's 
 - **Limits:** 30 new codes per hour from one network, 300 per hour from everybody, 10,000 in all.
 - **Client rule:** the page says "Done" only after `200` with `saved: true`.
 
-#### `GET /no-more-messages/list?after=`
+#### `GET /bcc/v1/no-more-messages/list`
 
 - **Header:** `X-Bcc-List-Key`, compared with the server constant `BCC_NO_MORE_MESSAGES_LIST_KEY`. The key opens this list and nothing else. A server without the constant, or with one shorter than 32 characters, lets nobody in.
 - **`401`** for a missing and for a wrong key alike, with an empty body.
 - **`200`** `{ "items": [{ "code": "0123456789ab", "at": "2026-12-24T10:00:00Z" }], "next": "" }`: oldest first, at most 500 items. `next` goes into `?after=` for the following page and is `""` on the last one. A code shows up about 10 seconds after it was stored.
+- **Query:** `after` (optional), the `next` of the page before.
 - **`400 bcc_invalid_request`** `after` is no value that `next` gave · **`503 bcc_unavailable`** the list could not be read (never an empty list).
 - **Every answer** carries `Cache-Control: no-store, private`.
 - **⚠ Deliberate exception to §1.4:** the `200` and the `401` come exactly as written here, without `{ data, _meta }` or an error object. The program that reads the list was given this shape. The other errors have the usual envelope.
