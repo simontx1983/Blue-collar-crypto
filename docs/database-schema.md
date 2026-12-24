@@ -128,7 +128,7 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_watch_meta | 24 | Per-follow watch bookkeeping | TableRegistry::watchMeta | Active |
 | wp_bcc_watch_batches | 13 | Watch batch emission log | TableRegistry::watchBatches | Active |
 | wp_bcc_gone_handles | 0 | Handles of deleted accounts, as fingerprints, so nobody else can take one; one column, rows only added | TableRegistry::goneHandles / schema-gone-handles.php / GoneHandleRepository | Active |
-| wp_bcc_no_more_messages | 0 | Codes of the page "Do not contact me again": a code and a time, nothing else; rows only added, 10,000 at most | TableRegistry::noMoreMessages / schema-no-more-messages.php / NoMoreMessagesRepository | Active |
+| wp_bcc_no_more_messages | 0 | Codes of the page "Do not contact me again": a code and a time, nothing else; rows only added, about 100,000 at most | TableRegistry::noMoreMessages / schema-no-more-messages.php / NoMoreMessagesRepository | Active |
 | wp_bcc_photo_alts | 1 | a11y alt-text sidecar 1:1 with peepso_photos.pho_id | TableRegistry::photoAlts | Active |
 | wp_bcc_blog_chain_tags | 3 | Many-to-many blog post ↔ chain tags | schema-blog-chain-tags.php | Active |
 | wp_bcc_content_reports | 0 | User content reports (moderation queue) | TableRegistry::contentReports | Active |
@@ -858,7 +858,7 @@ table exists creates it once.
 The page `/no-more-messages` (contract §4.38): one row per code whose button
 was pressed. A code and the time, and nothing else: no address, no IP address,
 no browser. `NoMoreMessagesService::save()` adds a row; a second press keeps
-the first one. Rows are only added, `MOST_CODES` (10,000) at most. `id` gives
+the first one. Rows are only added, about `MOST_CODES` (100,000) at most. `id` gives
 the owner's list a fixed order to page through.
 - id · bigint(20) unsigned · NO · PK auto_increment
 - code · char(12) · NO · UNI

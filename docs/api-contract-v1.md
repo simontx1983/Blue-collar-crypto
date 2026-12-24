@@ -10701,7 +10701,7 @@ Only the website's own server may call it. Both the button and a mail program's 
 - **Body:** `{ "code": string, "network": string }`. `network` is a keyed fingerprint (64 hex characters) of the visitor's network, made by the website, or `""`. It is used for a limit and not stored with the code.
 - **`200`** `{ "saved": true }`: the code is stored. A code that was stored before gets the same answer, also when a limit is reached.
 - **`400 bcc_invalid_request`** no well-formed code · **`401 bcc_unauthorized`** not signed for this route · **`429 bcc_rate_limited`** a limit · **`503 bcc_unavailable`** not stored (the list is full, the database did not answer, or the server has no `BCC_OAUTH_BRIDGE_SECRET`). Nothing was stored in any of these.
-- **Limits:** 30 new codes per hour from one network, 300 per hour from everybody, 10,000 in all.
+- **Limits:** 30 new codes per hour from one network, 300 per hour from everybody, about 100,000 in all.
 - **Client rule:** the page says "Done" only after `200` with `saved: true`.
 
 #### `GET /bcc/v1/no-more-messages/list`
