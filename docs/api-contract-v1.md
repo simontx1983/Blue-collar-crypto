@@ -8139,7 +8139,7 @@ File a dispute against a single downvote on a page the caller owns. The server o
 - **Auth:** Bearer **required** (`is_user_logged_in() && Permissions::is_not_suspended`). Page-ownership enforced in-handler.
 - **Body:** `vote_id` (**required**, int ≥ 1) · `reason` (**required**, `sandbox`d via `sanitize_textarea_field`; `BCC_DISPUTES_MIN_REASON_LENGTH`–`MAX_REASON_LENGTH` non-whitespace chars) · `evidence_url` (optional, ≤ 2083, `esc_url_raw`)
 - **Response 200:** `{ "data": { "dispute_id": 41, "message": "Dispute submitted. The community vote is now open." }, "_meta": {...} }` — the panel-era `panelists` field is GONE (v1.60).
-- **Errors (bare codes, NOT `bcc_`-prefixed):** `dispute_subsystem_unhealthy` 503 (UNIQUE constraint missing) · `rate_limited` 429 · `vote_not_found` 404 · `not_page_owner` 403 · `cannot_self_dispute` 400 · `upvote_not_disputable` 400 · `already_disputed` 409 · `dispute_limit_reached` 429 · `reporter_limit_reached` 429 · `vote_no_longer_active` 410 · `db_transient` 503 · `db_error` 500 (`insufficient_panelists` died with the panel)
+- **Errors (bare codes, NOT `bcc_`-prefixed):** `dispute_subsystem_unhealthy` 503 (UNIQUE constraint missing) · `rate_limited` 429 · `vote_not_found` 404 · `not_page_owner` 403 · `cannot_self_dispute` 400 · `upvote_not_disputable` 400 · `already_disputed` 409 · `dispute_limit_reached` 429 · `reporter_limit_reached` 429 · `vote_no_longer_active` 410 (also for a downvote that `GET /disputes/votes/:page_id` would not list, *v1.NEXT*) · `db_transient` 503 · `db_error` 500 (`insufficient_panelists` died with the panel)
 - **Rate limit:** 1 / 60s / user (`Throttle::allow('dispute_submit', 1, 60)`)
 - **Cache:** `no-store`.
 - **Mapping:** `DisputeController::submit` (route `DisputeController.php:34`) → ownership `Permissions::owns_page`, vote context `TrustReadService::getVoteById`, atomic `DisputeRepository::createDispute`, poll open `DisputeVoteService::openPollForDispute`, async `DisputeNotificationService::enqueueAsync`. FE `disputes-endpoints.ts:openDispute`.
@@ -11002,7 +11002,8 @@ Ships with bcc-trust #1147. Follows the entry below and is merged after it.
 - **`GET /disputes/votes/:page_id`:** lists only downvotes that count now, newest first, and no upvotes. `X-WP-Total` and `X-WP-TotalPages` count the same downvotes, so a client can tell that there are more than one page holds. `vote_type` stays and is always `downvote`.
 - **The same route:** a list that can't be read is `trust_service_unavailable` 503, never an empty list.
 - **`permissions.can_open_dispute` on the caller's own member card:** `allowed` only when that list has something in it.
-- **Unchanged:** the shape of a row, who may read the list, and `POST /disputes`.
+- **`POST /disputes`:** takes only a downvote that this list would show. Any other downvote is `vote_no_longer_active` 410, an existing answer.
+- **Unchanged:** the shape of a row, who may read the list, and who may open a dispute.
 
 ### v1.NEXT — 2026-12-24 — additive — titles of disputes about a review of a member
 
