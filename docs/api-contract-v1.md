@@ -2059,7 +2059,8 @@ The `Comment` view-model used by §4.13 endpoints. One row per visible comment o
   "mentions":  [],
   "posted_at": "2026-05-06T14:09:33Z",
   "permissions": {
-    "can_delete": { "allowed": true, "unlock_hint": null }
+    "can_delete": { "allowed": true, "unlock_hint": null },
+    "can_report": { "allowed": false, "unlock_hint": null }
   },
   "stoke_count": 0,
   "viewer_has_stoked": false,
@@ -2078,6 +2079,7 @@ The `Comment` view-model used by §4.13 endpoints. One row per visible comment o
 - `mentions` is the §3.3.12 `Mention[]` overlay extracted from the raw `body`. Range offsets reference `body` as sent. *(v1.336)* A mention of an account that no longer exists reads `Deleted member` in `body`, without an entry (§3.3.12). Always present (`[]` when no mentions). V1d does NOT ship the comment-composer autocomplete picker — the array is still populated for any wire tokens authored via PeepSo's native UI or hand-typed by power users.
 - `posted_at` is ISO-8601 UTC.
 - `permissions.can_delete.allowed` is `true` for the comment's author and, *(v1.NEXT)* for a site administrator, on every comment in the list: the rule of `DELETE /posts/:feed_id/comments/:comment_id` (§4.13). Nobody else, the post's author and a community's owner included.
+- `permissions.can_report` *(v1.NEXT, additive)* — as on a FeedItem: `true` for every signed-in member but the comment's author; signed out `false` with `unlock_hint` "Sign in to report.". The report itself is `POST /me/reports` (§4) with the number of `comment_id`. Treat an absent entry as not offered.
 - `author.viewer_attestation` + `author.can_vouch` — **authed-only**, identical shape + semantics to the §3.3 feed-item author block: the per-author **Vouch toggle** behind the commenter's name (vouch is author credibility, one vouch per person, full-weight via `POST /bcc/v1/me/attestations`). **Both OMITTED for anonymous viewers.** The same author vouched from a feed byline reads as already-VOUCHED here (and vice-versa) — one vouch, one weight, everywhere. Batched server-side across the page's distinct comment authors (no N+1).
 - `stoke_count` + `viewer_has_stoked` (v1.38) — the comment's **Stoke** pair, a plain X-"like" toggle (NO `heat_stage`: a comment is not the post rail's velocity signal). `stoke_count` is the public total (present for anonymous viewers too); `viewer_has_stoked` is the viewer's own toggle (`false` when anonymous). Both **additive-optional**: a pre-1.2.22 backend omits them, and the frontend hides the comment's stoke rail when absent rather than posting to a route that doesn't exist. Batched server-side across the page's comment act_ids (two bounded IN-list reads — no N+1). Toggled via §4's `POST`/`DELETE /comments/:id/stoke`.
 - `media` (v1.41) — the comment's single attachment: `{kind: "photo"|"gif", url}`, with `width`/`height` riding on `photo` only (from the attachment metadata; may be `0` when unknown — treat 0 as absent). One photo XOR gif per comment, set at create time via §4.13 `attachment_id`/`gif_url`; no post-hoc attach/detach (delete + recreate, matching the comment edit model). **Additive-optional:** absent on text-only comments and from pre-1.2.26 backends — render the row unchanged when absent. `photo` URLs are same-site WP uploads; `gif` URLs are Giphy-CDN (`giphy.com` host-validated server-side). Render both as plain `<img>`; the internal WP `attachment_id` is never emitted on the wire. Batched per page (one bounded IN-list post-meta read — no N+1). Media is stored as a sidecar on the comment's own wp_post, so a deleted comment takes its media record with it.
@@ -5395,6 +5397,8 @@ A block counts in both directions in every discussion, whoever made it.
 
 Paginated list of visible comments on the parent post.
 
+*(v1.NEXT)* A comment hidden by moderation is left out for everybody, its author and site administrators included, and counts neither in `reply_count` nor in the post's `comment_count`. Its replies stay. Restored, it is back in its place. Replying to it answers as to a deleted comment, `bcc_invalid_request 400`, or `bcc_unavailable 503` when it could not be read whether it is hidden. Its author and a site administrator can still delete it; for anybody else it is an unknown comment.
+
 - **Auth:** optional. Anonymous viewers get the same list on non-gated posts.
 - **Holder-Groups gate:** when the parent post is in a PeepSo group (post-meta `peepso_group_id` set), the viewer MUST be a member (`gm_user_status` ∈ `member`, `member_owner`, `member_manager`, `member_moderator`, `member_readonly`). Non-members get `bcc_forbidden 403`, unless they cannot see the post at all, which is `bcc_not_found 404` (v1.99).
 - **Query params:**
@@ -7273,10 +7277,12 @@ File a content report against a feed item or an **announcement** (§K1 Phase B).
 
 - **Review replies (v1.159, F-345):** a reply is reported as a `feed_item` with the number from its `reply.feed_id` (`feed_<n>` → `n`), although no feed shows it. It is reportable while the reply is published, not hidden, and its review active and not hidden; otherwise 404. That includes a reply that no longer renders after a hand-over (its author no longer answers for the page). *(v1.229, F-532)* A reply on a PeepSo page's review also needs the reporter to be able to see that page: a SECRET page admits its members, invitees, author and site admins, and an unreadable privacy answers no. Anyone else gets the same 404, exactly as for a missing item. A review of a member's own profile has no page rule. *(v1.234)* A reply is reportable only where its Reviews tab shows it to the reporter: on a review of a member's own profile, the reporter must be able to open that member's profile (that member's Reviews tab answers 403 otherwise); and the reply's author must be shown to the reporter, as on the tab (`reply` is `null` there for an author hidden by a block either way, a suspension, a ban, or a state that cannot be read). Otherwise the same 404. On a card page's review, a reply shown as the page's own response (`author_kind: "page"`, v1.226) stays reportable. This rule is about who may be seen, not who answers for the page now: a reply after a hand-over stays reportable, as above. The moderation queue shows it as `post_kind: "review_reply"` (preview = the reply body, no `post_url`), and `GET /admin/reports?post_kind=review_reply` filters to it.
 
+- **Comments (v1.NEXT):** a comment is reported as a `feed_item` with the number of its `comment_id` (`comment_<n>` → `n`). Whoever may read its thread (`GET /posts/:feed_id/comments`) may report it, a `member_readonly` included. As with posts, a block either way doesn't stop a report. A comment that is deleted or hidden, one in a thread the reporter may not read, and one whose state could not be read are the 404 below. One's own is `400` "You can't report your own comment.". Enough reports hide it as they hide a post. The moderation queue shows it as `post_kind: "comment"`: `preview` is its text (at most 240 characters, `""` for a comment that is only a picture), `media` its picture as in §3.5 (`null` for every other kind and for a comment without one), `author_id` its author, `post_url` the post it is under. `GET /admin/reports?post_kind=comment` filters to it; `status` and `gif` leave comments out. That route answers `bcc_unavailable` 503 when it could not be read which reports are about comments.
+
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
 - **Body (JSON):** `target_kind` (**required**, ∈ `feed_item | announcement`) · `target_id` (**required**, int ≥ 1 — the `act_id` for `feed_item`, the **bare integer announcement id, prefix stripped** for `announcement`; see below) · `reason_code` (**required**, ∈ `spam|harassment|hate|violence|misinformation|other`) · `comment` (optional, ≤ 500 chars; **required when `reason_code = other`**)
 - **Response 200:** `{ "data": { "ok": true, "report_id": 5512, "status": "created" } }` — `status` ∈ `created | existing` (UNIQUE `(reporter, target_kind, target_id)` blocks a second row; `existing` returns `report_id: 0`).
-- **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (bad kind/id/reason, comment > 500, missing comment for `other`, or self-report) · **`bcc_not_found` 404** (`announcement`: the notice is not publicly readable, or *(since v1.201)* it is on a SECRET page the reporter may not see · `feed_item` *(v1.93)*: the reporter cannot see the post, or *(since v1.208)* `target_id` is a COMMENT's act id, which is never a feed item; see below) · `bcc_rate_limited` 429 (FLAG limits, 5 / 5 min / reporter) · `bcc_unavailable` 503
+- **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (bad kind/id/reason, comment > 500, missing comment for `other`, or self-report) · **`bcc_not_found` 404** (`announcement`: the notice is not publicly readable, or *(since v1.201)* it is on a SECRET page the reporter may not see · `feed_item` *(v1.93)*: the reporter cannot see the post, or *(v1.NEXT)* `target_id` is a comment the reporter may not report, see above; see below) · `bcc_rate_limited` 429 (FLAG limits, 5 / 5 min / reporter) · `bcc_unavailable` 503
 - **Mapping:** `MyReportsEndpoint::create` (route `MyReportsEndpoint.php:38`) → `ContentReportService::fileReport`; fires `do_action('bcc_content_reported', …)` for async Phase C subscribers.
 
 ⚠⚠ **FOR `announcement`, THE CLIENT SENDS THE NOTICE'S OWN ID AND NOTHING
@@ -10980,6 +10986,17 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — additive — members can report a comment
+
+Ships with bcc-trust #1141 (hidden comments leave the thread) and bcc-trust #1150 (reporting). No new route or error code.
+
+- **`permissions.can_report`** on a comment (§3.5): new, as on a FeedItem.
+- **`POST /me/reports`** (§4) with `target_kind: "feed_item"` accepts a comment's number from whoever may read its thread. Everyone else keeps the 404 that v1.208 gave every comment.
+- **A comment hidden by moderation** leaves the thread and both counts for everybody, and is back when restored (§4.13).
+- **The moderation queue** has `post_kind` `comment`, a filter of the same name, and `target.media` (`null` for every other kind). It answers `bcc_unavailable` 503 when it could not be read which reports are about comments.
+- **The author's bell** about an automatic hide says "One of your comments" when it is a comment.
+- **Clients:** draw the Report control on a comment from `can_report`. Show `target.media` in the staff queue.
 
 ### v1.NEXT — behaviour change — a site administrator can delete a comment
 
