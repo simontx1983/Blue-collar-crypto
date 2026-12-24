@@ -194,8 +194,8 @@ Logged in as User A.
   30 seconds on different surfaces. Wait 11+ minutes. **Exactly one**
   "@you watched 3 cards" feed item renders, frozen — un-watching one of
   the cards doesn't change the post. (Backed by `bcc_watch_batch_sweep`;
-  the older "pull/binder" vocabulary is retired — legacy `/binder` URLs
-  still 308-redirect per §4.5.1.)
+  the older "pull/binder" vocabulary is retired, and the `/binder`
+  addresses are gone.)
 
 ## 4. Member profile
 
@@ -209,8 +209,10 @@ Logged in as User A. Visit `/u/<userA-handle>`.
   is intentional.)
 - [ ] **4.2** **Rank progress strip:** shows current rank + next-rank
   progress bar with "X reviews to go" copy (only on own profile).
-- [ ] **4.3** Tabs: Reviews, Disputes, Activity, Network, Watching,
-  Blog. Click each → content loads.
+- [ ] **4.3** Tabs: Activity, Reputation (Standing and Reliability on
+  your own profile; Reviews and Disputes on every profile), Network
+  (Vouches, Watchers, Watching, Communities), Content (Articles, Photos),
+  and My Profile on your own. Click each → content loads.
 - [ ] **4.4** Visit `/u/<userB-handle>` (someone else) → no rank
   progress strip, no own-profile-only chrome.
 - [ ] **4.5** Privacy: User B turns on "Hide my watchlist"

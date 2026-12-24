@@ -43,9 +43,9 @@ Source tips, not deployment records. The API contract is at v1.332.
 - Site speed (fewer server calls, capacity) and security: Leader agent's workstream (see "Who coordinates"). Ask it which files its agents hold before you start nearby work.
 - Platform engineering audit, read-only, across all five repos. Roles and rules: [ENGINEERING_TEAM.md](ENGINEERING_TEAM.md). Findings are kept privately; fixes arrive as ordinary PRs.
 - Articles: one page for all members' articles, a readable article page, and Blogs renamed to Articles ([DECISIONS.md](DECISIONS.md) P25 to P28, S13, S14). Coordinated by Leader agent.
-  - Merged: the list route, an article's full text on its own page, and the website's Articles page with the new name (FE#677).
+  - Merged: the list route, an article's full text on its own page, and the website's Articles page with the new name and picture upload in the editor (FE#677).
   - Open: the whole article on the website (FE#679), a draft that is kept while you type (FE#685), and at most 5 new articles a day (trust#1111, umbrella#622).
-  - After that: picture upload and the sitemap. Category and chain filters are a later build.
+  - After that: the sitemap. Category and chain filters are a later build.
 - Disputes: members vote and staff confirm every result ([DECISIONS.md](DECISIONS.md) T11). The backend (trust#1106 to #1109) and its contract (umbrella#618 to #620) are approved drafts and wait for trust#1097. The website part is FE#718.
 - Mentions: "Deleted member" where a mentioned account no longer exists (trust#1112, umbrella#623), then the member's handle in the mention itself (trust#1114, umbrella#625; website FE#728).
 
@@ -126,7 +126,7 @@ Source changes only; feature work, not hardening.
 | Site speed | Fewer server calls from the page frame, profiles, announcements and Home; signed-out copies are never more than two windows old; short caches for member counts and other shared lists | core#230; trust#1047, #1051–#1053, #1055; FE#659–#667, #672; umbrella#580, #582, #583 |
 | Front end | PeepSo's own pages on the cms address are closed to administrators too | trust#1073 |
 | Photos | Photo ids are sent as text | trust#1060; FE#676; umbrella#591 |
-| Health and tooling | The new Sentry organization; nine unused routes and five unused profile links removed; the wallet link lookup reads in parts | core#254; trust#1004, #1009, #1074, #1105, #1110; FE#668, #671; umbrella#542, #586, #589, #621 |
+| Health and tooling | The new Sentry organization; nine unused routes and five unused profile links removed; the wallet link lookup reads in parts; lock names carry the site, and the rank snapshot uses the shared lock; more time for the MySQL test job; the standing engineering team; a steadier script test | core#254; trust#1004, #1009, #1074, #1105, #1110; FE#668; umbrella#542, #586, #589, #621 |
 
 ## Shipped 2026-12-17 → 12-18 (merged to `main`)
 
@@ -174,7 +174,6 @@ State at the snapshot. The work named under "In flight" is not repeated here, an
 | PRs | What | State |
 |---|---|---|
 | trust#1115, umbrella#626 | A post view counts only for a reader who may see the post | approved |
-| trust#1101, umbrella#613 | Request limits match the contract | approved |
 | trust#1102, umbrella#614 | A block counts in both directions in comment threads and reactions ([DECISIONS.md](DECISIONS.md) S20) | approved; merges before trust#1112 |
 | trust#1100, umbrella#612 | Trending counts only posts a signed-out visitor sees | draft; the bcc-core part (core#248) is merged |
 | trust#1104, umbrella#616 | An NFT community carries only the collection's name ([DECISIONS.md](DECISIONS.md) P32) | draft |
