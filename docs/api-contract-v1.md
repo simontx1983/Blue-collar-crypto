@@ -5671,7 +5671,7 @@ Profile-wide visibility + post-on-my-wall default + birthday-year toggle.
   - `hide_birthday_year` → `peepso_hide_birthday_year` user_meta, "1"/"0".
   - `hide_online` *(documented v1.64 — shipped earlier)* → `peepso_hide_online_status` user_meta, "1"/"0" — PeepSo's presence indicators treat "1" as "hide the green dot".
   - `hide_from_search` *(documented v1.64 — shipped earlier)* → `peepso_is_hide_profile_from_user_listing` user_meta, "1"/"0" — "1" excludes the user from directory + member search (direct profile links still work). **Since v1.133 (F-257) this is THE one hidden-from-search flag:** `/me/privacy`'s `discovery_optout` is an alias that reads and writes it, so the two always agree. *(Since v1.235, F-519)* Directory and member search exclude the user when ANY stored row of this key reads as on: `1`, `true`, `on` or `yes`, in any case. The strictest row wins. BCC itself writes only `"1"`/`"0"`. The legacy `bcc_privacy_discovery_optout` counts only until the F-257 fold has completed, as before. Its old rows stay in place, so reading them afterwards would hide again a member who has since turned visibility back on.
-  - `default_post_audience` *(documented v1.64 — shipped earlier; `friends` added v1.121)* → `peepso_last_used_post_privacy` user_meta (int 10/20/30/40 ↔ public/members/friends/private) — defaults PeepSo's audience picker; PeepSo itself overwrites it on every post, so this is a default, not a lock. ⚠ The column is not a validated enum, so a value with no token at all is reported as `members`.
+  - `default_post_audience` *(documented v1.64 — shipped earlier; `friends` added v1.121)* → `peepso_last_used_post_privacy` user_meta (int 10/20/30/40 ↔ public/members/friends/private) — the level a new text post, repost, photo or GIF on the member's own profile gets *(v1.NEXT: photos and GIFs too)*. Posts in a community follow the community's rules instead. *(v1.NEXT)* Only this field changes the setting; posting never does. *(v1.NEXT)* The answer is the level the member's next such post gets: a member who never chose one gets their profile's level (`profile_visibility`), a stored number between two levels counts as the stricter one, and a stored value that is no level, or one that can't be read right now, as `private`.
   - `show_groups_on_profile` *(v1.127 — F-270)* -> `bcc_show_groups_on_profile` user_meta, "1"/"0". Read/write bool. **⚠ ABSENT MEANS `true`.** The default preserves the pre-F-270 behaviour, so an account that has never touched the setting keeps listing its groups; only an explicit falsey value hides them. This is the only *permissive* default among the privacy prefs here.
     - ⚠⚠ *v1.NEXT (F-270):* **ABSENT AND UNREADABLE ARE DIFFERENT ANSWERS.** Absent means `true`, as above. A read that could not be TRUSTED reports **`false`** — the same answer the profile gate is giving at that moment, so the switch cannot claim the groups are listed while they are being withheld. The field is read through the gate's own reader (as `hide_from_search` and `hidden_hall_ids` are) and applies the **strictest stored row**: with several rows for the key, any row not reading as on reports `false`.
   - `hidden_hall_ids` *(v1.181 — F-341 PR 3)* → `bcc_hidden_hall_ids` user_meta, a **list of group ids** (not a bool). Read/write. The individual Halls the owner has hidden from their profile while the Halls **section** stays shown. **Absent or `[]` means nothing is hidden**, the same permissive default as the rest of F-341, so no existing profile changes until its owner opts out.
@@ -10976,6 +10976,17 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — photo and GIF posts follow the member's default audience
+
+Ships with bcc-core #256 and bcc-trust #1124. No new route, field or error code.
+
+- **`default_post_audience`** (`/me/profile-prefs`, §4) now also decides the level of a photo or GIF post on the member's own profile. Text posts and reposts followed it already. Posts in a community still follow the community's rules.
+- **Posting no longer changes the setting.** Only `PATCH /me/profile-prefs` does.
+- **What the field reports:** the level the member's next post gets. A member who never chose one now sees their profile's level; before, the field said `members`.
+- **When the server can't read the setting** while posting, nothing is posted, and the composer gets the existing `bcc_unavailable`, so the member can try again.
+- **Existing posts** keep the level they were posted with.
+- **Clients:** nothing to change.
 
 ### v1.337 — 2026-12-24 — behaviour change — a post view counts only for a reader who may see the post
 
