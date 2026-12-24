@@ -7567,7 +7567,10 @@ server-side only.
   from the session; a signed-out one is bucketed by coarsened network.
 - **Not counted** *(v1.328)*: a post that is not published (a draft, or in
   the trash) or that moderation has hidden, for views and profile visits.
-  Counts from before stay, and it counts again once it is back.
+  Counts from before stay, and it counts again once it is back. *(v1.NEXT)*
+  Nor a post this reader may not see: one of a community or page that
+  doesn't show it to them, or whose audience leaves them out. When the
+  server can't tell, nothing is counted.
 - **Body:**
   - `source` (**required**) — one of `feed` | `hot` | `tag` | `profile` |
     `group` | `direct`. ⛔ There is deliberately **no `cold-start` value**:
@@ -10946,6 +10949,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-24 — behaviour change — a post view counts only for a reader who may see the post
+
+Ships with bcc-trust #1115. No new route, field or error code.
+
+- **`POST /posts/:id/view`** (§4) counts a view or a profile visit only when this reader may see the post: its community or page shows it to them and its audience includes them. When the server can't tell, nothing is counted. It still answers 204 every time. Counts from before stay.
+- **`/feed/hot`**: the server also drops its shared copy at once when a published community is deleted outright. A copy that a browser, a proxy or the website already holds can still show its posts until it expires, normally within about five minutes.
+- **Clients:** nothing to change.
 
 ### v1.332 — 2026-12-24 — fields removed — a member profile's `links` holds only `self` and `reviews`
 
