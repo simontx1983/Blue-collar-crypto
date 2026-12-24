@@ -10960,7 +10960,7 @@ Ships with bcc-trust #1112. No new route or field.
 - **The rule (§3.3.12):** in a status post's `text`, a photo or GIF post's `caption` and a comment's `body`, a mention of a member whose account no longer exists is sent as the plain words `Deleted member`. The words carry no `@` and have no entry in `mentions[]`, so they come without a link. Before, the stored token was sent as it is.
 - **Ranges:** the other entries' `range` counts in the text as sent, as before. The stored text doesn't change.
 - **Only a deleted account:** a suspended, hidden or blocked member's mention stays as it was. When the server can't read whether an account exists, the token stays in the text without an entry, and nobody is called deleted.
-- **How long an old name can still show:** a page served from a cache keeps the name until that copy is renewed. The hot feed's shared first page is renewed about every minute and lasts 5 minutes at most.
+- **How long an old name can still show:** a page served from a cache keeps the name until that copy is renewed. The hot feed's shared first page is renewed about every minute; with the browser's own copy an old one can show for about 8 minutes at most.
 - **Not covered:** articles, private messages, comments on announcements, and the staff preview of a reported post.
 - **Clients:** nothing to change.
 
