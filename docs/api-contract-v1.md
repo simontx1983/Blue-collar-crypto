@@ -2943,6 +2943,7 @@ Personalized "who to follow" recommender. **Relevance/affinity-based, NOT popula
   - *(v1.61, additive)* `mutual_follows` rows may carry `suggestion_reason.avatars` — up to 3 `{ "handle": string, "avatar_url": string }` sampled mutual connections (`getSecondDegreeCandidatesWithSamples`) so the row can render avatar chips beside the count. Absent for other codes and on older backends; consumers treat missing as empty.
 - **Scoring (affinity only):** `W_RECIP·followsViewer + W_MUTUAL·min(mutualFollows, MUTUAL_CAP) + W_HALL·sharedHalls + W_NFT·sharedOtherGroups`, where `sharedOtherGroups` counts every shared group that is not a Hall (holder, delegator and member-made groups). Weights are server constants (tunable). **No popularity/trust term participates in ranking.** *(v1.307)* On-chain validator backing is no longer a term.
 - **Exclusions (security-sensitive):** self; already-following (**exact, whatever the size of the viewer's follow graph**, v1.146: checked over the final candidates, so a viewer following more than 200 members is never suggested one of them); caution/risky reputation tier; active suspensions; mutual blocks (either direction); and any candidate who hid their watching graph (`watching_hidden`). *(v1.218, F-454)* When the caution/risky list (with no usable last-good copy) or either block list cannot be read, the route answers `items: []`: no suggestions rather than suggestions without those exclusions.
+- **Hidden watchlists (v1.NEXT):** `mutual_follows` counts only through members the viewer watches who show their watchlist. One with `watching_hidden` on is not in the number in `label`, not in `avatars`, and suggests nobody. If those switches cannot be read, no row has this reason; the other sources go on.
 - **Visibility (v1.168):** suggestions are discovery, so they apply the member directory's rule (PeepSo's privacy-aware user search; admins see everyone, as on the profile gate): a member is never suggested, nor shown in a `mutual_follows` reason's `avatars`, unless that rule admits the viewer. The rule covers profile visibility, banned or unvalidated accounts, blocks in either direction, and `hide_from_search`. It is applied before the cut, on the scored candidates and on the cold-start top-up, so a hidden member never takes a slot. A response may hold fewer than `limit` items. No shape change.
 - **Cold-start fallback:** when fewer than `limit` candidates survive scoring + exclusions (the dominant empty-graph case), the response tops up from the same civic recent-operators source the cold-start feed uses (recency + stable daily shuffle, NOT ranked), with `suggestion_reason: null`.
 - **Errors:** `bcc_unauthorized` (anonymous) · `bcc_rate_limited` 429 *(v1.333)*, answered `no-store`
@@ -10968,6 +10969,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — suggestions count only through members who show their watchlist
+
+Ships with bcc-trust #1118 (needs bcc-core #255). No new route, field or error code.
+
+- **`GET /suggestions/users`:** the `mutual_follows` reason ("Watched by N you watch") leaves out everybody whose `watching_hidden` is on: from the number, from `avatars` and from who is suggested.
+- **Clients:** nothing to change.
 
 ### v1.334 — 2026-12-24 — behaviour change — a block counts in both directions in comment threads and reactions
 
