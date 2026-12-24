@@ -103,7 +103,7 @@ const ENDPOINTS = {
   members:      () => `${API}/members?per_page=20`,
   search:       () => `${API}/search?q=${pick(SEARCH_TERMS)}`,
   groups:       () => `${API}/groups`,
-  user_profile: (data) => `${API}/users/${__ENV.USER_HANDLE || (data && data.handle) || 'phillipcosmos'}`,
+  user_profile: (data) => `${API}/users/${__ENV.USER_HANDLE || (data && data.handle) || 'set-USER_HANDLE'}`,
   halls:        () => `${API}/halls`,
   cards_search: () => `${API}/cards/search?q=${pick(SEARCH_TERMS)}`,
 };
@@ -121,7 +121,7 @@ const AUTHED_ENDPOINTS = {
   profile_rotate:   (data) => {
     const handles = (data && data.handles && data.handles.length)
       ? data.handles
-      : [__ENV.USER_HANDLE || 'phillipcosmos'];
+      : [__ENV.USER_HANDLE || 'set-USER_HANDLE'];
     return `${API}/users/${pick(handles)}`;
   },
   cards:   ENDPOINTS.cards,

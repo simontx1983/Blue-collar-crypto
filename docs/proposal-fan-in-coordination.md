@@ -111,8 +111,9 @@ The `< 3 other pages` clause is the one that makes this sharp: it does not merel
 accounts, it requires **accounts that have not done much yet** — i.e. the rule is most likely
 to fire on a cohort's *first week*, before anyone has had a chance to look like a normal user.
 
-⚠ So the rule on its own is weak evidence: it mostly describes honest newcomers. That is why
-it only records a pattern for an operator to look at and has no effect on anyone's score.
+⚠ So the rule on its own is weak evidence: it mostly describes honest newcomers. That is why,
+since #316, it only records a pattern for an operator to look at and has no effect on anyone's
+score.
 
 The 1-hour dedup transient bounds repetition but does not prevent recurrence: the comment notes
 it expires "so a re-clustered attack within the same day still triggers" — which also means an

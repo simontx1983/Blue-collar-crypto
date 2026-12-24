@@ -125,12 +125,9 @@ cause does not apply here:** `home_url()` is the apex both before and after, so
       grep -n -A6 'BEGIN BCC AUTH CACHE BYPASS' ~/public_html/.htaccess
       grep -n 'BEGIN LSCACHE' ~/public_html/.htaccess
       ```
-      Losing it is a **P0 cache-isolation leak** — anon payloads served to
-      `Authorization`-bearing requests
-      ([testnet-deploy-checklist.md](testnet-deploy-checklist.md) §1.6). Since
-      `cms.` is a second hostname on the same docroot the block is shared — but it
-      is an **origin** rule, and `cms.` sits behind Hostinger CDN (see §0), so
-      verify bypass end-to-end through the CDN, not just at origin.
+      It keeps signed-in requests out of the cache
+      ([testnet-deploy-checklist.md](testnet-deploy-checklist.md) §1.6). `cms.` is a
+      second hostname on the same docroot, so the block is shared.
 - [ ] **1.4 Record current values** (names only):
       ```bash
       grep -n 'BCC_FRONTEND_ORIGIN\|BCC_PUSH_VAPID_SUBJECT\|BCC_INTERNAL_CRON_SECRET\|WP_HOME\|WP_SITEURL' \

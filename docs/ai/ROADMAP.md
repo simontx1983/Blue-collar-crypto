@@ -56,10 +56,9 @@ Open rows from `docs/v2-roadmap.md`. They are gated on demand or staffing.
 
 ## Debt and hygiene
 
-From `TODO.md`, themes only:
+Open themes ([`TODO.md`](../TODO.md) has the small items):
 - leftover dead code and orphan development tables, plus a decision on collapsing the `Infrastructure` directory;
 - a one-shot backfill for the NFT indexer;
-- observability gaps in post-vote async work;
 - log noise: a spurious "missing table" line, and a migration warning that claims work it did not do;
 - the doc drift listed in [CURRENT_STATE.md](CURRENT_STATE.md);
 - a public vulnerability-reporting policy [IDEA] (see [SECURITY.md](SECURITY.md)).

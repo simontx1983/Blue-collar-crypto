@@ -110,5 +110,5 @@ k6 run -e SCENARIO=authed -e AUTH_IDENTIFIER=<email> -e AUTH_PASSWORD=<pw> scrip
 ## Related
 
 - Deploy and operations gates: [testnet-deploy-checklist.md](testnet-deploy-checklist.md)
-  (§1.5 object cache, §1.6 LiteSpeed edge cache).
+  (§1.5 object cache, §1.6 LiteSpeed cache).
 - Boot-floor probe: `scripts/bcc-query-floor-probe.php`.
