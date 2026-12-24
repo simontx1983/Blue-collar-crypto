@@ -10969,7 +10969,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ### v1.NEXT — 2026-12-24 — behaviour change + additive — a vouch counts toward voting points after 7 days
 
-Ships with the bcc-trust PR of the same name. No new route. The project owner's decision, 2026-12-24. Follows the entry below and is merged after it.
+Ships with bcc-trust #1142. No new route. The project owner's decision, 2026-12-24. Follows the entry below and is merged after it.
 
 - **The rule:** a vouch or backing counts toward the points needed for a downvote or a dispute vote once the member who gave it joined at least 7 days ago. It holds when a member votes and again when a dispute's votes are counted. Stored scores, tiers and vouch counts don't change.
 - **New key `vouch_min_days`** (whole number) beside `points` and `minimum`: in `permissions.can_review_caution`, in `viewer.can_vote`, and in `error.data` of the two `points_required` refusals. It is `null` when `points` and `minimum` are.
