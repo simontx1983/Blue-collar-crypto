@@ -1122,7 +1122,7 @@ The full member view-model. Returned by `GET /users/:handle` and embedded everyw
 
 - `is_self: false`
 - `progression`, `capabilities`, `ux_helpers` are **omitted entirely** (not even `null`). They are own-only.
-- `privacy` block reduced to `{ watching_hidden, reviews_hidden, ... }` reflecting what the viewer can see, not what's set.
+- `privacy` is **absent** *(v1.NEXT)*: the switch settings are the member's own. What they do is in the other fields, and `tabs[].hidden` says which tabs are private.
 - `permissions.can_follow` becomes meaningful (`allowed: true` if the viewer can watch this user as a member card).
 - `permissions.can_message` (v1.53) mirrors the DM write gates exactly — it runs the same messaging-policy evaluator as `POST /me/conversations` (mutual block, recipient `chat_enabled`, friends-only, sender suspension/ban). It was previously a bare chat-enabled probe, so a friends-only or mutually-blocked recipient rendered an enabled Message button that always failed on submit. `unlock_hint` may be non-null on this surface (e.g. the friends-only copy) and `allowed` is stricter. The mutual-block and DMs-off cases remain indistinguishable to the client.
 
@@ -1662,21 +1662,16 @@ Member-target rows (v1.48): `page_id` is the member's **self-page id** (`MemberS
 ```json
 "body": {
   "card_count": 5,
-  "summary_text": "Simon started watching 5 cards",
-  "top_cards": [
-    { "...": "summary Card view-model, max 3" }
-  ],
-  "more_count": 2,
-  "batch_id": "batch_abc123",
-  "frozen": true
+  "more_count": 2
 }
 ```
 
 **Rules (§C3):**
 - Batches close after exactly **10 minutes of watch inactivity**. At close, the server emits exactly one `watch_batch` FeedItem. (Pre-existing `peepso_activities` rows authored before the rename carry the legacy `act_module_id` value `pull_batch`; the bcc-core normalizer maps them to the canonical `watch_batch` post_kind on read.)
-- `top_cards` contains a **maximum of 3** summary Card view-models. If the batch has more than 3 cards, `more_count = card_count - 3` (always, never paginated, never expandable in V1).
-- `frozen: true` is always true once posted. There is no other value in V1.
-- If the user later stops watching cards in this batch, the batch post does NOT update. `card_count`, `top_cards`, `more_count` reflect the batch at the moment of posting.
+- The post says **how many** cards, never which ones *(v1.NEXT)*. `more_count = card_count - 3`, or `0` for a batch of 3 or fewer. The client writes the sentence from `card_count`.
+- **It follows the author's "Hide my watchlist" switch** (`watching_hidden`, v1.NEXT). While the switch is on, only the author and site admins get the post. For everybody else it is left out of every feed and of the profile's `live_shift`, and its own page, its thread, a reaction, a report and a repost answer as for a post that does not exist (taking back one's own reaction still works). A quote of it stays, without the original. The rule is applied on every read, so older posts come back when the switch goes off. If the switch cannot be read, these posts are withheld and the rest of the page is not affected.
+- **What is watched while the switch is on is never posted,** also not later.
+- If the user later stops watching cards in this batch, the batch post does NOT update. `card_count` and `more_count` reflect the batch at the moment of posting.
 - The watchlist UI (separate from the feed) reflects unfollows immediately. Feed and watchlist are not synchronized after the post.
 
 **3.3.4 `dispute_signed`** — D2 dispute signing:
@@ -10702,9 +10697,9 @@ Retroactive: when a user crosses a threshold, the unlock applies to all past con
 
 ### 5.4 §C3 — watch batching frozen
 
-Watches accumulate into a batch while the user keeps watching. The batch closes after exactly **10 minutes of watch inactivity**; at close, the server emits one `watch_batch` FeedItem (legacy kind name `watch_batch` during the §1.1.1 deprecation window). The post body shows up to **3 top cards** + "+N more" (`more_count = card_count - 3`). Once posted, the FeedItem is **frozen**: subsequent unfollows do not edit or remove the post. Watchlist UI updates immediately on unfollow; feed does not.
+Watches accumulate into a batch while the user keeps watching. The batch closes after exactly **10 minutes of watch inactivity**; at close, the server emits one `watch_batch` FeedItem (legacy kind name `watch_batch` during the §1.1.1 deprecation window). The post body carries `card_count` and `more_count` and names no card (§3.3.3); no post is made while the member hides their watchlist. Once posted, the FeedItem is **frozen**: subsequent unfollows do not edit or remove the post. Watchlist UI updates immediately on unfollow; feed does not.
 
-Server contract: `watch_batch.frozen` is always `true` in V1. The field exists for forward compatibility (V2 may introduce live batches).
+There is no `frozen` field: a batch post is always frozen.
 
 ### 5.5 `unlock_hint` usage
 
@@ -10968,6 +10963,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change, fields removed — watch posts follow the watchlist switch
+
+Ships with bcc-trust #1117. No new route, field or error code. The rules are in §3.3.3.
+
+- **`watch_batch` posts** are for their author and site admins only while the author's `watching_hidden` is on. Everybody else gets the answer for a post that does not exist. No post is made while it is on.
+- **Removed from a `watch_batch` body:** `top_cards` and `batch_id`. It holds `card_count` and `more_count`.
+- **Removed from `GET /users/:handle` for everybody but the member:** `privacy` (§3.1). `tabs[].hidden` is unchanged.
+- **Documentation only:** `summary_text` and `frozen` leave the `watch_batch` body. The server never sent them.
+- **Clients:** nothing to change. The website reads none of these fields; its `MemberProfile.privacy` type becomes optional.
 
 ### v1.334 — 2026-12-24 — behaviour change — a block counts in both directions in comment threads and reactions
 
