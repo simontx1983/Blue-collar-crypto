@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.331 · 2026-12-23 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.332 · 2026-12-23 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -3473,7 +3473,7 @@ field names (`pulled_at`, `tier_at_pull`, `card_tier_at_pull`, `tier_label_at_pu
 `bcc_card_pulled`/`bcc_card_unpulled` events emitted in parallel with `bcc_card_watched`
 are gone. The canonical names are the only ones emitted: `watched_at`, `reputation_tier_at_watch`,
 `reputation_tier_label_at_watch`, `watching_size`, `already_watching`,
-`bcc_card_watched`. *(v1.NEXT)* `links.watching` is no longer sent. The physical storage tables/columns were also renamed
+`bcc_card_watched`. *(v1.332)* `links.watching` is no longer sent. The physical storage tables/columns were also renamed
 (`bcc_pull_meta`→`bcc_watch_meta`, `bcc_pull_batches`→`bcc_watch_batches`, the `*_at_pull`
 columns→`*_at_watch`) via a data-preserving migration. Canonical celebration copy is
 `"Now watching <name>."` (icon `watch`).
@@ -10947,7 +10947,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-24 — fields removed — a member profile's `links` holds only `self` and `reviews`
+### v1.332 — 2026-12-23 — fields removed — a member profile's `links` holds only `self` and `reviews`
 
 Ships with bcc-trust #1110. No new route or field.
 
