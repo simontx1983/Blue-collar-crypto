@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.337 · 2026-12-24 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.339 · 2026-12-24 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1122,7 +1122,7 @@ The full member view-model. Returned by `GET /users/:handle` and embedded everyw
 
 - `is_self: false`
 - `progression`, `capabilities`, `ux_helpers` are **omitted entirely** (not even `null`). They are own-only.
-- `privacy` block reduced to `{ watching_hidden, reviews_hidden, ... }` reflecting what the viewer can see, not what's set.
+- `privacy` is **absent** *(v1.339)*: the switch settings are the member's own. What they do is in the other fields, and `tabs[].hidden` says which tabs are private.
 - `permissions.can_follow` becomes meaningful (`allowed: true` if the viewer can watch this user as a member card).
 - `permissions.can_message` (v1.53) mirrors the DM write gates exactly — it runs the same messaging-policy evaluator as `POST /me/conversations` (mutual block, recipient `chat_enabled`, friends-only, sender suspension/ban). It was previously a bare chat-enabled probe, so a friends-only or mutually-blocked recipient rendered an enabled Message button that always failed on submit. `unlock_hint` may be non-null on this surface (e.g. the friends-only copy) and `allowed` is stricter. The mutual-block and DMs-off cases remain indistinguishable to the client.
 
@@ -1662,21 +1662,16 @@ Member-target rows (v1.48): `page_id` is the member's **self-page id** (`MemberS
 ```json
 "body": {
   "card_count": 5,
-  "summary_text": "Simon started watching 5 cards",
-  "top_cards": [
-    { "...": "summary Card view-model, max 3" }
-  ],
-  "more_count": 2,
-  "batch_id": "batch_abc123",
-  "frozen": true
+  "more_count": 2
 }
 ```
 
 **Rules (§C3):**
 - Batches close after exactly **10 minutes of watch inactivity**. At close, the server emits exactly one `watch_batch` FeedItem. (Pre-existing `peepso_activities` rows authored before the rename carry the legacy `act_module_id` value `pull_batch`; the bcc-core normalizer maps them to the canonical `watch_batch` post_kind on read.)
-- `top_cards` contains a **maximum of 3** summary Card view-models. If the batch has more than 3 cards, `more_count = card_count - 3` (always, never paginated, never expandable in V1).
-- `frozen: true` is always true once posted. There is no other value in V1.
-- If the user later stops watching cards in this batch, the batch post does NOT update. `card_count`, `top_cards`, `more_count` reflect the batch at the moment of posting.
+- The post says **how many** cards, never which ones *(v1.339)*. `more_count = card_count - 3`, or `0` for a batch of 3 or fewer. The client writes the sentence from `card_count`.
+- **It follows the author's "Hide my watchlist" switch** (`watching_hidden`, v1.339). While the switch is on, only the author and site admins get the post. For everybody else it is left out of every feed and of the profile's `live_shift`, and its own page, its thread, a reaction, a report and a repost answer as for a post that does not exist, and a view of it is not counted (taking back one's own reaction still works). A quote of it stays, without the original. The rule is applied on every read, so older posts come back when the switch goes off. If the switch cannot be read, these posts are withheld and the rest of the page is not affected.
+- **No post is made when the switch is on at the moment the batch closes,** and those watches are not posted later. The switch is asked once, at that moment: a member who turns it off before then does get the post, with the number of cards.
+- If the user later stops watching cards in this batch, the batch post does NOT update. `card_count` and `more_count` reflect the batch at the moment of posting.
 - The watchlist UI (separate from the feed) reflects unfollows immediately. Feed and watchlist are not synchronized after the post.
 
 **3.3.4 `dispute_signed`** — D2 dispute signing:
@@ -1925,17 +1920,17 @@ FeedItem) plus a `status` field:
 - `handle` — the mentionee's BCC handle at *response time*. Frontends route to `/u/:handle` for the link target. Re-resolved per-response so a handle change shows up after the mention was emitted.
 - `display_name` — the mentionee's display name at *response time*. Re-rendered (not the literal `(<name>)` token captured at write-time) so a renamed user reads correctly in old posts.
 - `avatar_url` — for hovercard / popover usage. Frontends MAY display.
-- `range` — `[start, end]` offsets, in UTF-16 code units (what JavaScript's `substring` counts), into the **body text as sent** (`status.body.text`, `photo.body.caption`, `gif.body.caption`, or `Comment.body`), before any client-side formatting. "Raw" in the invariant below means this text. *(changed in v1.312 — was: byte offsets into the raw stored body text.)* End-exclusive (`text.substring(start, end)` == the wire-format token `@peepso_user_<id>(name)`).
+- `range` — `[start, end]` offsets, in UTF-16 code units (what JavaScript's `substring` counts), into the **body text as sent** (`status.body.text`, `photo.body.caption`, `gif.body.caption`, or `Comment.body`), before any client-side formatting. "Raw" in the invariant below means this text. *(changed in v1.312 — was: byte offsets into the raw stored body text.)* End-exclusive (`text.substring(start, end)` == the wire-format token `@peepso_user_<id>(name)`). *(v1.338)* The name in the token that is sent is the member's `handle`, for every member, and `member-<id>` when the member has no handle or could not be read; it is not the name stored in the text. Clients render `display_name`, never the token.
 
 **§3.3.12 INVARIANT — range offsets are authoritative against RAW stored content, never post-render content.**
 
-The wire format on disk is PeepSo's mention shortcode `@peepso_user_<id>(<name>)`. Frontends overlay `mentions[]` on top of the raw text — they MUST NOT first apply markdown/emoji/embed/contentEditable transforms before slicing on `range`. Future formatting layers (markdown post-processing, emoji shortcode replacement, rich embed insertion, link autodetection, contentEditable upgrades) MUST not shift these offsets — they apply *around* the mention spans, not through them. If a future layer needs offsets-against-rendered-content, it MUST emit a separate `rendered_mentions[]` block; the canonical `mentions[]` always references offsets in the text as sent (the stored text, except for a [deleted member's mention](#deleted-member-mention), v1.336).
+The wire format on disk is PeepSo's mention shortcode `@peepso_user_<id>(<name>)`. Frontends overlay `mentions[]` on top of the raw text — they MUST NOT first apply markdown/emoji/embed/contentEditable transforms before slicing on `range`. Future formatting layers (markdown post-processing, emoji shortcode replacement, rich embed insertion, link autodetection, contentEditable upgrades) MUST not shift these offsets — they apply *around* the mention spans, not through them. If a future layer needs offsets-against-rendered-content, it MUST emit a separate `rendered_mentions[]` block; the canonical `mentions[]` always references offsets in the text as sent (v1.338: the stored text with the handle in each token, and, v1.336, with a [deleted member's mention](#deleted-member-mention) as words).
 
 **Render contract:**
 
 - A frontend rendering raw text + `mentions[]` walks the text, slices at each `range`, and replaces the slice with `<Link href="/u/${handle}">@${display_name}</Link>` (or equivalent platform-specific affordance — native iOS/Android tap targets, hovercard popovers, etc.).
 - The `@peepso_user_<id>(name)` wire token MUST NOT be rendered as-is; it is a server-side write-format only. A response missing `mentions[]` for content that contains the token is a server bug, except in the unreadable case below — clients MAY render the literal token rather than parse it themselves.
-- <a id="deleted-member-mention"></a>*(v1.336)* **A member whose account no longer exists.** The server puts the plain words `Deleted member` in place of that token in the text it sends: no `@`, and no entry in `mentions[]`, so clients show the words without a link. The ranges of the other mentions count in that sent text. Only an account that no longer exists reads this way: a suspended, hidden or blocked member's mention is unchanged. When the server cannot tell, the token stays in the text without an entry.
+- <a id="deleted-member-mention"></a>*(v1.336)* **A member whose account no longer exists.** The server puts the plain words `Deleted member` in place of that token in the text it sends: no `@`, and no entry in `mentions[]`, so clients show the words without a link. The ranges of the other mentions count in that sent text. Only an account that no longer exists reads this way: a suspended, hidden or blocked member's mention is unchanged. When the server cannot tell, the token stays in the text without an entry, *(v1.338)* as `@peepso_user_<id>(member-<id>)`.
 - Mentions outside the body's text field (e.g., a photo post with no caption) MUST emit `mentions: []` for shape stability.
 
 **Server-side enforcement (write-time):**
@@ -10710,9 +10705,9 @@ Retroactive: when a user crosses a threshold, the unlock applies to all past con
 
 ### 5.4 §C3 — watch batching frozen
 
-Watches accumulate into a batch while the user keeps watching. The batch closes after exactly **10 minutes of watch inactivity**; at close, the server emits one `watch_batch` FeedItem (legacy kind name `watch_batch` during the §1.1.1 deprecation window). The post body shows up to **3 top cards** + "+N more" (`more_count = card_count - 3`). Once posted, the FeedItem is **frozen**: subsequent unfollows do not edit or remove the post. Watchlist UI updates immediately on unfollow; feed does not.
+Watches accumulate into a batch while the user keeps watching. The batch closes after exactly **10 minutes of watch inactivity**; at close, the server emits one `watch_batch` FeedItem (legacy kind name `watch_batch` during the §1.1.1 deprecation window). The post body carries `card_count` and `more_count` and names no card (§3.3.3); no post is made when the member hides their watchlist at that moment. Once posted, the FeedItem is **frozen**: subsequent unfollows do not edit or remove the post. Watchlist UI updates immediately on unfollow; feed does not.
 
-Server contract: `watch_batch.frozen` is always `true` in V1. The field exists for forward compatibility (V2 may introduce live batches).
+There is no `frozen` field: a batch post is always frozen.
 
 ### 5.5 `unlock_hint` usage
 
@@ -10987,6 +10982,28 @@ Ships with bcc-core #256 and bcc-trust #1124. No new route, field or error code.
 - **When the server can't read the setting** while posting, nothing is posted, and the composer gets the existing `bcc_unavailable`, so the member can try again.
 - **Existing posts** keep the level they were posted with.
 - **Clients:** no code change is needed. Text beside the setting that says posting updates it is out of date.
+
+### v1.339 — 2026-12-24 — behaviour change, fields removed — watch posts follow the watchlist switch
+
+Ships with bcc-trust #1117. No new route, field or error code. The rules are in §3.3.3.
+
+- **`watch_batch` posts** are for their author and site admins only while the author's `watching_hidden` is on. Everybody else gets the answer for a post that does not exist. No post is made when it is on at the moment the batch closes.
+- **Removed from a `watch_batch` body:** `top_cards` and `batch_id`. It holds `card_count` and `more_count`.
+- **Removed from `GET /users/:handle` for everybody but the member:** `privacy` (§3.1). `tabs[].hidden` is unchanged.
+- **Documentation only:** `summary_text` and `frozen` leave the `watch_batch` body. The server never sent them.
+- **Clients:** nothing to change. The website reads none of these fields; its `MemberProfile.privacy` type becomes optional.
+
+### v1.338 — 2026-12-24 — behaviour change — the mention token in a text carries the handle
+
+Ships with bcc-trust #1114. No new route or field.
+
+- **The rule (§3.3.12):** in a status post's `text`, a photo or GIF post's `caption` and a comment's `body`, each mention token is sent as `@peepso_user_<id>(<handle>)`, for every member. Before, it held the name stored with the post. The token is `@peepso_user_<id>(member-<id>)` when the member has no handle or could not be read.
+- **Names with brackets:** a stored name such as `Jane (CEO) Doe` is now read as one name, so no part of it is left behind the mention or behind `Deleted member`.
+- **Ranges:** every `range` counts in the text as sent, as before. All other characters of the text stay the same, and so does the stored text.
+- **Staff:** the `preview` of a reported status or GIF post shows its mentions the same way.
+- **Writing:** what a client sends doesn't change. A token still needs the number and may hold any name.
+- **How long an old copy can still show:** about 8 minutes at most on the hot feed (5 on the server, 3 in the browser).
+- **Clients:** nothing to change if they render from `mentions[]`. Don't take a name out of the token.
 
 ### v1.337 — 2026-12-24 — behaviour change — a post view counts only for a reader who may see the post
 
