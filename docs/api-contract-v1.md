@@ -8176,6 +8176,30 @@ The disputes the caller has filed (page-owner view). Offset-paginated via header
 - **Cache:** `no-store`. **Headers:** `X-WP-Total`, `X-WP-TotalPages`.
 - **Mapping:** `DisputeController::mine` (route `DisputeController.php:54`) → `DisputeRepository::countByReporter` + `getByReporterPaginated`. FE `disputes-endpoints.ts:getMyDisputes`.
 
+#### `GET /bcc/v1/disputes/open` *(v1.NEXT)*
+
+The dispute room: the open disputes the signed-in member may vote on, by the same rules as `POST /disputes/:id/vote`, and the ended votes they took part in. It never says who gave a downvote, who has voted or how a vote stands.
+
+- **Auth:** Bearer **required** (`is_user_logged_in() && Permissions::is_not_suspended`).
+- **Query:** `limit` (1 to 20, default 20) · `cursor` (opaque, from `pagination.next_cursor`; a cursor of another list or a broken one starts at the top)
+- **Response 200:**
+  ```json
+  { "data": {
+      "viewer": { "can_vote": { "allowed": true, "unlock_hint": null, "reason_code": null, "points": 4.5, "minimum": 3.0 } },
+      "items": [ { "id": 41, "page": { "kind": "validator", "title": "Sample Node", "url": "/v/sample-node" }, "reason": "…", "expires_at": "2027-03-20T12:00:00Z", "my_choice": null } ],
+      "ended": [ { "id": 38, "page": { "kind": "member", "title": "Review of this member", "url": "/u/sample" }, "my_choice": "uphold", "awaiting_staff": false, "outcome": "upheld", "downvote_gone": false, "closed_at": "2026-12-20T09:00:00Z" } ],
+      "pagination": { "next_cursor": null, "has_more": false }
+    }, "_meta": {...} }
+  ```
+  - `viewer.can_vote`: the object of `GET /disputes/:id/vote`, with only the reasons that are about the member: `suspended` · `rank_required` · `tier_required` · `points_required`. When `allowed` is `false`, `items` is empty, and nothing says how many disputes are open.
+  - `items`: the ones that end first on top. Left out: disputes the member filed, disputes about their own downvote or their own page, disputes whose downvote is no longer shown (taken back, changed, removed or hidden by staff), and pages the member may not open. `reason` is the page owner's text. `my_choice` ∈ `uphold|reject|null`.
+  - `page`: what the dispute is about. `kind` ∈ `validator|project|creator|member`, or `null` for a page type without a card; `url` can be `null`. For a review of a member, `title` is a general sentence.
+  - `ended`: the last ten, the newest first, **on the first page only** (`[]` when a cursor is sent). `awaiting_staff`, `outcome` and `downvote_gone` mean the same as in `GET /disputes/:id/vote`; `outcome` is `null` until staff have decided, and for a dismissed dispute.
+  - A page can hold fewer rows than `limit`, even none, while `has_more` is `true`. Go by `has_more`, not by the number of rows.
+- **Errors:** `bcc_unavailable` 503 when the member's standing or a list could not be read (retryable; never an empty list).
+- **Cache:** `Cache-Control: private, no-store`.
+- **Mapping:** `DisputeController::open_disputes` → `DisputeRoomService::forMember` → `DisputeVoteService::memberPermission`, `DisputeRoomRepository::openFor` / `endedVotesOf`, `DisputeSubjects::forViewer`. A fixed number of reads, whatever the length of the list.
+
 #### `POST /bcc/v1/disputes/:id/vote`
 
 Cast the caller's community vote on an open dispute — or, when they already have an active ballot, **change** it (a same-choice re-submit is an idempotent no-op that never burns recast budget). Eligibility is fail-closed in-handler (§18): signed-in · not suspended · **Apprentice+** (a `rank_state` row) · **Trust Neutral+** · **not a party** (dispute opener, disputed voter, or the disputed page's current owner — owner resolution failing also denies) · not fraud-hard-blocked · *(v1.NEXT)* **enough points earned on BCC** (the same rule and minimum as a downvote, `POST /posts`). *(v1.NEXT)* The party question is asked right after the suspension, so a party always reads `party_to_dispute`, never a requirement they could work on. Ballot weight is the §16.6 effective-weight snapshot taken at first cast (never re-weighted). Engine budget: max **2 changes** per poll, **24h cooldown** between ballot actions. The response is the same C10-safe viewer state as the GET — **no running tallies, ever**.
@@ -8183,7 +8207,8 @@ Cast the caller's community vote on an open dispute — or, when they already ha
 - **Auth:** Bearer **required** (`is_user_logged_in() && Permissions::is_not_suspended`).
 - **Path:** `id` (int, `(?P<id>\d+)`). **Body:** `choice` (**required**, ∈ `uphold|reject`)
 - **Response 200:** the viewer-state payload — see `GET /disputes/:id/vote` below (open-poll form: no `outcome`/`tally`).
-- **Errors (`bcc_`-prefixed, unlike the legacy dispute routes):** `rate_limited` 429 (bare code — shared 10s throttle) · `bcc_dispute_vote_forbidden` 403 (eligibility failed; `error.data.reason` ∈ `not_authenticated|suspended|rank_required|tier_required|party_to_dispute|party_check_unavailable|fraud_blocked`, and *(v1.NEXT)* `points_required` with `points` and `minimum` beside it) · `bcc_dispute_vote_not_found` 404 (dispute missing, or a pre-Phase-6 panel-era dispute that never had a poll) · `bcc_dispute_vote_recast_exhausted` 409 (both changes used) · `bcc_dispute_vote_cooldown` 429 (24h since last ballot action not elapsed) · `bcc_dispute_vote_closed` 410 (dispute resolved / poll closed / not accepting changes) · *(v1.224)* `bcc_unavailable` 503 when the voter's standing, points *(v1.NEXT)* or vote weight could not be read (retryable, `private, no-store`; never `tier_required`).
+- **Who may open the page** *(v1.NEXT)*: a member who may not open the page the dispute is about, or the profile of the member it is about, gets `bcc_dispute_vote_not_found` 404 here and in `GET` and `DELETE`, the answer for a dispute that doesn't exist. One exception, in `GET` and `DELETE`: while voting is open, a member who already voted still sees their own vote and can take it back; `case` is then `null` and `can_vote.reason_code` is `dispute_not_found`.
+- **Errors (`bcc_`-prefixed, unlike the legacy dispute routes):** `rate_limited` 429 (bare code — shared 10s throttle) · `bcc_dispute_vote_forbidden` 403 (eligibility failed; `error.data.reason` ∈ `not_authenticated|suspended|rank_required|tier_required|party_to_dispute|party_check_unavailable|fraud_blocked`, and *(v1.NEXT)* `points_required` with `points` and `minimum` beside it) · `bcc_dispute_vote_not_found` 404 (dispute missing, or a pre-Phase-6 panel-era dispute that never had a poll) · `bcc_dispute_vote_recast_exhausted` 409 (both changes used) · `bcc_dispute_vote_cooldown` 429 (24h since last ballot action not elapsed) · `bcc_dispute_vote_closed` 410 (dispute resolved / poll closed / not accepting changes) · *(v1.224)* `bcc_unavailable` 503 when the voter's standing, points *(v1.NEXT)* or vote weight could not be read (retryable, `private, no-store`; never `tier_required`), and *(v1.NEXT)* when the dispute, its page, its text or the caller's own vote could not be read. Nothing is written then.
 - **Rate limit:** 1 / 10s / user (`Throttle::allow('dispute_vote', 1, 10)` — bucket shared with DELETE).
 - **Cache:** `Cache-Control: private, no-store`.
 - **Mapping:** `DisputeController::cast_dispute_vote` (route `DisputeController.php:63`) → `DisputeVoteService::castOrChange` (§18 eligibility + `uphold`→`for`/`reject`→`against` vocabulary map) → `PollService::cast`/`changeBallot`; weight snapshot `VoteService::assembleBallotWeightSnapshot`. Audit: `dispute_vote_cast`.
@@ -8195,29 +8220,32 @@ Withdraw the caller's active ballot on an open dispute vote (24h cooldown since 
 - **Auth:** Bearer **required**.
 - **Path:** `id` (int, `(?P<id>\d+)`). No body.
 - **Response 200:** the viewer-state payload (`viewer.my_choice` back to `null`).
-- **Errors:** `rate_limited` 429 (bare code — shared 10s throttle) · `bcc_dispute_vote_not_found` 404 (dispute/poll missing, **or no active ballot to withdraw**) · `bcc_dispute_vote_cooldown` 429 · `bcc_dispute_vote_closed` 410
+- **Errors:** `rate_limited` 429 (bare code — shared 10s throttle) · `bcc_dispute_vote_not_found` 404 (dispute/poll missing, **or no active ballot to withdraw**) · `bcc_dispute_vote_cooldown` 429 · `bcc_dispute_vote_closed` 410 · *(v1.NEXT)* `bcc_unavailable` 503 as in `POST`; nothing is written then
 - **Rate limit:** shared `dispute_vote` bucket (1 / 10s / user).
 - **Cache:** `Cache-Control: private, no-store`.
 - **Mapping:** `DisputeController::withdraw_dispute_vote` (route `DisputeController.php:63`) → `DisputeVoteService::withdraw` → `PollService::withdraw`. Audit: `dispute_vote_withdrawn`.
 
 #### `GET /bcc/v1/disputes/:id/vote`
 
-The viewer's C10-safe state of a dispute's community vote. **Open poll: windows + the viewer's own ballot facts ONLY** — no counts, no totals, no quorum progress. **Closed poll:** adds `closed_at` and `awaiting_staff`, and, only once staff have decided, the outcome and the counted tally (§17.3 — this is the only member-facing surface that ever exposes a tally) *(v1.NEXT; until then outcome and tally came with the close)*.
+The viewer's C10-safe state of a dispute's community vote. **Open poll: windows + the viewer's own ballot facts ONLY** — no counts, no totals, no quorum progress. **Closed poll:** adds `closed_at` and `awaiting_staff`, and, only once staff have decided, the outcome and the counted tally (§17.3 — this is the only member-facing surface that ever exposes a tally) *(v1.NEXT; until then outcome and tally came with the close)*. *(v1.NEXT)* The result goes only to members who voted, the page owner who filed the dispute and the member who gave the downvote.
 
 - **Auth:** Bearer **required** (any signed-in, non-suspended member — eligibility is NOT required to read).
 - **Path:** `id` (int, `(?P<id>\d+)`).
 - **Response 200 (open):**
   ```json
-  { "data": { "dispute_id": 41, "status": "open", "opened_at": "2026-08-03 12:00:00", "binding_earliest_at": "2026-08-10 12:00:00", "expires_at": "2026-11-01 12:00:00", "viewer": { "my_choice": "uphold", "my_effective_weight": 1.25, "can_change": true, "can_withdraw": true, "can_vote": { "allowed": true, "unlock_hint": null, "reason_code": null, "points": 4.5, "minimum": 3.0 } } }, "_meta": {...} }
+  { "data": { "dispute_id": 41, "status": "open", "opened_at": "2026-08-03 12:00:00", "binding_earliest_at": "2026-08-10 12:00:00", "expires_at": "2026-11-01 12:00:00", "viewer": { "my_choice": "uphold", "my_effective_weight": 1.25, "can_change": true, "can_withdraw": true, "changes_left": 2, "next_action_at": null, "can_vote": { "allowed": true, "unlock_hint": null, "reason_code": null, "points": 4.5, "minimum": 3.0 } }, "case": { "page": { "kind": "validator", "title": "Sample Node", "url": "/v/sample-node" }, "reason": "…", "evidence_url": null, "filed_at": "2026-08-03T12:00:00Z", "downvote": { "text": "…" } } }, "_meta": {...} }
   ```
   `viewer.my_choice` ∈ `uphold|reject|null` (dispute vocabulary, mapped back from the engine's `for`/`against`); `my_effective_weight` `null` when no active ballot; `can_change` false once both changes are used; both booleans false during the 24h cooldown and for non-ballot-holders.
-  `viewer.can_vote` *(v1.NEXT)*, in the open and the closed form and in the answers to `POST` and `DELETE`: may this member vote on this dispute? `{ allowed, unlock_hint, reason_code, points, minimum }`. `reason_code` is a reason of `POST` above, or `dispute_resolved` · `poll_closed` · `standing_unavailable` (could not be read, try again). `points` and `minimum` work as in `can_review_caution` (§2.1). It leaves out what belongs to a ballot (`can_change`) and `fraud_blocked`, which only `POST` answers.
+  `viewer.changes_left` (`int`) and `viewer.next_action_at` *(v1.NEXT)*: how often the viewer can still change their vote, or vote again after taking it back (2 for somebody who has not voted, 0 once the vote takes no more votes), and when their vote can be changed or taken back again; `null` when that is now or there is no vote.
+  `case` *(v1.NEXT)*, in the open and the closed form and in the answers to `POST` and `DELETE`: what the dispute is about. `page` as in `GET /disputes/open`; `reason`, `evidence_url` (`null` without one) and `filed_at` from the page owner; `downvote.text`, `null` for a downvote without words. `downvote` is `null` once the downvote is no longer shown: taken back, changed, removed or hidden by staff. `case` is `null` for a viewer who may not read it. Members who may vote or have voted, the page owner who filed the dispute, the member who gave the downvote, and admins may. It never says who gave the downvote.
+  Times: the new ones are ISO 8601 with `Z`; the older ones in this answer stay as they were (UTC, no mark).
+  `viewer.can_vote` *(v1.NEXT)*, in the open and the closed form and in the answers to `POST` and `DELETE`: may this member vote on this dispute? `{ allowed, unlock_hint, reason_code, points, minimum }`. `reason_code` is a reason of `POST` above, or `dispute_resolved` · `poll_closed` · `dispute_not_found` (the page is no longer open to this voter) · `standing_unavailable` (could not be read, try again). `points` and `minimum` work as in `can_review_caution` (§2.1). It leaves out what belongs to a ballot (`can_change`) and `fraud_blocked`, which only `POST` answers.
 - **Response 200 (closed)** *(v1.NEXT)*: same keys **plus** `closed_at` and `awaiting_staff` (`bool`).
   - `awaiting_staff: true`: the vote is closed and staff have not decided, or carrying the decision out has not started yet. `outcome` and `tally` are **absent**.
-  - `awaiting_staff: false` after the decision: `outcome` ∈ `upheld|rejected|inconclusive` is **what staff decided**, which can differ from the vote, and `tally: { "counted_voters": 12, "weight_uphold": 9.5, "weight_reject": 3.25 }` holds the members' votes (post-cluster-cap counted numbers — the §19 audit values, not raw casts). `downvote_gone` (`bool`) comes with them and means the same as in `GET /disputes/mine`.
+  - `awaiting_staff: false` after the decision: `outcome` ∈ `upheld|rejected|inconclusive` is **what staff decided**, which can differ from the vote, and `tally: { "counted_voters": 12, "weight_uphold": 9.5, "weight_reject": 3.25 }` holds the members' votes (post-cluster-cap counted numbers — the §19 audit values, not raw casts). `tally` is `null` below 10 counted voters, the number a decision needs. `downvote_gone` (`bool`) comes with them and means the same as in `GET /disputes/mine`.
   - `outcome: null` and no `tally`: the dispute was dismissed.
-  - `awaiting_staff: false` with none of `outcome`, `tally` and `downvote_gone`: the state could not be read just now. Show no result.
-- **Errors:** `bcc_dispute_vote_not_found` 404 (dispute missing, or a panel-era terminal dispute that never had a poll). No throttle on the GET.
+  - `awaiting_staff: false` with none of `outcome`, `tally` and `downvote_gone`: this viewer isn't one of those who get the result, or the state could not be read just now. Show no result.
+- **Errors:** `bcc_dispute_vote_not_found` 404 (dispute missing, or a panel-era terminal dispute that never had a poll; *(v1.NEXT)* also a page the viewer may not open, see `POST`) · *(v1.NEXT)* `bcc_unavailable` 503 when the dispute, its page, its vote or its text could not be read. No throttle on the GET.
 - **Cache:** `Cache-Control: private, no-store`.
 - **Mapping:** `DisputeController::get_dispute_vote` (route `DisputeController.php:63`) → `DisputeVoteService::viewerState` → `PollService::viewerState` (+ closed tally from the persisted closure audit).
 
@@ -10965,6 +10993,18 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-24 — additive + behaviour change — the dispute room
+
+Ships with bcc-trust #1130. Follows the entry below and is merged after it.
+
+- **New route `GET /disputes/open`:** the open disputes the signed-in member may vote on, the ones that end first on top, and the last ten ended votes they took part in. A member who may not vote gets an empty list and the reason.
+- **`GET`, `POST` and `DELETE /disputes/:id/vote`, new keys:** `case` (the page, the page owner's reason and link, the date and the downvote's text; `null` for a viewer who may not read it), `viewer.changes_left` and `viewer.next_action_at`.
+- **Behaviour change, the result:** `outcome`, `downvote_gone` and `tally` go only to members who voted, the page owner who filed the dispute and the member who gave the downvote. Until this version every signed-in member got them. `tally` is `null` below 10 counted voters.
+- **Behaviour change, who may open the page:** a member who may not open what the dispute is about gets `bcc_dispute_vote_not_found` 404, in all three. While voting is open, a member who already voted can still see and take back their own vote.
+- **When something can't be read:** `bcc_unavailable` 503, never "not found" and never an empty list. `POST` and `DELETE` write nothing then.
+- **Unchanged:** who may vote, the two changes and the 24 hours, the quorum, the error codes, `GET /disputes/mine` and `GET /users/:handle/disputes`.
+- **Clients:** handle a closed vote without `outcome`, and `tally: null` beside an `outcome`. In the list go by `has_more`, not by the number of rows. The answers are the viewer's own, so don't keep them in a shared cache. `bcc-frontend/src/lib/api/types.ts` follows with the website change.
 
 ### v1.NEXT — 2026-12-24 — behaviour change + additive — points earned on BCC for a downvote and for a dispute vote
 
