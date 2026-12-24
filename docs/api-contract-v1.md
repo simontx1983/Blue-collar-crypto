@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.338 · 2026-12-24 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.339 · 2026-12-24 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1122,7 +1122,7 @@ The full member view-model. Returned by `GET /users/:handle` and embedded everyw
 
 - `is_self: false`
 - `progression`, `capabilities`, `ux_helpers` are **omitted entirely** (not even `null`). They are own-only.
-- `privacy` is **absent** *(v1.NEXT)*: the switch settings are the member's own. What they do is in the other fields, and `tabs[].hidden` says which tabs are private.
+- `privacy` is **absent** *(v1.339)*: the switch settings are the member's own. What they do is in the other fields, and `tabs[].hidden` says which tabs are private.
 - `permissions.can_follow` becomes meaningful (`allowed: true` if the viewer can watch this user as a member card).
 - `permissions.can_message` (v1.53) mirrors the DM write gates exactly — it runs the same messaging-policy evaluator as `POST /me/conversations` (mutual block, recipient `chat_enabled`, friends-only, sender suspension/ban). It was previously a bare chat-enabled probe, so a friends-only or mutually-blocked recipient rendered an enabled Message button that always failed on submit. `unlock_hint` may be non-null on this surface (e.g. the friends-only copy) and `allowed` is stricter. The mutual-block and DMs-off cases remain indistinguishable to the client.
 
@@ -1668,8 +1668,8 @@ Member-target rows (v1.48): `page_id` is the member's **self-page id** (`MemberS
 
 **Rules (§C3):**
 - Batches close after exactly **10 minutes of watch inactivity**. At close, the server emits exactly one `watch_batch` FeedItem. (Pre-existing `peepso_activities` rows authored before the rename carry the legacy `act_module_id` value `pull_batch`; the bcc-core normalizer maps them to the canonical `watch_batch` post_kind on read.)
-- The post says **how many** cards, never which ones *(v1.NEXT)*. `more_count = card_count - 3`, or `0` for a batch of 3 or fewer. The client writes the sentence from `card_count`.
-- **It follows the author's "Hide my watchlist" switch** (`watching_hidden`, v1.NEXT). While the switch is on, only the author and site admins get the post. For everybody else it is left out of every feed and of the profile's `live_shift`, and its own page, its thread, a reaction, a report and a repost answer as for a post that does not exist, and a view of it is not counted (taking back one's own reaction still works). A quote of it stays, without the original. The rule is applied on every read, so older posts come back when the switch goes off. If the switch cannot be read, these posts are withheld and the rest of the page is not affected.
+- The post says **how many** cards, never which ones *(v1.339)*. `more_count = card_count - 3`, or `0` for a batch of 3 or fewer. The client writes the sentence from `card_count`.
+- **It follows the author's "Hide my watchlist" switch** (`watching_hidden`, v1.339). While the switch is on, only the author and site admins get the post. For everybody else it is left out of every feed and of the profile's `live_shift`, and its own page, its thread, a reaction, a report and a repost answer as for a post that does not exist, and a view of it is not counted (taking back one's own reaction still works). A quote of it stays, without the original. The rule is applied on every read, so older posts come back when the switch goes off. If the switch cannot be read, these posts are withheld and the rest of the page is not affected.
 - **No post is made when the switch is on at the moment the batch closes,** and those watches are not posted later. The switch is asked once, at that moment: a member who turns it off before then does get the post, with the number of cards.
 - If the user later stops watching cards in this batch, the batch post does NOT update. `card_count` and `more_count` reflect the batch at the moment of posting.
 - The watchlist UI (separate from the feed) reflects unfollows immediately. Feed and watchlist are not synchronized after the post.
@@ -10972,7 +10972,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — behaviour change, fields removed — watch posts follow the watchlist switch
+### v1.339 — 2026-12-24 — behaviour change, fields removed — watch posts follow the watchlist switch
 
 Ships with bcc-trust #1117. No new route, field or error code. The rules are in §3.3.3.
 
