@@ -8177,7 +8177,7 @@ The disputes the caller has filed (page-owner view). Offset-paginated via header
 
 #### `POST /bcc/v1/disputes/:id/vote`
 
-Cast the caller's community vote on an open dispute — or, when they already have an active ballot, **change** it (a same-choice re-submit is an idempotent no-op that never burns recast budget). Eligibility is fail-closed in-handler (§18): signed-in · not suspended · **Apprentice+** (a `rank_state` row) · **Trust Neutral+** · **not a party** (dispute opener, disputed voter, or the disputed page's current owner — owner resolution failing also denies) · not fraud-hard-blocked · *(v1.NEXT)* **enough points earned on BCC** (the same rule and minimum as a downvote, `POST /posts`). Ballot weight is the §16.6 effective-weight snapshot taken at first cast (never re-weighted). Engine budget: max **2 changes** per poll, **24h cooldown** between ballot actions. The response is the same C10-safe viewer state as the GET — **no running tallies, ever**.
+Cast the caller's community vote on an open dispute — or, when they already have an active ballot, **change** it (a same-choice re-submit is an idempotent no-op that never burns recast budget). Eligibility is fail-closed in-handler (§18): signed-in · not suspended · **Apprentice+** (a `rank_state` row) · **Trust Neutral+** · **not a party** (dispute opener, disputed voter, or the disputed page's current owner — owner resolution failing also denies) · not fraud-hard-blocked · *(v1.NEXT)* **enough points earned on BCC** (the same rule and minimum as a downvote, `POST /posts`). *(v1.NEXT)* The party question is asked right after the suspension, so a party always reads `party_to_dispute`, never a requirement they could work on. Ballot weight is the §16.6 effective-weight snapshot taken at first cast (never re-weighted). Engine budget: max **2 changes** per poll, **24h cooldown** between ballot actions. The response is the same C10-safe viewer state as the GET — **no running tallies, ever**.
 
 - **Auth:** Bearer **required** (`is_user_logged_in() && Permissions::is_not_suspended`).
 - **Path:** `id` (int, `(?P<id>\d+)`). **Body:** `choice` (**required**, ∈ `uphold|reject`)
@@ -10972,8 +10972,9 @@ Ships with bcc-trust #1128. No new route. The project owner's decision, 2026-12-
 - **The rule:** a member needs a minimum of points earned on BCC to give a `caution` review (`POST /posts`) and to vote on a dispute (`POST /disputes/:id/vote`). It is 3 unless staff changed it (1 to 15). What counts is in the body of `POST /posts` `kind=review`.
 - **Refusals:** `bcc_forbidden` 403 and `bcc_dispute_vote_forbidden` 403, each with `error.data: { reason: "points_required", points, minimum }`. When the points can't be read: `bcc_unavailable` 503, and nothing is written.
 - **Counting:** a dispute vote is left out when its voter has too few points at the time of the count. Votes given before this version are counted the same way.
-- **New key `permissions.can_review_caution` (§2.1)** on a single card and on a profile's card; `null` everywhere else.
-- **New key `viewer.can_vote`** in `GET`, `POST` and `DELETE /disputes/:id/vote`.
+- **New key `permissions.can_review_caution` (§2.1)** on a single card and on a profile's card; `null` everywhere else. It doesn't cover the daily limit on downvotes, the email check and the refusal after a report by this member, so clients still handle a refusal after the click.
+- **New key `viewer.can_vote`** in `GET`, `POST` and `DELETE /disputes/:id/vote`. It doesn't cover `fraud_blocked`, which only `POST` answers.
+- **Order of the dispute vote's refusals:** `party_to_dispute` and `party_check_unavailable` now come before `rank_required`, `tier_required` and `points_required`.
 - **Unchanged:** downvotes already given, `trust` and `neutral` reviews, removing a review, withdrawing a dispute vote, the quorum numbers, scores and tiers.
 - **Clients:** branch on the reason and say it with the two numbers; `unlock_hint` and `message` are general sentences here. Both keys are the viewer's own, so don't keep them in a shared cache. A missing key means an older backend: behave as before.
 
