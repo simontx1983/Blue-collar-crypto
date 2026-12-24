@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.331 · 2026-12-23 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.332 · 2026-12-24 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1112,13 +1112,8 @@ The full member view-model. Returned by `GET /users/:handle` and embedded everyw
     "can_edit_profile": { "allowed": true, "unlock_hint": null }
   },
   "links": {
-    "self":      "/u/simontx",
-    "watching":  "/u/simontx/watching",
-    "reviews":   "/u/simontx/reviews",
-    "activity":  "/u/simontx/activity",
-    "disputes":  "/u/simontx/disputes",
-    "network":   "/u/simontx/network",
-    "blog":      "/u/simontx/blog"
+    "self":    "/u/simontx",
+    "reviews": "/u/simontx/reviews"
   }
 }
 ```
@@ -3477,8 +3472,8 @@ field names (`pulled_at`, `tier_at_pull`, `card_tier_at_pull`, `tier_label_at_pu
 `binder_size`, `already_in_binder`), the `links.binder` profile-link alias, and the
 `bcc_card_pulled`/`bcc_card_unpulled` events emitted in parallel with `bcc_card_watched`
 are gone. The canonical names are the only ones emitted: `watched_at`, `reputation_tier_at_watch`,
-`reputation_tier_label_at_watch`, `watching_size`, `already_watching`, `links.watching`,
-`bcc_card_watched`. The physical storage tables/columns were also renamed
+`reputation_tier_label_at_watch`, `watching_size`, `already_watching`,
+`bcc_card_watched`. *(v1.332)* `links.watching` is no longer sent. The physical storage tables/columns were also renamed
 (`bcc_pull_meta`→`bcc_watch_meta`, `bcc_pull_batches`→`bcc_watch_batches`, the `*_at_pull`
 columns→`*_at_watch`) via a data-preserving migration. Canonical celebration copy is
 `"Now watching <name>."` (icon `watch`).
@@ -10951,6 +10946,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.332 — 2026-12-24 — fields removed — a member profile's `links` holds only `self` and `reviews`
+
+Ships with bcc-trust #1110. No new route or field.
+
+- **Removed (§3.1):** `links.watching`, `links.activity`, `links.disputes`, `links.network` and `links.blog`, in `GET /users/:handle` and in the profile that the `/me/profile` writes send back. The website retired these five addresses and only redirects them.
+- **Unchanged:** `links.self` and `links.reviews`; the `links` of cards, feed items and every other answer; the website's redirects.
+- **Clients:** nothing to change. The website doesn't read the five fields; its `MemberLinks` type drops them.
 
 ### v1.331 — 2026-12-23 — behaviour change — no commission while a validator's status reads `unknown`
 
