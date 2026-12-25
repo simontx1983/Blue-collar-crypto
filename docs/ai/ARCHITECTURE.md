@@ -126,7 +126,7 @@ Facts behind the picture:
 - `can_moderate` in auth responses is **display-only** (it decides whether the frontend shows the Admin menu).
 - [UNKNOWN] No separate moderator capability was found.
 
-**Suspension.** `BCC\Core\Permissions\Permissions::suspensionState()` is tri-state, and "unknown" is never cached or acted on. Suspended members are read-only (`SuspendedWriteGate`).
+**Suspension.** `BCC\Core\Permissions\Permissions::suspensionState()` is tri-state, and "unknown" is never cached. Suspended members are read-only (`SuspendedWriteGate`); while the state is unknown a write answers 503 "try again".
 
 ### 3.4 PeepSo integration
 
