@@ -5324,7 +5324,7 @@ Push deliveries fan out via `PushDispatcher::enqueue` (5-minute debounce + count
 
 ### 4.11 Celebrations (§O1.2 out-of-band path)
 
-Heavy celebrations whose trigger runs through an async §A3 subscriber (today: rank-up; reserved: level-up, tier-upgrade) can't ship inline on the originating request — the listener hasn't run yet. These two endpoints provide the out-of-band delivery path.
+Heavy celebrations whose trigger runs through an async §A3 subscriber (today: rank-up; reserved: level-up, tier-upgrade) can't ship inline on the originating request — the listener hasn't run yet. These two endpoints provide the out-of-band delivery path. *(v1.NEXT)* `GET /me/badges` (§4.27) carries the same `celebration`, so a client that polls badges needs no second poll.
 
 Single-slot stash per user. A second celebration that lands before the first is consumed overwrites it — stacking Heavy moments would dilute the moment per §O1.2.
 
@@ -5337,6 +5337,7 @@ Read the pending celebration without clearing it. The two-step read+consume spli
   ```json
   {
     "celebration": {
+      "id": "9f2c41d07be3a865",
       "kind": "rank_up",
       "label": "You're now a Journeyman.",
       "icon": "rank-up"
@@ -5344,22 +5345,24 @@ Read the pending celebration without clearing it. The two-step read+consume spli
   }
   ```
   Or `{ "celebration": null }` when nothing is stashed.
+  *(v1.NEXT)* `id` (string, opaque) stands for this one celebration: the same on every read, in every tab, and different for the next one, also when the words are the same.
 - **Errors:** `bcc_unauthorized`
 - **Cache:** `Cache-Control: private, no-store`
-- **Mapping:** Reads `wp_usermeta.bcc_pending_celebration` (JSON-encoded). Frontend polls every 60s + on window focus.
+- **Mapping:** Reads `wp_usermeta.bcc_pending_celebration` (JSON-encoded). Clients that read it from `GET /me/badges` don't need this route.
 
 #### `POST /bcc/v1/me/celebrations/consume`
 
 Clear the stash after the toast renders.
 
 - **Auth:** Bearer (required)
+- **Body (JSON), optional** *(v1.NEXT)*: `id`, the `id` of the celebration that was shown. Only that one is cleared, and a newer one stays pending. Without it, whatever is pending is cleared.
 - **Response 200:**
   ```json
   { "ok": true }
   ```
 - **Errors:** `bcc_unauthorized`
 - **Cache:** `Cache-Control: no-store`
-- **Mapping:** `delete_user_meta($userId, 'bcc_pending_celebration')`. Idempotent — consuming when nothing is stashed is a no-op success.
+- **Mapping:** `delete_user_meta($userId, 'bcc_pending_celebration')`. Idempotent — consuming when nothing is stashed, or an `id` that is no longer pending, is a no-op success.
 
 #### Producer catalogue
 
@@ -7256,12 +7259,13 @@ Coalesced per-viewer badge payload. Replaces three previously-uncached polling e
 - **Query:** `open_threads` (optional) — comma-separated conversation root ids; non-numeric tokens dropped; capped at **5**. Threads the viewer isn't a participant of are silently absent.
 - **Response 200:**
   ```json
-  { "data": { "messages_unread": 3, "notifications_unread": 1, "disputes_open": 1, "open_thread_hints": { "12": { "latest_message_id": 9981, "posted_at": "2026-06-10T14:03:11Z" } }, "polled_at": "2026-06-10T14:05:00Z" } }
+  { "data": { "messages_unread": 3, "notifications_unread": 1, "disputes_open": 1, "open_thread_hints": { "12": { "latest_message_id": 9981, "posted_at": "2026-06-10T14:03:11Z" } }, "polled_at": "2026-06-10T14:05:00Z", "celebration": null } }
   ```
   *(v1.237, structure A row 18)* `disputes_open` (`int | null`): the number of disputes the viewer filed that are still open (status `reviewing`), the same cases `/disputes` lists; `null` when the count couldn't be read (never `0` on a failure, and not cached), and the frontend then shows no dot and no number. Fresh after the viewer files a dispute or one changes status.
   `open_thread_hints` lets an open conversation refetch only when `latest_message_id` advances. `polled_at` refreshes even on a cache hit (counts may be up to 15s older than `polled_at`).
+  *(v1.NEXT)* `celebration` (`{ id, kind, label, icon } | null`): the viewer's pending celebration, the same object as `GET /me/celebrations/pending` (§4.11). `null` when there is none, and also when it could not be read; the counts are answered either way. It is read on every request, never from the payload cache, and stays pending until `POST /me/celebrations/consume`.
 - **Errors:** `bcc_unauthorized` 401
-- **Cache:** `Cache-Control: private, max-age=10` · `Vary: Authorization, Cookie` *(v1.283)*. Server-side: 15s payload cache via the §5 generation-counter pattern (group `bcc_badges`), bumped on bell-row create, mark-read, DM send, DM view.
+- **Cache:** `Cache-Control: private, max-age=10`, or `private, no-store` when the answer holds a `celebration` *(v1.NEXT)* · `Vary: Authorization, Cookie` *(v1.283)*. Server-side: 15s payload cache via the §5 generation-counter pattern (group `bcc_badges`), bumped on bell-row create, mark-read, DM send, DM view.
 - **Mapping:** `MeBadgesEndpoint::get` (route `MeBadgesEndpoint.php:50`) → `BadgesService::getBadges` (← `MessagesService` + `NotificationRepository` + `PeepSoMessageRepository`). Relates to §4.19.
 
 #### `POST /bcc/v1/me/reports`
@@ -10977,6 +10981,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-25 — additive — `GET /me/badges` carries the pending celebration
+
+Ships with bcc-trust #1171. No new route or error code.
+
+- **`GET /me/badges`** gains `celebration` (`{ id, kind, label, icon } | null`), the same object as `GET /me/celebrations/pending`. An answer that holds one is `Cache-Control: private, no-store`; otherwise the header stays `private, max-age=10`.
+- **`id`** is new on both reads. It is opaque, the same on every read of one celebration, and different for the next one.
+- **`POST /me/celebrations/consume`** takes an optional `id` and then clears only that celebration. Without it, it works as before.
+- **`GET /me/celebrations/pending`** stays for clients that still use it.
+- **Clients:** read `celebration` from the badges answer and stop polling `/me/celebrations/pending`. Remember the `id` of a celebration that was shown, across tabs, and don't show it again; send that `id` to consume. Until the server sends the field, it is absent: treat that as `null`.
 
 ### v1.342 — 2026-12-24 — behaviour change — suggestions count only through members who show their watchlist
 
