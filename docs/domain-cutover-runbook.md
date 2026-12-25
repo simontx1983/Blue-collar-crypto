@@ -274,9 +274,9 @@ Everything before 3.4 is reversible.
       mu-plugin would be untracked and lost on migration, exactly like the
       `.htaccess` block in §1.3.
 - [ ] **3.9c Define `BCC_INTERNAL_CRON_SECRET` in production `wp-config.php`.**
-      `vercel.json` runs `/api/internal/cron/indexer-tick` every minute, and the
-      on-chain indexer of an environment runs only when its WordPress has this
-      value. Check it without the secret:
+      `vercel.json` runs `/api/internal/cron/indexer-tick` every minute. The
+      call is refused when the WordPress it reaches doesn't have this value.
+      Check it without the secret:
       ```bash
       curl -s -X POST https://cms.bluecollarcrypto.io/wp-json/bcc/v1/internal/indexer/tick
       # 401 {"code":"bcc_unauthorized"}  ← the value is set
