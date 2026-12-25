@@ -274,24 +274,24 @@ Everything before 3.4 is reversible.
       mu-plugin would be untracked and lost on migration, exactly like the
       `.htaccess` block in §1.3.
 - [ ] **3.9c Define `BCC_INTERNAL_CRON_SECRET` in production `wp-config.php`.**
-      **Confirmed missing on production, present on staging** (2026-08-19):
+      `vercel.json` runs `/api/internal/cron/indexer-tick` every minute. The
+      call is refused when the WordPress it reaches doesn't have this value.
+      Check it without the secret:
       ```bash
       curl -s -X POST https://cms.bluecollarcrypto.io/wp-json/bcc/v1/internal/indexer/tick
-      # prod    → 500 {"code":"bcc_internal","message":"Internal cron secret not configured."}
-      # staging → 401 {"code":"bcc_unauthorized"}  ← correct
+      # 401 {"code":"bcc_unauthorized"}  ← the value is set
+      # 500 {"code":"bcc_internal"}      ← the value is missing
       ```
-      `vercel.json` runs `/api/internal/cron/indexer-tick` every minute. This was
-      harmless while the Production frontend pointed at **staging** WP — the relay
-      hit a correctly-configured host. **The production redeploy repointed it at
-      `cms.`, which arms the fault:** the on-chain indexer tick now fails ~1440×/day
-      and the production indexer never runs.
 
       ⚠️ **Do not simply copy staging's value.** Generate a distinct production
       secret, put it in prod `wp-config.php`, and scope Vercel's
       `BCC_INTERNAL_CRON_SECRET` to **Production** only — leaving the existing value
       on **Preview**, mirroring the `NEXT_PUBLIC_BCC_API_URL` split. A shared
       secret means a staging compromise drives production cron.
-      Verify by re-running the curl above and expecting **401**, not 500.
+      Verify by re-running the curl above and expecting **401**, not 500. That
+      shows WordPress has a value, not that Vercel holds the same one: the next
+      run of `/api/internal/cron/indexer-tick` in Vercel's cron log has to
+      answer **200**.
 - [ ] **3.10 Purge LiteSpeed.** The `EdgeCache` exclusion (`EdgeCache.php:60-68`)
       prevents *new* CORS poisoning but not pre-existing entries.
 - [ ] **3.11 Re-provision the Helius webhook** — its callback is baked from

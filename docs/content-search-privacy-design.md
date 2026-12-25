@@ -50,7 +50,7 @@ avoid — and the highest-risk way to get privacy wrong.
 
 **Verified premises (live DB, 2026-07-21):**
 - FT index `bcc_ft_post_search` = FULLTEXT `(post_title, post_content)`.
-- Post body is in `wp_posts.post_content` (peepso-post: 60/73 rows have body) → the
+- Post body is in `wp_posts.post_content` (peepso-post) → the
   existing index covers content search. No new index needed for v1.
 - `peepso-post` (`act_comment_object_id=0`) vs `peepso-comment` (parent id ≠ 0) is a
   clean SQL discriminator.
@@ -449,7 +449,7 @@ content search.
 
 ## Honest caveat
 
-The corpus is currently ~73 posts (no real users yet), and analytics can't yet
+The corpus is small, and analytics can't yet
 tell us whether people will search content. This design de-risks the *hard* part
 (privacy) so it's ready to execute, but the data argument still favors shipping to
 production and letting real search traffic justify the build before we spend the
