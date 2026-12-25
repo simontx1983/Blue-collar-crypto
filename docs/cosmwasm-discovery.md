@@ -44,7 +44,7 @@ collections, and never auto-approved anything.
 | **S7** | Retired the `enumeration` operation and the `cosmwasm_enumeration` driver key, with a bounded idempotent override migration. | staging `81935f8b` |
 | **S8** | Deleted the implementation: **26 classes, 12,911 production lines**, plus 52 test files. `ScannerFreeze` itself went with them. | staging `75f55065` |
 | **S9a** | Removed the seven `cw_*` columns and `cosmwasm_nft_discovery_enabled` from the live `SELECT` lists, and deleted twelve callerless `cw_*` writers. ⚠ **Projection only — every table, column and installer stayed.** | staging `c1ecd1d9` |
-| **S9b** | Drops the three tables, the eight columns and `idx_cw_discovery`, by the migration `drop_scanner_schema_v1` (bcc-trust #290). Needs a verified backup first. See [scanner-schema-drop-runbook.md](../app/public/wp-content/plugins/bcc-trust/docs/scanner-schema-drop-runbook.md). |
+| **S9b** | Drops the three tables, the eight columns and `idx_cw_discovery`, by the migration `drop_scanner_schema_v1` (bcc-trust #290). Needs a verified backup first. The option `bcc_trust_scanner_schema_dropped` is present once the migration is complete. See [scanner-schema-drop-runbook.md](../app/public/wp-content/plugins/bcc-trust/docs/scanner-schema-drop-runbook.md). | |
 
 ⚠ **`ScannerFreeze` no longer exists.** Earlier revisions of this file, of
 [cron-registry.md](cron-registry.md) and of

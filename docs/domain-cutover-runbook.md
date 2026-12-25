@@ -288,7 +288,10 @@ Everything before 3.4 is reversible.
       `BCC_INTERNAL_CRON_SECRET` to **Production** only — leaving the existing value
       on **Preview**, mirroring the `NEXT_PUBLIC_BCC_API_URL` split. A shared
       secret means a staging compromise drives production cron.
-      Verify by re-running the curl above and expecting **401**, not 500.
+      Verify by re-running the curl above and expecting **401**, not 500. That
+      shows WordPress has a value, not that Vercel holds the same one: the next
+      run of `/api/internal/cron/indexer-tick` in Vercel's cron log has to
+      answer **200**.
 - [ ] **3.10 Purge LiteSpeed.** The `EdgeCache` exclusion (`EdgeCache.php:60-68`)
       prevents *new* CORS poisoning but not pre-existing entries.
 - [ ] **3.11 Re-provision the Helius webhook** — its callback is baked from
