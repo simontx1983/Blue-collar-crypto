@@ -45,10 +45,9 @@ Current state, verified by live DNS:
 | `app.stage.bluecollarcrypto.io` | Vercel | staging frontend (already custom-domained) |
 | `cms.bluecollarcrypto.io` | Hostinger origin (IP: see host panel) | production WordPress REST — **already live** |
 
-**CL-7B is closed.** `cms.` was briefly CDN-fronted (`Server: hcdn`, edge IPs
+**No CDN in front of `cms.`** It was briefly CDN-fronted (`Server: hcdn`, edge IPs
 not recorded here; see host panel), which would have put authenticated REST behind
-an edge that may cache on URL alone — the exact shape of the documented P0
-cache-isolation leak, since the `.htaccess` bypass (§1.3) is a *LiteSpeed-at-origin*
+an edge that may cache on URL alone, since the `.htaccess` bypass (§1.3) is a *LiteSpeed-at-origin*
 rule. **The CDN was disabled 2026-08-19**; `cms.` now resolves to the same origin
 IP as the apex and staging and returns `Server: LiteSpeed`. Risk closed by
 removal rather than mitigation. Re-check with `curl -sI` after any hPanel change
@@ -126,12 +125,9 @@ cause does not apply here:** `home_url()` is the apex both before and after, so
       grep -n -A6 'BEGIN BCC AUTH CACHE BYPASS' ~/public_html/.htaccess
       grep -n 'BEGIN LSCACHE' ~/public_html/.htaccess
       ```
-      Losing it is a **P0 cache-isolation leak** — anon payloads served to
-      `Authorization`-bearing requests
-      ([testnet-deploy-checklist.md](testnet-deploy-checklist.md) §1.6). Since
-      `cms.` is a second hostname on the same docroot the block is shared — but it
-      is an **origin** rule, and `cms.` sits behind Hostinger CDN (see §0), so
-      verify bypass end-to-end through the CDN, not just at origin.
+      It keeps signed-in requests out of the cache
+      ([testnet-deploy-checklist.md](testnet-deploy-checklist.md) §1.6). `cms.` is a
+      second hostname on the same docroot, so the block is shared.
 - [ ] **1.4 Record current values** (names only):
       ```bash
       grep -n 'BCC_FRONTEND_ORIGIN\|BCC_PUSH_VAPID_SUBJECT\|BCC_INTERNAL_CRON_SECRET\|WP_HOME\|WP_SITEURL' \
@@ -242,8 +238,8 @@ Everything before 3.4 is reversible.
         redirect to apex.
       - **Leave `MX`, SPF `TXT`, both `google-site-verification` records and
         `openai-domain-verification` untouched.** The `A` change doesn't affect mail,
-        but fat-fingering those rows kills `phillip@` and `privacy@bluecollarcrypto.io`
-        — both published in the legal pages (`src/lib/legal/config.ts:30,33`).
+        but fat-fingering those rows kills the mailboxes
+        published in the legal pages (`src/lib/legal/config.ts:30,33`).
 - [ ] **3.6 Add both domains in Vercel** (project `bcc-frontend`); wait for the cert.
 - [ ] **3.7 Set Vercel env, then redeploy:**
 
@@ -411,18 +407,14 @@ Optionally drive the browser pass with the Playwright MCP against
 
 ---
 
-## 8 Open decisions this forces
+## 8 Decisions made
 
-1. **CL-32 — prod `cache-ttl_rest` is still `604800`** (one week). Staging was fixed
-   2026-07-16; prod is frozen. Going public on that setting serves badly stale API
-   responses. `wp option update litespeed.conf.cache-ttl_rest 60`.
-2. **CL-7B — Hostinger CDN on or off at launch?**
-   ([audit-remediation-checklist-2026-07-21.md](audit-remediation-checklist-2026-07-21.md)
-   lines 495-499). Its per-IP burst limits previously banned the owner's home IP.
-3. **Should the production Vercel deployment keep pointing at staging WP?** It
-   currently does ([capacity-model.md](capacity-model.md) lines 670-672), and prod
-   WP runs bcc-trust 1.1.0 vs staging's 1.2.26. Once the apex is public this must be
-   a deliberate choice, not an inherited one.
+- **Edge caching of REST answers.** The plugin keeps every `/bcc/v1` answer out of
+  the edge cache; don't rely on an edge setting for it.
+- **Hosting CDN.** Off for `cms.` and `stage.`; the rule is in
+  [hosting.md](hosting.md) ("The server account").
+- **Which WordPress the production frontend talks to.** `cms.`, never staging
+  ([DEPLOYMENT.md](ai/DEPLOYMENT.md)).
 
 ## Out of scope
 

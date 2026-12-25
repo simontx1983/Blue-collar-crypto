@@ -295,7 +295,7 @@ viewer-**dependent** gate: author **blocks** (both directions).
 
    > ### ⚠ SUPERSEDED — see the 2026-07-22 decision below
    >
-   > **DECISION (2026-07-22, Phillip) — Gate 12 = "public_all wins" (authoritative).**
+   > **DECISION (2026-07-22, project owner) — Gate 12 = "public_all wins" (authoritative).**
    > An explicit, valid `public_all` post **may appear on ALL public surfaces —
    > global/hot/tag feed, public permalink, PUBLIC CONTENT-SEARCH RESULTS, and
    > public group-discovery — even inside a closed or secret group**, exposing only
@@ -311,14 +311,14 @@ viewer-**dependent** gate: author **blocks** (both directions).
    > and private-by-default discussion, but must not prevent an author from
    > deliberately publishing an individual post publicly.
    >
-   > **⚠ Label-collision + reversal note.** Phillip's "Option B (public_all wins)"
+   > **⚠ Label-collision + reversal note.** The owner's "Option B (public_all wins)"
    > is the **Gate-12** label; it means content search **MIRRORS the feed for
    > `public_all`** — the *opposite* of this file's earlier "Option B (content
    > search STRICTER)". The earlier decision below is therefore **reversed**:
    > content search must **not** blanket-exclude secret/closed-group `public_all`
    > posts; it mirrors the feed's `public_all` gate (subject to the no-private-leak
    > boundaries above). *(By substance this equals this file's original "Option A —
-   > mirror feed"; recorded by Phillip's Gate-12 "B" label.)*
+   > mirror feed"; recorded by the owner's Gate-12 "B" label.)*
    >
    > **Content search is NOT BUILT** (this file remains "design only, not built"),
    > so this is a **forward** policy: its exact enforcement is **OPEN** and must be
@@ -326,7 +326,7 @@ viewer-**dependent** gate: author **blocks** (both directions).
    > and `filterVisibleActIds()` consequence below are retained as **superseded
    > history**.
 
-   **~~DECISION (2026-07-21, Phillip): OPTION B — content search is STRICTER than the
+   **~~DECISION (2026-07-21, project owner): OPTION B — content search is STRICTER than the
    feed.~~ [SUPERSEDED 2026-07-22 — see banner above]** Content search excludes posts belonging to closed/secret groups
    (`peepso_group_privacy ∈ {1,2}`) from the global surface **regardless of
    `public_all`**. Rationale: search should not surface content from private
@@ -376,7 +376,7 @@ viewer-**dependent** gate: author **blocks** (both directions).
    text misdescribes current global-*feed* visibility (claims secret-group posts
    are blocked upstream — they are not) and is corrected on its own track.
 
-## Note C — Canonical group-stream visibility (Phillip, 2026-07-22) — AUTHORITATIVE
+## Note C — Canonical group-stream visibility (project owner, 2026-07-22) — AUTHORITATIVE
 
 This section is the **current, authoritative** group/stream visibility policy and
 **supersedes** the "content search is stricter" material in Note B above —
@@ -388,7 +388,7 @@ cells now **return** the post (content search mirrors the feed for `public_all`)
 visibility rule as the global feed**. An explicit, valid `public_all` post may be
 **indexed and returned publicly regardless of the originating group's
 open/closed/secret classification**. **Content search is not yet built;
-enforcement and tests remain open** (checklist CL-87).
+enforcement and tests remain open.**
 
 **Canonical visibility matrix.**
 
@@ -414,8 +414,7 @@ umbrella#593).
 - A non-member of a **secret** group gets a **limited public community
   landing/stream** showing only `public_all` posts. The current blanket 404 must
   eventually be replaced/supplemented by a safe public-preview route (protected
-  member routes keep returning 404/denial). **NOT BUILT** (checklist CL-FN04,
-  before-production).
+  member routes keep returning 404/denial). **NOT BUILT.**
 - **Anonymous** = same public visibility as a non-member; a join/request action
   may require authentication *after* the viewer chooses it; the public landing
   itself needs no authentication.
@@ -433,20 +432,20 @@ counts follow the approved comment policy (no private-volume leak); public
 attachments/media belong to a publicly-visible post; hidden/deleted content is
 removed from **both** member and public streams; downgrading `public_all` /
 `public_group` must invalidate public-stream, global, permalink, search, and edge
-caches when that capability is built (checklist CL-73).
+caches when that capability is built.
 
 **`public_all` authorization** is owner/moderator-controlled — closed/secret groups
 default to owners + moderators; an owner/admin may enable it for ordinary posting
-members; backend-enforced; non-members cannot post at all (checklist CL-FN06).
+members; backend-enforced; non-members cannot post at all. **Built:** the
+per-viewer permission is `can_use_public_all` and the owner's switch is
+`public_all_members_enabled` (contract §4.7).
 
-**Current vs target (the target is NOT shipped):** open/closed non-member teasers
+**Current vs target:** open/closed non-member teasers
 already show `public_group` + `public_all`; **secret-group non-member access
 returns 404 today → the public secret-group preview is NOT BUILT**; members already
 receive the unrestricted group stream subject to moderation/access gates. The
-secret-group public preview + discovery context are **OPEN, before-production
-implementation** (CL-FN04); content search is **NOT BUILT** (CL-87); the
-`public_all` authorization control is **NOT BUILT** (CL-FN06). None of this is
-implemented in this documentation-only change.
+secret-group public preview + discovery context are **not built**, and neither is
+content search.
 
 ## Honest caveat
 
