@@ -79,26 +79,34 @@ When PRs are stacked, the last one's branch already contains the others. Merging
 **Before the merge**
 1. **Each contained PR passes steps 1 to 6 on its own,** at its own current head: the owner's approval where one is needed, the record check, the security review where the subject asks for one, the scan report, no closing keyword. The last PR's approval doesn't cover the others.
 2. **All of them are marked ready and point at `main`** (`gh pr edit N -R R --base main`). GitHub then marks the contained ones as merged by itself.
-3. **Git confirms that every approved head is inside the last one,** and the merged result has no broken PHP file. Two PRs, or a PR and `main`, can add the same method at different places: git merges that without a conflict, and PHP refuses the file.
+3. **Git confirms that every approved head is inside the last one, and that nothing else is.** A PR in the middle of the stack that nobody named would land without its reviews being checked. The merged result also has no broken PHP file. Two PRs, or a PR and `main`, can add the same method at different places: git merges that without a conflict, and PHP refuses the file.
 
    ```bash
-   # after a fetch of main and the heads; HEADS (the contained ones) and LAST are full SHAs
+   # after a fetch of main and the heads; R is simontx1983/<repo>, HEADS (the contained ones) and LAST are full SHAs
    (
      stop() { echo "STOP: $*"; exit 1; }
-     [ -n "$HEADS" ] && [ -n "$LAST" ] || stop "HEADS or LAST is empty"
+     HEADS=$(echo $HEADS); [ -n "$HEADS" ] && [ -n "$LAST" ] || stop "HEADS or LAST is empty"
      n=0; php=0; bad=0; tmp=$(mktemp)
      for h in $HEADS; do n=$((n+1)); git merge-base --is-ancestor "$h" "$LAST" || stop "$h is not inside"; done
+     # and the other way round: every open PR that is inside has to be named
+     open=$(gh pr list -R "$R" --state open --limit 500 --json headRefOid --jq '.[].headRefOid') && [ -n "$open" ] || stop "the open PRs can't be read"
+     for h in $open; do
+       [ "$h" != "$LAST" ] && git cat-file -e "$h" 2> /dev/null || continue
+       git merge-base --is-ancestor "$h" "$LAST" && ! git merge-base --is-ancestor "$h" origin/main || continue
+       case " $HEADS " in *" $h "*) ;; *) stop "an open PR is inside but not named: $h" ;; esac
+     done
      tree=$(git merge-tree --write-tree origin/main "$LAST") || stop "the merge conflicts"
      # every PHP file the bundle changes, as it will be on main (a file, not a pipe: php -l can cut long input)
      while IFS= read -r f; do php=$((php+1))
        git show "$tree:$f" > "$tmp" && php -l "$tmp" > /dev/null 2>&1 || { echo "broken: $f"; bad=1; }
      done < <(git diff --name-only --diff-filter=d origin/main "$tree" -- '*.php')
      rm -f "$tmp"; [ "$bad" = 0 ] || stop "broken PHP files"
-     echo "bundle OK: $n contained heads, $php PHP files"
+     echo "bundle OK: $n contained heads, $php PHP files; the last PR's own commits:"
+     git log --oneline "$LAST" --not origin/main $HEADS
    )
    ```
 
-   Compare the two numbers it prints with the bundle: too few means the check looked at too little.
+   Compare the two numbers with the bundle: too few means the check looked at too little. Compare the commits with what the last PR's review covered: a commit that isn't its own belongs to a PR whose head has moved since.
 4. **The last PR has a fresh, fully green run against current `main`** (step 7). Pointing a PR at `main` starts no run by itself, so this always means a refresh.
 5. **Its contract PRs are numbered and approved,** in the order they will merge, each with the one before it merged in, so none needs a new commit in between. They go right after the bundle, each with its own fresh run on current `main`, and nothing else merges into the umbrella until they are in.
 6. **The way back is written down first,** in the coordination thread: `git revert -m 1 <merge commit>` in a PR of its own. It takes back the whole bundle, never one PR of it, and it doesn't bring back data. A PR that may have to be taken back by itself doesn't belong in a bundle.
