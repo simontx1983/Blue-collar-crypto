@@ -1209,7 +1209,7 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
   "owner_verification": { "kind": "wallet", "label": "Wallet Verified", "description": "Cryptographic proof" },
   "viewer_page_role": null,
   "claim_target": null,
-  "messaging": { "destination": "operator", "operator": { "handle": "cosmosops", "name": "Cosmos Ops" } },
+  "messaging": { "destination": "operator", "operator": { "handle": "cosmosops" } },
   "viewer_has_reviewed": false,
   "viewer_is_watching": true,
   "viewer_watch": { "follow_id": 4812, "source": "peepso" },
@@ -1290,8 +1290,8 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
 - `onchain_signals.uptime_30d` *(v1.286; Cosmos meaning v1.295)* (validator cards) — a ratio in [0, 1], or `null` when BCC has no measured figure. **It is not a 30-day figure**; the name is kept for compatibility. **Cosmos chains:** the share of recent blocks the validator signed, measured over the chain's own `signed_blocks_window` (or over fewer blocks while its counter has not yet covered a whole window), rounded down to two decimals of a percent, so it reads 1 only when nothing was missed. A read that fails (the window or the signing record cannot be read) keeps the last measured figure. It is `null` when there has been no successful read in 72 hours, while the validator's counter covers no block yet, when the validator is not `active` (a jailed or unbonded validator has no current figure), on a row whose status reads `unknown`, and until a row's first read after v1.295. It is never clamped. **NEAR:** the current epoch (blocks produced over blocks expected), rounded down to two decimals of a percent *(v1.299)*, and `null` on a row whose status reads `unknown` *(v1.299)*. **Solana:** `null`: the chain reports whether a validator is voting, not how much of its time it was up, and an estimate is not shown (use `onchain_signals.status`). Clients render `null` as no figure.
 - `onchain_signals.uptime_window_blocks` and `onchain_signals.uptime_missed_blocks` *(v1.295)* (validator cards) — integers, or `null`. On a Cosmos chain, the number of blocks `uptime_30d` covers and how many of them were missed. Both are non-null exactly when a Cosmos `uptime_30d` is non-null, and both are `null` on every other chain. A client that shows the figure says what it measures: it is a window of recent blocks, not a period of days.
 - `onchain_signals.chain` *(v1.298)* (validator cards, **single and list**, claimed pages too) — `{ slug, name }` | `null`: the chain the figures in this block belong to. On a page backed by several chains it names the one they were read from (`chains` lists them all). `null` when the stored chain has no slug. A backend before this version omits the key, so clients treat an absent key as "not told". Two figures mean different things by chain, so a client names them from this field: on THORChain `jailed_count` is the node's **slash points** and `delegator_count` its bond providers; on a Cosmos-type chain `jailed_count` is `1` while the validator is locked out (the same flag that stores its status as `jailed`), else `0`. On Solana, NEAR and Polkadot `jailed_count` is always `0` and is not measured, so it is not shown as a figure.
-- `messaging` (v1.53) — **server-owned destination state** for entity-addressed messages. Always present. Shape: `{ destination: "queue" | "operator" | "unavailable" | "none", operator: { handle, name } | null }`.
-  - `operator` — exactly one verified operator; `POST /me/conversations {page_id}` opens an ordinary DM with them. `operator` is non-null ONLY in this state.
+- `messaging` (v1.53) — **server-owned destination state** for entity-addressed messages. Always present. Shape: `{ destination: "queue" | "operator" | "unavailable" | "none", operator: { handle } | null }`. *(v1.NEXT)* `operator` is the handle and nothing else, and it goes to signed-in members only.
+  - `operator` — exactly one verified operator; `POST /me/conversations {page_id}` opens an ordinary DM with them. `operator` is non-null ONLY in this state, and only for a signed-in viewer *(v1.NEXT)*; a signed-out one reads `null` beside the same `destination`. A refusal shows in `permissions.can_message` alone (the operator's messages are off, a block, a suspended viewer, the viewer's own messages are off): `destination` and the handle stay as they are.
   - `queue` — validator has **never** been claimed; a message is durably queued for its first verified operator (see §4.19 First-claim backlog release).
   - `unavailable` — the page cannot accept a message right now. **Deliberately collapses two distinct server states** (previously claimed but currently unclaimed, and more-than-one-verified-operator/ambiguous) into one value: clients must not attempt to distinguish them, and no claimant identity is ever emitted for them.
   - `none` — not a messageable kind (member/community/project/creator at V1), or the surface is operator-disarmed.
@@ -11008,6 +11008,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-25 — behaviour change — a card names its operator to members, by handle
+
+Ships with the bcc-trust PR of the same name. No new route, field or error code.
+
+- **`messaging.operator`** on a validator card is `{ handle }`. The display name is no longer part of it.
+- **Signed-out viewers** read `operator: null`. `messaging.destination` and `permissions.can_message` are the same as before for every viewer.
+- **Clients:** null-check `operator` (as before) and don't expect `name`. A client written for this shape also works with the earlier one.
 
 ### v1.344 — 2026-12-25 — behaviour change — a write waits when the account status can't be read
 
