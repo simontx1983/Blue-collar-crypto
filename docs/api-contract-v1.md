@@ -1388,7 +1388,7 @@ V1 emits a single shared stat shape for all entity card kinds. On-chain–derive
 ]
 ```
 
-*(v1.NEXT)* `followers` is how many people watch the page: the people who follow its owner, or, while the page has no owner, the people who watch the page itself. It is **absent** for every viewer when the owner's `follower_count_hidden` is on, or when that setting can't be read; a `0` means that nobody watches. A page with a hidden number counts as 0 in `sort=followers`. The number is stored and counted again shortly after a watch or an unwatch (about a minute).
+*(v1.NEXT)* `followers` is how many people watch the page: the people who follow its owner, or, while the page has no owner, the people who watch the page itself. It is **absent** for every viewer when the owner's `follower_count_hidden` is on, or when that setting can't be read; a `0` means that nobody watches. A page with a hidden number counts as 0 in `sort=followers`. The number is stored and counted again shortly after a watch or an unwatch (about a minute). The owner's `profile_visibility` does not change it; the list of watchers does answer to that setting (Watchers tab, v1.116). The page search (`GET /search`, §4.9) answers `followers` from the stored number: there a hidden number reads `0`, a little after the owner hides it.
 
 **3.2.2 Member card stats — V1:**
 
@@ -11017,6 +11017,7 @@ Ships with bcc-trust #1180. No new route, field or error code. The rule is in §
 
 - **`stats[]` of a validator, project or creator card:** `followers` counts the people who watch the page. It is absent when the page's owner hides that number (`follower_count_hidden`).
 - **`GET /cards`:** `sort=followers` follows the same number. In the default order, a page with a watcher belongs to the pages with activity, which come first.
+- **`GET /search`:** a hidden `followers` reads `0` there instead of being absent.
 - **Clients:** nothing to change. `stats` is a list; show what is in it, and read a missing `followers` as "not shown", never as 0.
 
 ### v1.344 — 2026-12-25 — behaviour change — a write waits when the account status can't be read
