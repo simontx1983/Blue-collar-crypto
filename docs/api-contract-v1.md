@@ -1388,6 +1388,8 @@ V1 emits a single shared stat shape for all entity card kinds. On-chain–derive
 ]
 ```
 
+*(v1.NEXT)* `followers` is how many people watch the page: the people who follow its owner, or, while the page has no owner, the people who watch the page itself. It is **absent** for every viewer when the owner's `follower_count_hidden` is on, or when that setting can't be read; a `0` means that nobody watches. A page with a hidden number counts as 0 in `sort=followers`. The number is stored and counted again shortly after a watch or an unwatch (about a minute).
+
 **3.2.2 Member card stats — V1:**
 
 ```json
@@ -11008,6 +11010,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-25 — behaviour change — a page's number of watchers
+
+Ships with bcc-trust #1180. No new route, field or error code. The rule is in §3.2.1.
+
+- **`stats[]` of a validator, project or creator card:** `followers` counts the people who watch the page. It is absent when the page's owner hides that number (`follower_count_hidden`).
+- **`GET /cards`:** `sort=followers` follows the same number. In the default order, a page with a watcher belongs to the pages with activity, which come first.
+- **Clients:** nothing to change. `stats` is a list; show what is in it, and read a missing `followers` as "not shown", never as 0.
 
 ### v1.343 — 2026-12-25 — additive — a page to stop messages
 
