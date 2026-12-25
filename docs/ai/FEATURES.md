@@ -98,6 +98,7 @@ NFT collections are claimed the same way by their **creator**. Only validators a
 - Disconnecting the wallet revokes the claims that depend on it.
 - The `bcc_claim_reverify_mode` option is either `report` (audit only) or `enforce`.
 - A renounced creator (zero address) keeps the badge.
+- A creator claim stays while any of the member's verified wallets on that chain owns the contract. On EVM it ends only when a second, independent source (`EvmOwnerSecondSource`) names the same other owner.
 
 ### Staff linking [VERIFIED]
 
