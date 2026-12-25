@@ -315,6 +315,8 @@ Default `page_size` = 20, max = 100.
 
 Every response carries a `Cache-Control` header. The Next.js app uses React Query with a session-scoped cache; the server uses Redis + the existing `bcc_page_read_model` denormalized table.
 
+**A signed-in answer is never stored by a browser or a proxy.** WordPress's REST server gives every answer to a signed-in reader the header `Cache-Control: no-cache, must-revalidate, max-age=0, no-store, private`, in place of the endpoint's own. A `max-age` in an endpoint's **Cache** line therefore counts only for signed-out readers. `Vary` stays as the endpoint sends it. For signed-in readers, React Query's `staleTime` decides how long the app reuses an answer.
+
 | Endpoint kind | Server TTL | Client TTL (React Query `staleTime`) |
 |---|---|---|
 | Card view-models | 60s | 30s |
