@@ -10101,7 +10101,7 @@ The admin dashboard's Halls tab. Every route is **site administrators only** (`m
   - `reason` `nothing_to_change`.
 - `409 bcc_conflict`: `reason` `topic_exists` (with `group_id`), `address_taken` or `create_in_progress`. *(v1.268, archive)* Also `not_published`, `chain_active`, `chain_unknown` and `not_archived`.
 - `503 bcc_unavailable`: `reason` `unverified` (a check could not be read) or `create_failed`.
-- *(v1.268, archive)* `403 bcc_step_up_failed`: `reason` `password`. `429 bcc_rate_limited`: `retry_after` (seconds), also sent as the `Retry-After` header.
+- *(v1.268, archive)* `403 bcc_step_up_failed`: `reason` `password`, `password_unknown` or `password_not_set` *(the last two v1.NEXT, §4.35)*. `429 bcc_rate_limited`: `retry_after` (seconds), also sent as the `Retry-After` header.
 
 `AdminHall` (the item every route returns):
 
@@ -10203,7 +10203,7 @@ Archive a published Hall. It becomes `private`: unpublished, with its address, d
   2. An archived Hall: `200`, nothing written (a retry is safe, and no password is asked). A Hall that is not published (a draft, in the trash): `409`, `reason` `not_published`.
   3. **A chain Hall only once its chain is retired.** `409`, `reason` `chain_active` (the chain is still active) or `chain_unknown` (its chain is not in the registry). `503` when the chain could not be read; it is read past every cache, never from a stale state. Topic Halls, and Halls with neither kind, are not checked here. This runs before the password, so a refusal spends no attempt.
   4. **The password:**
-     - an account with no password, no `current_password`, or a wrong one: `403 bcc_step_up_failed`, `reason` `password`;
+     - no `current_password`, a wrong one, or an account with no password: `403 bcc_step_up_failed` with the `reason` of §4.35 (`password`, `password_unknown` or `password_not_set`);
      - more than 10 attempts in 15 minutes per admin: `429 bcc_rate_limited` with `retry_after` and `Retry-After`.
 - **Response 200:** `{ "hall": AdminHall, "audit_degraded": bool }`, with `archived: true`. The change is read back before it is reported (`503` otherwise; resend), and recorded with the checked audit `admin_hall_archived`. A correct archive whose audit row could not be written is kept and reported.
 - **Mapping:** `AdminHallsEndpoint::archive` → `AdminHallsService::archive` (`wp_update_post`, pinned, so bcc-core's deny-list and trending caches drop at once; `ChainRepository::findByIdAnyStateStrict`; the password checks of the validator step-up).
@@ -10265,7 +10265,7 @@ Make a member the owner of a community that has none.
 - The new owner gets the bell `bcc_community_owner_appointed` (§4.10) once *(v1.326)*. An appointment that was already complete, or that ended `unconfirmed`, sends none.
 - **Errors:**
   - `400 bcc_invalid_request`: `reason` `kind_not_supported`, `not_a_member`, `not_administrator` (a Hall), or `invalid_value` with `field` `user_id` (not a positive whole number);
-  - `403 bcc_step_up_failed`, `reason` `password`; `429 bcc_rate_limited` after 10 attempts in 15 minutes per administrator, with `retry_after` and `Retry-After`;
+  - `403 bcc_step_up_failed`, `reason` `password`, `password_unknown` or `password_not_set` (§4.35); `429 bcc_rate_limited` after 10 attempts in 15 minutes per administrator, with `retry_after` and `Retry-After`;
   - `403 bcc_forbidden`, `reason` `receiver_ineligible`: one answer for every reason the member can't receive a community;
   - `404 bcc_not_found`: no such published community, or a secret one that has an owner;
   - `409 bcc_conflict`: `reason` `has_owner`, `several_owners`, `other_member_started` (an appointment for another member is not finished) or `busy` (retry);
@@ -10403,7 +10403,7 @@ type AdminValidatorOwner = AdminOwnerSummary & {
 |---|---|
 | `422 bcc_invalid_request` | Invalid input carries `field` where available. An ineligible link target carries `reason: "target_not_eligible", field: "user_id"`. |
 | `403 bcc_step_up_required` | No step-up proof supplied; obtain a grant. |
-| `403 bcc_step_up_failed` | `reason` is `password`, `code`, `expired`, `used` or `mismatch`. `used` includes a spent grant or exhausted attempt cap; `mismatch` includes wrong bindings or malformed IDs. Restart the grant when it cannot be reused. |
+| `403 bcc_step_up_failed` | `reason` is `password` (none sent, or wrong), `password_unknown` *(v1.NEXT: wrong, and it isn't known whether the account has a password)*, `password_not_set` *(v1.NEXT: the account has none; nothing was compared and no try was counted)*, `code`, `expired`, `used` or `mismatch`. `used` includes a spent grant or exhausted attempt cap; `mismatch` includes wrong bindings or malformed IDs. Restart the grant when it cannot be reused. |
 | `404 bcc_not_found` | Page/current owner claim not found or no longer matches the requested relationship. Refresh the reads. |
 | `409 bcc_conflict` | `reason` is `wallet_owner_present`, `owner_exists`, `validator_has_operator`, `already_cancelled` or `not_cancellable`, as reported by the authoritative service. Refresh ownership before another action. |
 | `429 bcc_rate_limited` | `Retry-After` header and `data.retry_after` seconds. Wait before retrying. |
@@ -10977,6 +10977,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-24 — additive — why an administrator's password was refused
+
+Ships with bcc-trust #1166. No new route, field or error code.
+
+- **`403 bcc_step_up_failed`** on `POST /admin/validator-pages/:pageId/step-up`, `POST /admin/halls/:id/archive` and `POST /admin/communities/:id/owner`: two new values of `reason`, `password_unknown` and `password_not_set` (§4.35). `password` stays for the rest.
+- **When it isn't known whether an account has a password:** the typed one is checked like any other, within the same limit of 10 tries in 15 minutes.
+- **Unchanged:** the validator team routes (§4.37) and their answers.
+- **Clients:** treat an unknown `reason` like `password`: stay in the form and empty the field. `bcc-frontend` shows a sentence for each before this ships.
 
 ### v1.342 — 2026-12-24 — behaviour change — suggestions count only through members who show their watchlist
 
