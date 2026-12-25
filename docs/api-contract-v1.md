@@ -8139,10 +8139,10 @@ File a dispute against a single downvote on a page the caller owns. The server o
 - **Auth:** Bearer **required** (`is_user_logged_in() && Permissions::is_not_suspended`). Page-ownership enforced in-handler.
 - **Body:** `vote_id` (**required**, int ≥ 1) · `reason` (**required**, `sandbox`d via `sanitize_textarea_field`; `BCC_DISPUTES_MIN_REASON_LENGTH`–`MAX_REASON_LENGTH` non-whitespace chars) · `evidence_url` (optional, ≤ 2083, `esc_url_raw`)
 - **Response 200:** `{ "data": { "dispute_id": 41, "message": "Dispute submitted. The community vote is now open." }, "_meta": {...} }` — the panel-era `panelists` field is GONE (v1.60).
-- **Errors (bare codes, NOT `bcc_`-prefixed):** `dispute_subsystem_unhealthy` 503 (UNIQUE constraint missing) · `rate_limited` 429 · `vote_not_found` 404 · `not_page_owner` 403 · `cannot_self_dispute` 400 · `upvote_not_disputable` 400 · `already_disputed` 409 · `dispute_limit_reached` 429 · `reporter_limit_reached` 429 · `vote_no_longer_active` 410 (also for a downvote that `GET /disputes/votes/:page_id` would not list, *v1.NEXT*) · `db_transient` 503 · `db_error` 500 (`insufficient_panelists` died with the panel)
+- **Errors (bare codes, NOT `bcc_`-prefixed):** `dispute_subsystem_unhealthy` 503 (UNIQUE constraint missing) · `rate_limited` 429 · `vote_not_found` 404 · `not_page_owner` 403 · `cannot_self_dispute` 400 · `upvote_not_disputable` 400 · `already_disputed` 409 · `dispute_limit_reached` 429 · `reporter_limit_reached` 429 · `vote_no_longer_active` 410 (also for a downvote that `GET /disputes/votes/:page_id` would not list, *v1.NEXT*) · `trust_service_unavailable` 503 when the page's owner can't be read *(v1.NEXT)* · `db_transient` 503 · `db_error` 500 (`insufficient_panelists` died with the panel)
 - **Rate limit:** 1 / 60s / user (`Throttle::allow('dispute_submit', 1, 60)`)
 - **Cache:** `no-store`.
-- **Mapping:** `DisputeController::submit` (route `DisputeController.php:34`) → ownership `Permissions::owns_page`, vote context `TrustReadService::getVoteById`, atomic `DisputeRepository::createDispute`, poll open `DisputeVoteService::openPollForDispute`, async `DisputeNotificationService::enqueueAsync`. FE `disputes-endpoints.ts:openDispute`.
+- **Mapping:** `DisputeController::submit` (route `DisputeController.php:34`) → ownership `PageOwnerResolver::isOwner`, vote context `TrustReadService::getVoteById`, atomic `DisputeRepository::createDispute`, poll open `DisputeVoteService::openPollForDispute`, async `DisputeNotificationService::enqueueAsync`. FE `disputes-endpoints.ts:openDispute`.
 
 #### `GET /bcc/v1/disputes/votes/:page_id`
 
@@ -8156,7 +8156,7 @@ The downvotes on a page, or on the caller's own profile (its self-page id), that
   ```
   Names *(v1.313)*: `voter_name` follows the member's "Hide my real name" setting. It is `@handle` where the member hides their name or the setting can't be read (a member still sees their own name); the plain handle, without `@`, where the stored name is a sign-in name. `"Unknown"` when the member no longer exists or can't be read.
   `vote_type` is always `downvote` *(v1.NEXT)*; `weight` 2dp; `date` UTC datetime or `null`; `already_disputed` from `DisputeRepository::getDisputedVoteIds`. An accepted dispute whose downvote was already gone doesn't count *(v1.NEXT)*: `already_disputed` is `false` for the vote the member has on the page now.
-- **Errors:** `forbidden` 403 (not owner/admin) · `trust_service_unavailable` 503, also when the list can't be read *(v1.NEXT)*: never an empty list
+- **Errors:** `forbidden` 403 (not owner/admin) · `trust_service_unavailable` 503, also when the list or the page's owner can't be read *(v1.NEXT)*: never an empty list, never `forbidden`
 - **Cache:** `no-store`. **Headers:** `X-WP-Total`, `X-WP-TotalPages`.
 - **Mapping:** `DisputeController::list_votes` → `VoteRepository::countDisputableForPage` + `disputableForPage`. FE `disputes-endpoints.ts:getDisputableVotes`.
 
@@ -8173,7 +8173,7 @@ The disputes the caller has filed (page-owner view). Offset-paginated via header
   Names *(v1.313)*: `voter_name` and `reporter_name` each follow the member's "Hide my real name" setting. Each is `@handle` where the member hides their name or the setting can't be read (a member still sees their own name); the plain handle, without `@`, where the stored name is a sign-in name. When the member no longer exists or can't be read, `voter_name` is `"Unknown"` and `reporter_name` is `null`.
   `page_title` is the title of the disputed page, `""` when it has none. For a dispute about a review of the caller it is `"A review of you"` *(v1.NEXT)*.
   `status` ∈ `reviewing|accepted|rejected|dismissed|timeout_no_quorum`. `awaiting_staff` (`bool`, *v1.NEXT*): the community vote is closed and staff have not decided yet; `status` still reads `reviewing`, because the dispute is still open. `downvote_gone` (`bool`, *v1.NEXT*): the member had taken the downvote back or changed it before the staff decision was carried out, so nothing was removed or kept, whatever `status` says; show such a dispute as closed, not as accepted or rejected. It is `false` until the decision is carried out, and also when it could not be read just now. `timeout_no_quorum` is "No decision, the downvote stays". The panel-era `accepts`/`rejects`/`panel_size`/`my_decision` fields are GONE — outcome is carried by `status`, and the closed tally is served **exclusively** by `GET /disputes/:id/vote`, once staff have decided *(v1.NEXT)*.
-- **Errors:** `forbidden` 403 (`page_id` for a page the caller doesn't own / isn't admin)
+- **Errors:** `forbidden` 403 (`page_id` for a page the caller doesn't own / isn't admin) · `trust_service_unavailable` 503 when that page's owner can't be read *(v1.NEXT)*
 - **Cache:** `no-store`. **Headers:** `X-WP-Total`, `X-WP-TotalPages`.
 - **Mapping:** `DisputeController::mine` (route `DisputeController.php:54`) → `DisputeRepository::countByReporter` + `getByReporterPaginated`. FE `disputes-endpoints.ts:getMyDisputes`.
 
@@ -10994,6 +10994,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-24 — behaviour change — when the owner of a page can't be read
+
+Ships with bcc-trust #1155. Follows the entry below and is merged after it.
+
+- **`POST /disputes`, `GET /disputes/votes/:page_id` and `GET /disputes/mine?page_id=`:** `trust_service_unavailable` 503 when the page's owner can't be read. Never `not_page_owner` or `forbidden`. Nothing is written.
+- **`POST` and `PATCH /reviews/{id}/reply`, `POST /posts` `kind=review` and `POST /disputes/:id/vote`:** their existing `bcc_unavailable` 503 answers this case too, and nothing is written.
+- **Review lists:** a row whose page owner can't be read has `reply: null`, `viewer_stale_reply: null` and `can_reply.reason_code: "unavailable"`. The other rows are not affected.
+- **A page with owner records of more than one member:** nobody is taken for its owner until that is put right. What only the owner may do is refused with the answers for a member who doesn't own the page. None of these members can review the page or vote on a dispute about it.
+- **Unchanged:** every shape, and all answers for a page whose owner can be read.
 
 ### v1.NEXT — 2026-12-24 — behaviour change — the downvotes an owner can dispute
 
