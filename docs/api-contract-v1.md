@@ -11019,6 +11019,7 @@ Ships with bcc-trust #1162. Follows the entry below and is merged after it.
 - **In lists of cards:** the answer is only who owns the page. For a member's own card in a list that means `allowed`, also without a downvote.
 - **`POST /disputes`:** when both limits are reached, the answer is `reporter_limit_reached`. It was `dispute_limit_reached`.
 - **`GET /disputes/open`:** the section now says that `bcc_unavailable` 503 also covers a page in the list whose owner can't be read (bcc-trust #1155).
+- **`GET /disputes/:id/vote`:** when the page's owner can't be read, `viewer.can_vote` is refused with `standing_unavailable` (bcc-trust #1155).
 - **Unchanged:** what everybody else reads, the limits and all codes.
 - **Clients:** a missing `next_action_at` means an older backend or a list. `bcc-frontend/src/lib/api/types.ts` follows with the website change.
 
