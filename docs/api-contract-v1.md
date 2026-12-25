@@ -3709,13 +3709,13 @@ Join a Hall. The join/leave verb is `/membership` — same path, two methods.
 - **Errors:**
   - `bcc_unauthorized` (401).
   - `bcc_invalid_request` (400): the id is not a positive integer.
-  - `bcc_not_found` (404): no such group, or the group is not a Hall (a holder, delegator or plain group joins through its own route).
+  - `bcc_not_found` (404): no such group, or the group is not a Hall (a holder, delegator or plain group joins through its own route). A secret Hall answers the same to anyone who is neither an active member nor its invitee *(v1.NEXT)*.
   - `bcc_forbidden` (403), three causes. **(v1.274, F-505)** each carries `error.data.reason_code`, which a client branches on instead of the message:
-    - `hall_not_open`: the Hall does not accept open membership (it is closed or secret). "This Hall does not accept open membership."
+    - `hall_not_open`: the Hall does not accept open membership (it is closed, or secret and the caller is a member or its invitee). "This Hall does not accept open membership."
     - `opt_out_active`: **(v1.129)** the caller is banned from the Hall. "A moderator removed you from this Hall, so you cannot rejoin it." This is the code the holder and delegator joins send for a moderator removal. The client does not offer Join again.
     - `account_suspended`: "Your account is suspended." The same refusal the one write gate gives every write by a suspended member (see `GET /auth/session`). The route checks again in case the gate could not read the state.
   - `bcc_rate_limited` (429).
-  - `bcc_unavailable` (503): the membership write failed (PeepSo unavailable). Retryable.
+  - `bcc_unavailable` (503): the Hall could not be read *(v1.NEXT)*, or the membership write failed (PeepSo unavailable). Retryable; nothing was joined.
   - Already a member is **not** an error: the join succeeds and changes nothing. *(v1.274: an earlier line listed `bcc_conflict` here, which this route has never sent.)*
 - **Rate limit:** 10 joins per 60 seconds per member, the same as the holder, delegator and plain group joins. Over it → `429 bcc_rate_limited`. *(Corrected in v1.272, F-659: this said 10/hour/user.)*
 - **Mapping:** `PeepSoGroupWriter::join` (PeepSo's group join, `peepso_group_members`), after the Hall, open-membership and ban checks. *(Corrected in v1.272, F-659: this said the route emits `bcc_hall_joined`; no code emits it. PeepSo's own join action fires.)*
@@ -3742,11 +3742,11 @@ Leave a Hall. Sibling of the join above.
 - **Errors** *(completed in v1.273, F-664)*:
   - `bcc_unauthorized` (401).
   - `bcc_invalid_request` (400): the id is not a positive integer.
-  - `bcc_not_found` (404): no such group, the group is not a Hall, or the Hall is archived (v1.268).
+  - `bcc_not_found` (404): no such group, the group is not a Hall, or the Hall is archived (v1.268). A secret Hall answers the same to anyone who is neither an active member nor its invitee *(v1.NEXT)*. Its members can leave it.
   - `bcc_forbidden` (403) "Your account is suspended.", with `error.data.reason_code: "account_suspended"`, from the one write gate (see `GET /auth/session`).
   - `bcc_forbidden` (403) "A Hall's owner cannot leave it.", with `error.data.reason_code: "hall_owner"` *(v1.281, F-667)*. Nothing is written, and the primary pointer is kept. Branch on the code, not the message.
   - `bcc_rate_limited` (429): more than 10 leaves in 60 seconds *(v1.281, F-668)*.
-  - `bcc_unavailable` (503): the membership could not be read or the leave could not be written. Retryable; nothing was left, and the primary pointer is kept.
+  - `bcc_unavailable` (503): the Hall *(v1.NEXT)* or the membership could not be read, or the leave could not be written. Retryable; nothing was left, and the primary pointer is kept.
 - **Rate limit** *(v1.281, F-668)*: 10 leaves per 60 seconds per member, the same as the plain, holder and delegator group leaves, in a bucket of its own. Over it → `429 bcc_rate_limited`.
 - **Mapping:** `GroupLeaveGuard::classify`, the membership read the group leaves share (a failed read → 503, the owner → 403 `hall_owner`), then `PeepSoGroupWriter::leave` (PeepSo's group leave, `peepso_group_members`), which fires PeepSo's own `peepso_action_group_user_delete`. The writer is skipped when the caller has no membership row. *(Corrected in v1.273, F-664: this said the route emits `bcc_hall_left`; no code emits it.)*
 
@@ -8034,9 +8034,9 @@ Single Hall detail (auth-optional). Every key of a `/halls` directory row except
   { "id": 342, "slug": "cosmos-hall", "name": "Cosmos Hall", "chain": "cosmos", "hall_kind": "chain", "topic": null, "member_count": 412, "viewer_membership": { "is_member": true, "is_primary": true, "joined_at": "2026-01-12T00:00:00Z" }, "links": { "self": "/communities/cosmos-hall" } }
   ```
   The example is abbreviated: `validator_count`, `collection_count`, `validators`, `collections` and `chain_profile` are always present too (§4.7). `chain` comes from the `_bcc_chain_tag` meta FK (`null` when absent). `viewer_membership` carries `is_primary` (Halls own the primary pointer; unlike §4.7.5). `hall_kind` and `topic` *(v1.260)* follow the `GET /halls` rule; a topic Hall has `chain: null`, `chain_profile: null` and empty `validators` / `collections`.
-- **Errors:** `bcc_invalid_request` 400 (empty slug) · `bcc_not_found` 404
+- **Errors:** `bcc_invalid_request` 400 (empty slug) · `bcc_not_found` 404 · `bcc_unavailable` 503 when the Hall could not be read (`private, no-store`). A secret Hall is 404 for anyone who is neither an active member nor its invitee *(v1.NEXT)*, as on `GET /groups/:slug`.
 - **Cache:** anon → `public, max-age=300`; authed → `private, no-store`. `Vary: Authorization, Cookie` is sent on BOTH variants *(v1.280, F-666)*: `private` keeps the authenticated response out of a shared cache, but says nothing about an anonymous response already cached under the same URL being replayed to a signed-in viewer; `Vary` is what keys those apart.
-- **Mapping:** `HallsEndpoint::showBySlug` → `HallsService::getHall` (`PeepSoGroupRepository::findHallBySlug` + `findUserMemberships` + `bcc_primary_hall_group_id`). *(Corrected in v1.273, F-664: this named `findOneBySlug`.)*
+- **Mapping:** `HallsEndpoint::showBySlug` → `HallsService::getHall` (`PeepSoGroupRepository::findHallBySlugOrUnknown` + `findUserMemberships` + `bcc_primary_hall_group_id`). *(Corrected in v1.273, F-664: this named `findOneBySlug`.)*
 
 #### `GET /bcc/v1/entities/:target_kind/:target_id/reviews`
 
@@ -10977,6 +10977,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — one visibility rule for a single Hall
+
+Ships with bcc-trust #1154 (needs bcc-core #261). No new route, field or error code.
+
+- **`GET /halls/:slug`, `POST` and `DELETE /me/halls/:id/membership`** follow the rule `GET /groups/:slug` has: a secret Hall is there for its active members and for the people invited to it. Everybody else gets `bcc_not_found`, the same answer as for a Hall that does not exist.
+- **Unchanged:** open and closed Halls. A secret Hall's members can leave it, and joining it still answers `hall_not_open`.
+- **A Hall that could not be read** is `bcc_unavailable` (503) on all three.
+- **`GET /admin/halls`** keeps listing every published Hall. `GET /halls` lists no secret Hall.
+- **Clients:** nothing to change.
 
 ### v1.342 — 2026-12-24 — behaviour change — suggestions count only through members who show their watchlist
 
