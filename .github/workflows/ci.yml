@@ -169,6 +169,13 @@ jobs:
       - name: bash-guard hook regressions
         run: bash scripts/tests/bash-guard.test.sh
 
+      # .claude/hooks/session-state.mjs hands a session its ledger line, the
+      # coordinator and prod lines and the HOLD marker after a start, resume or
+      # compaction, and tells the compactor what to keep. Read-only; it must
+      # never guess an identity or exceed the hook cap. Pure bash and node.
+      - name: session-state hook regressions
+        run: bash scripts/tests/session-state.test.sh
+
       # scripts/review-record-check.php is the coordinator's pre-merge check
       # that the required reviews are posted on the PR at its head, from an
       # agent other than the implementer. These are its decision rules, fed
