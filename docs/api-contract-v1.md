@@ -8199,7 +8199,7 @@ The dispute room: the open disputes the signed-in member may vote on, by the sam
   - `page`: what the dispute is about. `kind` ∈ `validator|project|creator|member`, or `null` for a page type without a card; `url` can be `null`. For a review of a member, `title` is a general sentence.
   - `ended`: the last ten, the newest first, **on the first page only** (`[]` when a cursor is sent). `awaiting_staff`, `outcome` and `downvote_gone` mean the same as in `GET /disputes/:id/vote`; `outcome` is `null` until staff have decided, and for a dismissed dispute.
   - A page can hold fewer rows than `limit`, even none, while `has_more` is `true`. Go by `has_more`, not by the number of rows.
-- **Errors:** `bcc_unavailable` 503 when the member's standing or a list could not be read (retryable; never an empty list).
+- **Errors:** `bcc_unavailable` 503 when the member's standing, a list or the owner of a page in it could not be read (retryable; never an empty list).
 - **Cache:** `Cache-Control: private, no-store`.
 - **Mapping:** `DisputeController::open_disputes` → `DisputeRoomService::forMember` → `DisputeVoteService::memberPermission`, `DisputeRoomRepository::openFor` / `endedVotesOf`, `DisputeSubjects::forViewer`. A fixed number of reads, whatever the length of the list.
 
@@ -11005,6 +11005,7 @@ Ships with bcc-trust #1162. Follows the entry below and is merged after it.
 - **Behaviour change on pages:** an owner whose page has no downvote to dispute reads `no_contestable_downvote`. It was `allowed`. A member's own profile answers so already.
 - **In lists of cards:** the answer is only who owns the page. For a member's own card in a list that means `allowed`, also without a downvote.
 - **`POST /disputes`:** when both limits are reached, the answer is `reporter_limit_reached`. It was `dispute_limit_reached`.
+- **`GET /disputes/open`:** the section now says that `bcc_unavailable` 503 also covers a page in the list whose owner can't be read (bcc-trust #1155).
 - **Unchanged:** what everybody else reads, the limits and all codes.
 - **Clients:** a missing `next_action_at` means an older backend or a list. `bcc-frontend/src/lib/api/types.ts` follows with the website change.
 
