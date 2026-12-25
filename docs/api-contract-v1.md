@@ -3552,6 +3552,7 @@ Claims a validator or collection page with a wallet the member has **already lin
   - In order: WordPress first refuses a request that omits `entity_type` or `entity_id` (`rest_missing_callback_param` 400, before any sign-in check); then the handler checks signed in, rate limit, not suspended, a present but invalid `entity_type` (not `validator` / `collection`) or `entity_id` (not ≥ 1) (else 400 `bcc_invalid_request`), a published `peepso-page` (else 404), the entity bound to this page (else 403 `entity_not_bound`). *(Both 400 steps added in v1.263; v1.258's list skipped them.)*
   - If the member already holds the verified claim → `already_verified`, as above.
     - *(v1.267, S2)* A Solana validator held by its **node key** (`solana_identity`) goes on to the match instead, because an owner-key proof upgrades it in place. When the request proves no owner key, the answer is still `already_verified` and nothing changes. That covers no wallet, only the node key linked, a wallet that is not the owner key, and no vote account on record. An owner-key attempt the chain cannot settle, or one over its limits, gets the 503 or 429 above.
+    - *(v1.NEXT, topic staff-linked owners)* An owner **linked by staff** goes on to the match in the same way, on every chain: any wallet proof upgrades the claim in place. Without a proof the answer is still `already_verified` and nothing changes, also when another member already proved the validator. On Solana the 503 or 429 above apply to them too.
   - Otherwise the member's **verified** linked wallets on the entity's chain are matched. **Validator:** a wallet whose address is the validator's operator address (Cosmos: the same bytes under the account and `valoper` prefixes; delegators never match). **Collection:** the contract's owner or creator (a holder is refused, `holder_not_owner`).
     - *(v1.267, S2)* **Solana validator:** a wallet that is the **withdraw authority (owner key)** of the validator's **stored** vote account. It is read from two chain endpoints that must agree, before any lock. Only the stored identity and vote account are read, never a request value.
     - A linked wallet equal to the validator's identity (node) key is never a candidate, and nothing is read for it.
@@ -10977,6 +10978,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-24 — behaviour change — an owner linked by staff can prove the page with their wallet
+
+No new route, field or error code.
+
+- **`POST /pages/:id/claim`:** an owner linked by staff used to get `already_verified` at once. Their linked wallets are matched now. With a proof the answer is `verified`, the claim becomes a wallet claim, and `owner_verification` on the page reads "Wallet Verified" instead of "Verified by BCC". Without one it is `already_verified`, as before.
+- **Staff:** such an owner counts as proven from then on, so staff can no longer end or replace the link.
+- **Clients:** nothing to change. `claim_target` stays `null` on a page that has an owner.
 
 ### v1.342 — 2026-12-24 — behaviour change — suggestions count only through members who show their watchlist
 
