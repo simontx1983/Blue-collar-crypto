@@ -169,6 +169,12 @@ jobs:
       - name: bash-guard hook regressions
         run: bash scripts/tests/bash-guard.test.sh
 
+      # .claude/hooks/bash-output-logger.mjs keeps a long shell result whole in
+      # a masked log and shows the model a bounded view; it must never drop
+      # output it could not log. Pure bash and node; no network.
+      - name: bash-output-logger hook regressions
+        run: bash scripts/tests/bash-output-logger.test.sh
+
       # scripts/review-record-check.php is the coordinator's pre-merge check
       # that the required reviews are posted on the PR at its head, from an
       # agent other than the implementer. These are its decision rules, fed
