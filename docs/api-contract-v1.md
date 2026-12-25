@@ -4797,6 +4797,7 @@ Top-N search suggestions for the §G1 nav-bar autocomplete. Smaller per-item sha
 - **Query:**
   - `q` (search string) — required; minimum 2 chars (server returns empty list for shorter; bcc-search has the same gate)
   - `kind` ∈ {`validator`, `project`, `creator`, `member`, `community`} — optional; restricts to one suggestion kind (`member` + `community` added v1.70). Page kinds route to the projects vertical (`GET /bcc/v1/search`), as its `kind` *(v1.245, F-592: previously sent as a category, which matched nothing, so page-scoped lists were empty)*; `member` routes to `GET /bcc/v1/search/users` only; `community` routes to `GET /bcc/v1/search/groups` only — a scoped request queries exactly one vertical.
+  - `group` (string, optional, *v1.NEXT*) — `name`: page suggestions come one per name, see "Name groups" below. Anything else → `400` `bcc_invalid_request`. It changes nothing for `community` and `member` rows.
 - **Response 200:**
   ```json
   {
@@ -4843,6 +4844,17 @@ Top-N search suggestions for the §G1 nav-bar autocomplete. Smaller per-item sha
 - **`incomplete` (v1.199, F-421):** `boolean`, always present. `true` when a vertical this request searched could not be read: bcc-search answered **503** (degraded) or **429** (the shared `search` throttle bucket is spent). `items` then holds only what the other verticals found, possibly nothing. `false` otherwise, including for a `q` under 2 characters, which searches nothing. The status stays **200** either way: autocomplete never blocks mid-type. **Clients:** an empty `items` with `incomplete: true` means "suggestions are unavailable right now", not "no matches"; the next keystroke retries.
   - **Member matching included** *(v1.202, F-432)*: a database failure inside member matching, or in PeepSo's privacy pass over the matches, now makes `/search/users` answer **503** (see that entry). So the member rows count as a vertical that could not be read, and `incomplete` is `true`. *(v1.199 listed this as not covered: `/search/users` answered 200 with no results, and `incomplete` stayed `false`.)*
 - **Result cap + All-scope allocation (v1.70):** the response never exceeds **12 items** (mirrors the upstream `/bcc/v1/search` cap; previously undocumented). With no `kind`, three verticals merge deterministically: floors first — 1 page, then 1 community, then 1 member, each only when that vertical returned results and capacity remains — then communities top up to **3**, members top up to **3**, and pages absorb ALL remaining capacity (unused community/member quota flows back to pages). Display grouping is pages → communities → members; within each vertical the upstream ranking order is preserved. The count may be **fewer** than 12 (vertical shortfall, dropped rows). With `kind`, the single vertical is queried and capped at 12. A degraded/rate-limited vertical is silently absent from the merge — autocomplete never surfaces a partial-failure error.
+- **Name groups (v1.NEXT):** with `group=name`, a name that several pages share is **one** item, in the place of its best page:
+  ```json
+  {
+    "card_kind": "name_group",
+    "name": "Blacksmith Node",
+    "page_count": 4,
+    "page_count_is_minimum": false,
+    "pages": [ "…page suggestions, as without group…" ]
+  }
+  ```
+  The rules are those of `GET /search`, see "Name groups" there. A group counts as one item in the cap and in the allocation, and as a page in the display grouping. A page this route drops (see Mapping) is not counted, and a name with one page left is that page's normal suggestion. Without `group` the response is unchanged and never holds a `name_group`.
 - **Per-kind field semantics (v1.70):**
   - Page kinds (`validator`/`project`/`creator`): unchanged — real tier/label/score, `is_verified` (owner email), `is_claim_verified` per the verified-wins slice below.
   - `community` rows: the §3.2.4 trust placeholders — `reputation_tier: "neutral"`, `reputation_tier_label: null` (the FE tier chip is null-label-suppressed), `trust_score: null` (this shape admits null, unlike the Card shape's `0`), `is_claim_verified: false` (§3.2 — communities are not on-chain-claimed). `handle` = group slug; `href` = the groups vertical's relative `group_url` (`/communities/{slug}` for every kind; *v1.248, F-594: Halls were `/halls/{slug}`*), server-validated as an internal path.
@@ -4851,7 +4863,7 @@ Top-N search suggestions for the §G1 nav-bar autocomplete. Smaller per-item sha
   - `chain_name` *(v1.NEXT)*: `string | null`, on page-kind rows only (omitted from `community` and `member` rows). A validator's chain by its display name, passed through from `GET /search`; see "Chain" there.
   - `trust_score` is `int | null` on ALL rows (nullable since the field's introduction — a page row whose enrichment is missing ships `null`; previously undocumented).
 - **`is_verified` vs `is_claim_verified` (verified-wins slice, 2026-06-30):** `is_verified` = the owner's **email** verification (weak; not an authenticity signal). `is_claim_verified` = the page has a **verified on-chain operator/creator claim** (`onchain_claims.status='verified' AND claim_role IN ('operator','creator')`) — i.e. the real entity proved key control. The FE renders the "✓ Verified Operator" badge from `is_claim_verified`, NOT `is_verified`. Claim-verified pages also receive a dominant ranking bonus (`bcc_rank_claim_verified_bonus`), and bcc-search demotes any unverified same-name look-alike strictly below the verified canonical page.
-- **Errors:** `bcc_invalid_request` (bad `kind`). A vertical that could not be read is never an error here: see `incomplete`.
+- **Errors:** `bcc_invalid_request` (bad `kind` or `group`). A vertical that could not be read is never an error here: see `incomplete`.
 - **Cache:** `Cache-Control: private, max-age=15`; **`private, no-store` when `incomplete` is `true`** *(v1.199)*, so a browser cannot replay a degraded answer for the same query after the vertical recovers. `Vary: Authorization, Cookie` is sent on both *(v1.283)*. Underlying bcc-search caches results for 60s (never its errors).
 - **Mapping:**
   - Internally calls `GET /bcc/v1/search` (pages) and — in All scope, v1.70 — additionally `GET /bcc/v1/search/groups` + `GET /bcc/v1/search/users`, all via `rest_do_request`; matching, enrichment, per-vertical caches, and rate limiting live in bcc-search
@@ -4874,7 +4886,8 @@ envelope; the listed codes describe the inner error.
   - `q` (string) — 2..100 chars (server returns empty for shorter; `QueryQualityGate` rejects pure-stopword / low-entropy queries to empty too). **Over 100 chars → `rest_invalid_param` 400** at the REST validation layer (v1.47) — previously undefined behaviour, now rejected before any handler work.
   - `type` (string, optional) — PeepSo page-category slug, one of the `slug` values in the response's `categories`. Site data, not a fixed vocabulary, and **not a page kind** (use `kind`). An unknown slug answers with no results. *(Doc corrected v1.245, F-592: the old example listed page kinds, which match no category.)*
   - `kind` (string, optional, v1.243) — page kind: `validator`, `project` or `creator`, the page kinds of `GET /cards/search`. Keeps only pages of that kind; a page with no stored type is a `project`, so every result links to its kind's card route (`/v/`, `/p/`, `/c/`). Combines with `type`. Anything else → `400` `bcc_invalid_request`.
-  - `trending` (string, optional) — when `=1`, ignores `q` / `type` / `kind` and returns top-scored projects regardless of query. An unknown `kind` is still a `400`.
+  - `group` (string, optional, *v1.NEXT*) — `name`: one result per name, see "Name groups" below. Combines with `type` and `kind`, which then decide which pages belong to a name. Anything else → `400` `bcc_invalid_request`.
+  - `trending` (string, optional) — when `=1`, ignores `q` / `type` / `kind` / `group` and returns top-scored projects regardless of query. An unknown `kind` or `group` is still a `400`.
 - **Response 200:**
   ```json
   {
@@ -4903,6 +4916,21 @@ envelope; the listed codes describe the inner error.
   ```
 - **Public page identity (v1.266):** each newly built result also includes `handle` (string), the decoded public page slug. It distinguishes pages sharing a display name without making a client parse `page_url`. Existing cached responses may omit it until refreshed; clients tolerate its absence. The field is present in both query and trending results, and does not imply a chain or a member-chosen handle.
 - **Chain (v1.NEXT):** `chain_name` (`string | null`) is the display name of a validator page's chain, in query and trending results, so that one operator's pages on several chains can be told apart. A page with validators on more than one chain names the first, in the order its card lists them. It is `null` for a page that is not a validator, and for a validator whose chain is not known or could not be read just now: the row itself is unaffected, and nothing is derived from the page's title. Cached responses, and a server without the field, omit it; clients treat a missing field as `null`.
+- **Name groups (v1.NEXT):** with `group=name` the 12 results are 12 **names**, so pages that share a name take one place and leave room for others. A name with one page is that page's normal row. A name with more is an entry that is recognised by `pages`:
+  ```json
+  {
+    "page_name": "Blacksmith Node",
+    "page_count": 4,
+    "page_count_is_minimum": false,
+    "pages": [ "…result rows, as without group…" ]
+  }
+  ```
+  - **Same name:** letter case, runs of spaces, invisible characters and compatibility forms of a letter don't count. Accents and letters of another alphabet do.
+  - **An entry says nothing about ownership.** Anyone can give a page a name that another page has. So it carries no score, tier, check mark, chain, avatar or link of its own, and a client must not derive one from its pages or say that they belong together. Every page inside keeps its own.
+  - **`pages`** has at least two rows, in the order to show them: claim-verified pages first, then by rank. A name ranks by its first page.
+  - **`page_name`** is the spelling of the first page. It is unique among the entries of one response.
+  - **`page_count`** is how many pages with this name the search found, and can be more than `pages` holds. `page_count_is_minimum: true` means there may be more still.
+  - Pages that a search never returns are not in `pages` and not in `page_count`.
 - **Optional degradation fields (v1.98):** `stale: true` marks a response served from the last-known-good mirror while the upstream is unavailable; `system_degraded: true` marks one served from that mirror, or (F-24) built WITHOUT trust enrichment — text-only ranking, no impersonation guard — because the trust engine is unbound. Both are absent on a normal response; a client may show a "results may be incomplete" hint but must not treat either as an error. A trust-less response is cached only 10 s and never mirrored to LKG.
 - **`categories` scope (v1.46):** the full category list ships only on result-bearing responses. Empty-result short-circuits (query under 2 / over 100 chars, junk-gate rejection, unknown `type`) return `categories: []` — autocomplete fires these per keystroke and nothing reads categories off an empty response.
 - **Inner error codes:**
@@ -4911,7 +4939,7 @@ envelope; the listed codes describe the inner error.
   - `bcc_upstream_unavailable` (HTTP 503; `Retry-After: 5`) — covers category fetch failure, FULLTEXT rebuild in progress ("Trending is warming up" in trending mode), and enrichment-pipeline degradation *(supersedes the fictional `categories_unavailable` / `rebuild_in_progress` / `score_enrichment_failed` codes)*
   - `bcc_internal` (HTTP 503) — internal rate-limit ceiling / unexpected failure *(supersedes `temporarily_overloaded`)*
   - `rest_invalid_param` (HTTP 400) — WP arg validation (`q` over 100 chars)
-  - `bcc_invalid_request` (HTTP 400) — `kind` is not `validator`, `project` or `creator` *(v1.243)*
+  - `bcc_invalid_request` (HTTP 400) — `kind` is not `validator`, `project` or `creator` *(v1.243)*, or `group` is not `name` *(v1.NEXT)*
 - **Cache:** server-side `60s` (per-query results) + LKG mirror for 503 fallback. Trending mode: `300s` (5 min) + LKG.
 - **Envelope note:** bcc-search's handlers emit raw inner payloads; bcc-trust's §1.4 Envelope wraps every `/bcc/v1/*` response. The bcc-frontend client (`bccSearchFetchAsClient`) unwraps the canonical envelope.
 
@@ -10982,14 +11010,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — additive — a validator's search result names its chain
+### v1.NEXT — additive — search names a validator's chain, and can answer one row per name
 
 Ships with bcc-core #262, bcc-trust #1156 and bcc-search #64. No new route or error code.
 
 - **`GET /search`** (query and trending): every result has `chain_name`, `string | null`: the display name of a validator page's chain.
 - **`GET /cards/search`**: every page-kind row has the same field. `community` and `member` rows omit it.
 - **`null`** means: not a validator, or the chain is not known now. A failed chain read never removes a result and is not an error.
-- **Clients:** nothing has to change. A client that shows the name treats a missing field as `null`.
+- **`group=name`** (optional) on both routes: pages that share a name come as one entry with `page_count`, `page_count_is_minimum` and `pages`, so that one name doesn't take the places of others. On `GET /cards/search` its `card_kind` is `name_group`. The entry carries no trust or ownership field of its own. Any other value is a `400` `bcc_invalid_request`.
+- **Clients:** nothing has to change: without `group` the responses are as before. A client that shows the chain treats a missing field as `null`.
 
 ### v1.342 — 2026-12-24 — behaviour change — suggestions count only through members who show their watchlist
 
