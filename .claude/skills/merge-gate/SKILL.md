@@ -73,6 +73,7 @@ When PRs are stacked, the last one's branch already contains the others. Merging
 **What may be in it**
 - One subject, about four PRs at most, and one bundle per staging deploy.
 - No PR that needs something done before the next one: a count, a look-up, a dry run, a switch, a waiting time. The bundle ends before that step. Read each PR's text and the merge order for it.
+- Nothing that would block the next production release. A release takes everything on `main`, so check every contained PR for a condition such as "goes live only together with …" or "only after …".
 - A PR that deletes data or changes a table goes alone. So does a CI change.
 
 **Before the merge**
@@ -84,20 +85,22 @@ When PRs are stacked, the last one's branch already contains the others. Merging
    # after a fetch of main and the heads; HEADS (the contained ones) and LAST are full SHAs
    (
      stop() { echo "STOP: $*"; exit 1; }
-     for h in $HEADS; do git merge-base --is-ancestor "$h" "$LAST" || stop "$h is not inside"; done
+     [ -n "$HEADS" ] && [ -n "$LAST" ] || stop "HEADS or LAST is empty"
+     n=0; php=0; bad=0; tmp=$(mktemp)
+     for h in $HEADS; do n=$((n+1)); git merge-base --is-ancestor "$h" "$LAST" || stop "$h is not inside"; done
      tree=$(git merge-tree --write-tree origin/main "$LAST") || stop "the merge conflicts"
      # every PHP file the bundle changes, as it will be on main (a file, not a pipe: php -l can cut long input)
-     tmp=$(mktemp); bad=0
-     while IFS= read -r f; do
+     while IFS= read -r f; do php=$((php+1))
        git show "$tree:$f" > "$tmp" && php -l "$tmp" > /dev/null 2>&1 || { echo "broken: $f"; bad=1; }
      done < <(git diff --name-only --diff-filter=d origin/main "$tree" -- '*.php')
      rm -f "$tmp"; [ "$bad" = 0 ] || stop "broken PHP files"
-     echo "bundle OK"
+     echo "bundle OK: $n contained heads, $php PHP files"
    )
    ```
 
-4. **The last PR has a fresh, fully green run against current `main`** (step 7).
-5. **Its contract PRs are numbered and approved,** in the order they will merge, each with the one before it merged in. They go right after the bundle.
+   Compare the two numbers it prints with the bundle: too few means the check looked at too little.
+4. **The last PR has a fresh, fully green run against current `main`** (step 7). Pointing a PR at `main` starts no run by itself, so this always means a refresh.
+5. **Its contract PRs are numbered and approved,** in the order they will merge, each with the one before it merged in, so none needs a new commit in between. They go right after the bundle, each with its own fresh run on current `main`, and nothing else merges into the umbrella until they are in.
 6. **The way back is written down first,** in the coordination thread: `git revert -m 1 <merge commit>` in a PR of its own. It takes back the whole bundle, never one PR of it, and it doesn't bring back data. A PR that may have to be taken back by itself doesn't belong in a bundle.
 
 **After the merge:** check that GitHub shows every contained PR as merged, then go on with step 9.
