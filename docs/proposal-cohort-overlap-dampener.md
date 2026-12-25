@@ -224,8 +224,8 @@ GROUP BY cohort_size ORDER BY cohort_size LIMIT 20;
 reach 0.40 by that route**, so a non-zero count there is now a count of rows cast *before* that
 change — useful as a historical marker, no longer a live exposure.
 
-⚠ Staging reconciliation found **0 attestation rows**, so on current data every one of these
-returns zero. They are written for whenever there is something to measure.
+⚠ Without attestations every one of these returns zero. They are written for whenever there
+is something to measure.
 
 ## 8. Decisions needed
 
@@ -240,5 +240,4 @@ returns zero. They are written for whenever there is something to measure.
    two mechanisms no longer multiply. No decision is needed on the compounding itself — only
    on whether a standalone ×0.80 for community density is wanted.
 5. Confirm forward-only, and accept that past overlap ratios are **not recomputable**.
-   ⚠ Lower stakes than first written: staging reconciliation found **0 attestation rows**, so
-   there is no historical population here to reason about yet.
+   ⚠ The stakes depend on how many attestations exist when this is decided.
