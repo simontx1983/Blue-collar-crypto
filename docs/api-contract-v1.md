@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.342 · 2026-12-24 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.343 · 2026-12-25 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -10689,6 +10689,35 @@ After **invite, accept, reconfirm or permissions save**, a successful mutation w
 
 **Mapping:** `Core/REST/ValidatorTeamEndpoint` → `Core/Services/ValidatorTeamReadService` and the canonical `Onchain/Services/ValidatorTeamService`; bounded list/page reads live in `Onchain/Repositories/ValidatorTeamReadRepository`. `PageClaimRolePolicy` owns capabilities and the closed permission grid; `PageAccess`, `PublicIdentity` and `Permission` supply the existing privacy and permission primitives. `Core/Plugin` registers all thirteen method/path pairs. The committed-change owner mail listener is separate from REST. Release the required backend before the frontend calls these routes, following [the deployment procedure](ai/DEPLOYMENT.md).
 
+### 4.38 A page to stop messages *(v1.343)*
+
+The page `/no-more-messages?c=CODE` on the website has one button, "Do not contact me again". These two routes keep the codes and hand them to the owner's own program. Neither has anything to do with a signed-in member, and no browser calls them.
+
+`CODE` is exactly 12 characters, `0-9` and `a-f`. The server stores the code and the time, and nothing else. It doesn't know which codes were given out and doesn't say so: every well-formed code gets the same answers.
+
+#### `POST /bcc/v1/no-more-messages`
+
+Only the website's own server may call it. Both the button and a mail program's one-press unsubscribe (RFC 8058) arrive at the website first.
+
+- **Headers:** `X-Bcc-Site-Timestamp` (unix seconds, at most 300 seconds off) and `X-Bcc-Site-Signature`, the hex HMAC-SHA256 of `{timestamp}\n{raw body}`. Its key is the hex HMAC-SHA256 of `bcc:no-more-messages:request:v1` under `BCC_OAUTH_BRIDGE_SECRET`, so a signature made here opens no other route and the other way round. Checked before anything else.
+- **Body:** `{ "code": string, "network": string }`. `network` is a keyed fingerprint (64 hex characters) of the visitor's network, made by the website, or `""`. It is used for a limit and not stored with the code.
+- **`200`** `{ "saved": true }`: the code is stored. A code that was stored before gets the same answer, also when a limit is reached.
+- **`400 bcc_invalid_request`** no well-formed code · **`401 bcc_unauthorized`** not signed for this route · **`429 bcc_rate_limited`** a limit · **`503 bcc_unavailable`** not stored (the list is full, the database did not answer, or the server has no `BCC_OAUTH_BRIDGE_SECRET`). Nothing was stored in any of these.
+- **Limits:** 30 new codes per hour from one network, 300 per hour from everybody, about 100,000 in all.
+- **Client rule:** the page says "Done" only after `200` with `saved: true`.
+
+#### `GET /bcc/v1/no-more-messages/list`
+
+- **Header:** `X-Bcc-List-Key`, compared with the server constant `BCC_NO_MORE_MESSAGES_LIST_KEY`. The key opens this list and nothing else. A server without the constant, or with one shorter than 32 characters, lets nobody in.
+- **`401`** for a missing and for a wrong key alike, with an empty body.
+- **`200`** `{ "items": [{ "code": "0123456789ab", "at": "2026-12-24T10:00:00Z" }], "next": "" }`: oldest first, at most 500 items. `next` goes into `?after=` for the following page and is `""` on the last one. A code shows up about 10 seconds after it was stored.
+- **Query:** `after` (optional), the `next` of the page before.
+- **`400 bcc_invalid_request`** `after` is no value that `next` gave · **`503 bcc_unavailable`** the list could not be read (never an empty list).
+- **Every answer** carries `Cache-Control: no-store, private`.
+- **⚠ Deliberate exception to §1.4:** the `200` and the `401` come exactly as written here, without `{ data, _meta }` or an error object. The program that reads the list was given this shape. The other errors have the usual envelope.
+
+**Mapping:** `Core/REST/NoMoreMessagesEndpoint` → `Core/Services/NoMoreMessagesService` → `Core/Repositories/NoMoreMessagesRepository`; signature `Core/Support/SiteRequestSignature`. Website: `src/app/no-more-messages/route.ts`.
+
 ## 5. Encoded rules — quick reference
 
 ### 5.1 §N7 — gated actions always visible
@@ -10979,6 +11008,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.343 — 2026-12-25 — additive — a page to stop messages
+
+Two new routes, §4.38. No existing route, field or error code changes.
+
+- **`POST /no-more-messages`:** the website's server stores the code of whoever pressed "Do not contact me again".
+- **`GET /no-more-messages/list`:** the stored codes, for the owner's own program, behind a key of its own. Its `200` and `401` come without the envelope, on purpose.
+- **Clients:** nothing to change.
 
 ### v1.342 — 2026-12-24 — behaviour change — suggestions count only through members who show their watchlist
 
