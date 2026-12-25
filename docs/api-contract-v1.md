@@ -427,8 +427,10 @@ The single most important shared type. Encodes §N7 (always visible, disabled wi
 
 - Every gate the viewer might *eventually* unlock is listed, even when `allowed: false`. Hidden gates teach nothing; visible gates teach the system.
 - When `allowed: false`, `unlock_hint` is a **plain-English explanation** the frontend renders verbatim as a tooltip/disabled-button helper.
-- `can_open_dispute` is the **owner vote-dispute** entry (DisputeCallout → `POST /disputes`) and mirrors the write gate exactly: page ownership only, no feature ladder (shipped 2026-06-11). It is the **sole** dispute gate — the `can_dispute` §J attestation-cast gate (`sign_dispute` ladder) was a dead scaffold (no such attestation kind existed) and was retired 2026-07-08. Non-owners get `reason_code: "not_page_owner"` with no hint — the §N7 visible-gate rule applies to gates a viewer can eventually unlock, which ownership of someone else's page is not.
-  - **Member self-pages (member-disputes slice, 2026-06-30):** a member is the owner of their own self-page, so on their OWN member card/profile `can_open_dispute` is `allowed: true` when they have a downvote they can dispute on their self-page (one that `GET /disputes/votes/:page_id` lists, *v1.NEXT*), else `reason_code: "no_contestable_downvote"`. Non-owners and anonymous viewers get `reason_code: "not_applicable"` (members can't dispute votes on each other — only the subject can contest a downvote on themselves, mirroring the entity owner-contests-downvote model). Ownership resolves via the zero-DB self-page identity (`page_id = ID_BASE + user_id`).
+- `can_open_dispute` is the **owner vote-dispute** entry (DisputeCallout → `POST /disputes`), on a page and on the member's own profile, whose owner is the member. It is the sole dispute gate. There is no feature ladder.
+  - **On one card, for the owner** *(v1.NEXT)*: what `POST /disputes` would refuse now, by the same limits. It has one more key, `next_action_at` (ISO 8601 UTC, or `null`). When several reasons are true, the first of this order is given: `no_contestable_downvote` (nothing that `GET /disputes/votes/:page_id` lists; no hint) · `already_disputed` (every one of those has a dispute) · `reporter_limit_reached` (the member has 5 open disputes) · `dispute_limit_reached` (3 disputes about this page or profile in 30 days; `next_action_at` says from when the next one is possible) · `unavailable` (could not be read, try again). All but the first have an `unlock_hint` to show as it is. It is the owner's own answer, so don't keep it in a shared cache, and still handle a refusal after the click.
+  - **In a list of cards** *(v1.NEXT)*: only who owns the page. `allowed` there doesn't look at the limits or at downvotes, and there is no `next_action_at`.
+  - **Everybody else:** `not_page_owner` on a page, `not_applicable` on a member's card (members can't dispute votes on each other), without a hint. `unavailable` without a hint when the page's owner could not be read *(v1.NEXT)*.
 - **`can_review` on a member card** *(v1.327)* follows the rule `POST /posts` applies to a review of that member (§4.28): a member the viewer may not review reads `{ allowed: false, unlock_hint: "You can't review this member.", reason_code: "review_unavailable" }`. The code does not say why, and clients must not guess. When the blocks could not be read it is `reason_code: "unavailable"` with "We could not complete this right now. Please try again." Both come before the viewer's own requirement (`feature_locked`). `viewer_has_reviewed` is unaffected: a viewer who already reviewed the member keeps "Remove your review" whatever `can_review` says. Entity page cards are unchanged.
 - **`can_review_caution`** *(v1.NEXT)*: may this viewer give a `caution` review here? It is the answer a `POST /posts` with `grade: "caution"` would get, and it has two more keys, `points` and `minimum` (numbers with one decimal, or both `null`).
   - **Where:** only on ONE card, `GET /cards/:type/:id` and the card on `GET /users/:handle`. Everywhere else, lists and community cards included, it is `null`. `null` or a missing key means "not asked": the client behaves as before this version.
@@ -10994,6 +10996,17 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-24 — additive + behaviour change — why the owner can't open a dispute, before they write it
+
+Ships with bcc-trust #1162. Follows the entry below and is merged after it.
+
+- **`permissions.can_open_dispute` on one card, for the owner (§2.1):** denied with `no_contestable_downvote`, `already_disputed`, `reporter_limit_reached`, `dispute_limit_reached` or `unavailable`, in this order, and the new key `next_action_at`. The limits are the ones of `POST /disputes`, which still checks again.
+- **Behaviour change on pages:** an owner whose page has no downvote to dispute reads `no_contestable_downvote`. It was `allowed`. A member's own profile answers so already.
+- **In lists of cards:** the answer is only who owns the page. For a member's own card in a list that means `allowed`, also without a downvote.
+- **`POST /disputes`:** when both limits are reached, the answer is `reporter_limit_reached`. It was `dispute_limit_reached`.
+- **Unchanged:** what everybody else reads, the limits and all codes.
+- **Clients:** a missing `next_action_at` means an older backend or a list. `bcc-frontend/src/lib/api/types.ts` follows with the website change.
 
 ### v1.NEXT — 2026-12-24 — behaviour change — when the owner of a page can't be read
 
