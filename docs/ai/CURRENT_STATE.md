@@ -238,14 +238,14 @@ Fix these opportunistically in small, separate PRs. The PR that added this page 
 - A claim is described as "a wallet signature"; since v1.258 the claim request takes no signature.
 
 **Other umbrella docs:**
-- The docs-staleness guard reports about 30 stale symbol citations (renamed or removed classes and methods) across `api-contract-v1.md`, `trust-attestation-layer.md`, `TODO.md`, `domain-seams.md`, `cron-registry.md`, `database-schema.md` and `v2-roadmap.md`. Check each surrounding sentence, not just the symbol. A sweep is queued.
+- The docs-staleness guard reports about 30 stale symbol citations (renamed or removed classes and methods) across `api-contract-v1.md`, `trust-attestation-layer.md`, `domain-seams.md`, `cron-registry.md`, `database-schema.md` and `v2-roadmap.md`. Check each surrounding sentence, not just the symbol. A sweep is queued.
 - `domain-seams.md`: stale line counts, and a link to the deleted `DisputeParticipationService.php`.
 - `cron-registry.md`: stale line references.
 - `database-schema.md`:
   - its header says the drift guard is "being added", but it has been armed since 2026-07-23;
   - its scanner-tables note conflicts with `bcc-trust:docs/scanner-schema-drop-runbook.md`.
-- `proposal-cohort-overlap-dampener.md`, `proposal-fan-in-coordination.md`, `proposal-reciprocity-attestation-dampener.md`: they say "unmerged", but they merged on 2026-10-13 at multiplier 1.00.
-- `v2-roadmap.md` (as of 2026-07-19) and `TODO.md` (2026-08-06) are stale; see [ROADMAP.md](ROADMAP.md).
+- `proposal-cohort-overlap-dampener.md`, `proposal-reciprocity-attestation-dampener.md`: they say "unmerged", but they merged on 2026-10-13 at multiplier 1.00.
+- `v2-roadmap.md` (as of 2026-07-19) is stale; see [ROADMAP.md](ROADMAP.md).
 - `rollback-procedure.md` and `testnet-deploy-checklist.md`: "production frozen pre-launch" is historical.
 - `environment.md`:
   - it says CI runs trust and search on PHP 8.2 (CI pins 8.3);

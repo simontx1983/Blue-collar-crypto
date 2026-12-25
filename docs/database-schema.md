@@ -142,9 +142,9 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_chains | 21 | Supported chains registry (RPC/REST/explorer config); also carries the three per-chain NFT flags — `cosmwasm_nft_discovery_enabled` (CosmWasm-scanner opt-in, 2026-08), plus `bcc_supports_nft_collections` and `manual_collection_discovery_enabled` (per-chain NFT capability model, 2026-08 — the latter is misleadingly named and gates ONE-contract manual intake, not chain-wide discovery; see its column entry). All three are DEFAULT 0 with no backfill — installing or updating opts in exactly zero chains | schema-chains.php (Onchain) | Active |
 | wp_bcc_chain_nft_capabilities | 0 | Per-chain NFT driver OVERRIDES: one row per (chain, operation, driver) that DISABLES or REORDERS a driver the code registry already offers. Narrow-only — a row can never grant a driver operation the code does not implement, and an absent row means "registry default applies". Empty on every install | schema-chain-nft-capabilities.php / ChainNftCapabilityRepository | Active |
 | wp_bcc_chain_checkpoints | 8 | Per-chain indexer checkpoint + CU budget (the 2026-08 `cw_*` CosmWasm-discovery columns were dropped with the scanner schema in S9b) | schema-chain-checkpoints.php | Active |
-| wp_bcc_discovery_runs | 0 prod · dropped on stage (was 10) | PR 7A durable run ledger for administrator-requested discovery scans (status, lease, attempts, bounded stop reason, work counts). PR 7.3 adds `chunks_used`, bounding one authorized multi-chunk session. Execution HISTORY only — it holds no cursor, so it is not a second progress table. ⛔ **DORMANT since the 2026-09-18 scanner freeze (bcc-trust #261)**: no new run can be created, claimed or executed, and `bcc_discovery_run_maintenance` no longer prunes, so existing history is retained rather than aged out. ⛔ **DROPPED ON STAGING 2026-10-09** by `drop_scanner_schema_v1` (bcc-trust #290, merge `04f18244`, migration COMPLETE at 13:40:19Z, marker `bcc_trust_scanner_schema_dropped`). No longer declared anywhere in `main`: its `schema-*.php` file is deleted, so dbDelta neither creates nor re-creates it. ⚠ **STILL PRESENT ON PRODUCTION**, which runs `d84c2ac1` (S1–S6, deployed 2026-10-07) — there the table is still declared, still created by dbDelta and still holds its rows, because the drop migration is not deployed there. Production cleanup is UNAUTHORIZED and pending. Not orphaned | schema-discovery-runs.php | RETIRED |
-| wp_bcc_cosmwasm_code_families | 102 prod · dropped on stage (was 742) | CosmWasm code-family inventory: one row per (chain, code id) with its CW-721 classification, bounded probe evidence, retry/backoff state and contract-enumeration cursor (CosmWasm discovery 2026-08; `not_cw721` is terminal and never routinely re-classified). ⛔ **DORMANT since the 2026-09-18 scanner freeze (bcc-trust #261)** — the scanner that discovers, classifies and enumerates is frozen, so **no new row can be created**. ⚠ Not write-inert, though: the **unfrozen** Cosmos endpoint switch (`ChainsPage::ACTION_ENDPOINT_SWITCH` → `CosmosEndpointTransition::execute()`) still calls `CosmwasmCodeFamilyRepository::clearContractCursors()` on EXISTING rows, so the table is maintained, not abandoned. ⛔ **DROPPED ON STAGING 2026-10-09** by `drop_scanner_schema_v1` (bcc-trust #290, merge `04f18244`, migration COMPLETE at 13:40:19Z, marker `bcc_trust_scanner_schema_dropped`). No longer declared anywhere in `main`: its `schema-*.php` file is deleted, so dbDelta neither creates nor re-creates it. ⚠ **STILL PRESENT ON PRODUCTION**, which runs `d84c2ac1` (S1–S6, deployed 2026-10-07) — there the table is still declared, still created by dbDelta and still holds its rows, because the drop migration is not deployed there. Production cleanup is UNAUTHORIZED and pending. Not orphaned | schema-cosmwasm-code-families.php / CosmwasmCodeFamilyRepository | RETIRED |
-| wp_bcc_cosmwasm_contracts | 36 prod · dropped on stage (was 3,762) | CosmWasm contract candidate ledger: one row per (chain, contract address) with classification, retry state, cached operator-deny flag and emit marker (CosmWasm discovery 2026-08; this durable row IS the memory that stops previously-inspected contracts being reprocessed). ⛔ **DORMANT since the 2026-09-18 scanner freeze (bcc-trust #261)** — the scanner is the only thing that discovers contracts, so **no new row can be created**. Manual Add Collection does not touch this table at all: `ManualCollectionIntakeService` uses `ChainRepository` and `CollectionRepository::addManual()` only. ⚠ Not write-inert, though: the **unfrozen** Hide/Unhide stance actions (`VerifyCollectionsPage::ACTION_HIDE` / `ACTION_UNHIDE` → `CosmwasmDiscoveryService::syncDenyFlags()` → `CosmwasmContractRepository::setDenied()`) still UPDATE the `denied` column on an EXISTING row. That path inserts nothing — `syncDenyFlags()` skips an address with no row. ⛔ **DROPPED ON STAGING 2026-10-09** by `drop_scanner_schema_v1` (bcc-trust #290, merge `04f18244`, migration COMPLETE at 13:40:19Z, marker `bcc_trust_scanner_schema_dropped`). No longer declared anywhere in `main`: its `schema-*.php` file is deleted, so dbDelta neither creates nor re-creates it. ⚠ **STILL PRESENT ON PRODUCTION**, which runs `d84c2ac1` (S1–S6, deployed 2026-10-07) — there the table is still declared, still created by dbDelta and still holds its rows, because the drop migration is not deployed there. Production cleanup is UNAUTHORIZED and pending. Not orphaned | schema-cosmwasm-contracts.php / CosmwasmContractRepository | RETIRED |
+| wp_bcc_discovery_runs | retired | PR 7A durable run ledger for administrator-requested discovery scans (status, lease, attempts, bounded stop reason, work counts). PR 7.3 adds `chunks_used`, bounding one authorized multi-chunk session. Execution HISTORY only — it holds no cursor, so it is not a second progress table. ⛔ **DORMANT since the 2026-09-18 scanner freeze (bcc-trust #261)**: no new run can be created, claimed or executed, and `bcc_discovery_run_maintenance` no longer prunes, so existing history is retained rather than aged out. ⛔ **DROPPED** by the migration `drop_scanner_schema_v1` (bcc-trust #290). No `schema-*.php` file declares it, so dbDelta neither creates nor re-creates it | schema-discovery-runs.php | RETIRED |
+| wp_bcc_cosmwasm_code_families | retired | CosmWasm code-family inventory: one row per (chain, code id) with its CW-721 classification, bounded probe evidence, retry/backoff state and contract-enumeration cursor (CosmWasm discovery 2026-08; `not_cw721` is terminal and never routinely re-classified). ⛔ **DORMANT since the 2026-09-18 scanner freeze (bcc-trust #261)** — the scanner that discovers, classifies and enumerates is frozen, so **no new row can be created**. ⚠ Not write-inert, though: the **unfrozen** Cosmos endpoint switch (`ChainsPage::ACTION_ENDPOINT_SWITCH` → `CosmosEndpointTransition::execute()`) still calls `CosmwasmCodeFamilyRepository::clearContractCursors()` on EXISTING rows, so the table is maintained, not abandoned. ⛔ **DROPPED** by the migration `drop_scanner_schema_v1` (bcc-trust #290). No `schema-*.php` file declares it, so dbDelta neither creates nor re-creates it | schema-cosmwasm-code-families.php / CosmwasmCodeFamilyRepository | RETIRED |
+| wp_bcc_cosmwasm_contracts | retired | CosmWasm contract candidate ledger: one row per (chain, contract address) with classification, retry state, cached operator-deny flag and emit marker (CosmWasm discovery 2026-08; this durable row IS the memory that stops previously-inspected contracts being reprocessed). ⛔ **DORMANT since the 2026-09-18 scanner freeze (bcc-trust #261)** — the scanner is the only thing that discovers contracts, so **no new row can be created**. Manual Add Collection does not touch this table at all: `ManualCollectionIntakeService` uses `ChainRepository` and `CollectionRepository::addManual()` only. ⚠ Not write-inert, though: the **unfrozen** Hide/Unhide stance actions (`VerifyCollectionsPage::ACTION_HIDE` / `ACTION_UNHIDE` → `CosmwasmDiscoveryService::syncDenyFlags()` → `CosmwasmContractRepository::setDenied()`) still UPDATE the `denied` column on an EXISTING row. That path inserts nothing — `syncDenyFlags()` skips an address with no row. ⛔ **DROPPED** by the migration `drop_scanner_schema_v1` (bcc-trust #290). No `schema-*.php` file declares it, so dbDelta neither creates nor re-creates it | schema-cosmwasm-contracts.php / CosmwasmContractRepository | RETIRED |
 | wp_bcc_wallet_links | 9 | User↔wallet links per chain | schema-wallets.php / WalletRepository | Active |
 | wp_bcc_onchain_signals | 3 | Unified on-chain trust signals (wallet age/tx/role boost) | schema-core.php / OnchainSignalRepository | Active |
 | wp_bcc_onchain_claims | 0 | Entity claims (incl. page claims via entity_type='page'; page team rows: claim_role administrator/representative, status invited/active) | schema-claims.php | Active |
@@ -167,25 +167,9 @@ schema-install path in `tables.php` is itself routed through the same runner.
 
 > ### ⚠ Scanner retirement: the three CosmWasm tables and the `cw_*` columns
 >
-> **They are NOT empty, and this inventory said they were.** The three rows
-> above carried `0` until 2026-10-09. Measured read-only on both environments
-> that day:
->
-> | | production | staging |
-> |---|---|---|
-> | `wp_bcc_cosmwasm_code_families` | 102 rows / 128 KB | 742 rows / 528 KB |
-> | `wp_bcc_cosmwasm_contracts` | 36 rows / 96 KB | 3,762 rows / 2,832 KB |
-> | `wp_bcc_discovery_runs` | 0 rows / 112 KB | 10 rows / 112 KB |
-> | **total** | **138 rows / 336 KB** | **4,514 rows / 3,472 KB** |
->
-> `wp_bcc_chain_checkpoints.cw_discovery_state` is also non-empty on **every**
-> one of its 8 rows on both environments. So dropping these is a
-> data-destroying operation that needs a verified backup, not a formality —
-> which is the opposite of what a `0` in this table implied.
->
-> (The neighbouring `wp_bcc_chain_nft_capabilities` row's "Empty on every
-> install" claim was re-measured at the same time and **is** correct: 0 rows on
-> both environments.)
+> **These tables and columns can hold data.** Dropping them destroys it, so the
+> drop needs a verified backup first. An estimate of `0` in this inventory is
+> not proof that a table is empty.
 >
 > ### The retirement is a TWO-DEPLOY sequence, and the order is load-bearing
 >
@@ -800,10 +784,9 @@ An earlier draft planned a 90-day window collapsed into a lifetime totals row; t
 rows are too small to earn it (~70 bytes each, and a row exists only for a (day,
 source) pair that actually delivered a view — on the order of ~11 MB/year at a modest
 modelled posting rate). Not collapsing is also safer: a collapse would have to be
-archive-then-delete in one guarded method, since a standalone audit purge once
-preempted an archive path and silently emptied that table in production, and keeping
-the rows means that class of defect cannot arise here. Growth is watched via
-`RetentionHealthRepository`. The 36-hour age purge on the dedupe table is unaffected and
+archive-then-delete in one guarded method, so that a purge can never run ahead of
+the archive, and keeping the rows means that class of defect cannot arise here.
+Growth is watched via `RetentionHealthRepository`. The 36-hour age purge on the dedupe table is unaffected and
 stays mandatory — that retention is a privacy promise, this one was housekeeping.
 - post_id · bigint unsigned · NO · PK (peepso_activities.act_id)
 - day · date · NO · PK (UTC, gmdate('Y-m-d'))
@@ -1389,11 +1372,9 @@ UNCHANGED by that PR; lowering them again is explicitly not the response.
 ⚠ **The breaker counter and its open-state now share one lifecycle.** The
 failure count lives in an option with no expiry and `opened_at` in a 6-hour
 transient, so an expired transient used to leave a surviving count that
-described a window that no longer existed — production held
-`_bcc_cb_counter_18 = 3022` beside a transient that expired four days earlier,
-and the next single failure would have re-opened the breaker instantly on ONE
-request. `recordFailure()` now reconciles: no state means the window is gone,
-so counting restarts at the failure in hand. An intact open breaker is never
+described a window that no longer existed, and the next single failure would
+have re-opened the breaker instantly on ONE request. `recordFailure()` now
+reconciles: no state means the window is gone, so counting restarts at the failure in hand. An intact open breaker is never
 touched, and nothing resets a live counter out of band.
 
 ⚠ **Retry accounting is PER LOGICAL REQUEST (bcc-trust #263).** One endpoint,
@@ -1409,9 +1390,8 @@ the counter).
 > retries), so **two** failing requests opened a threshold-five breaker, and
 > chain 8 opened on a counter of exactly 8. That is the behaviour the
 > paragraphs written for PR 7.6/7.7/7.8 describe, and it is **no longer how
-> production behaves**. #263 is in production as `2cb7efc`. The measured
-> before/after on chain 14: 2 requests / 8–9 attempts / counter 8 → 5 requests
-> / 20–21 attempts / counter 5.
+> the breaker behaves**. The measured before/after on chain 14: 2 requests / 8–9
+> attempts / counter 8 → 5 requests / 20–21 attempts / counter 5.
 
 ⚠ The trade #263 accepted, stated plainly: provider traffic on a persistently
 failing chain rises roughly 2.3×, because it now takes five failing requests
@@ -1575,8 +1555,8 @@ not probing, and until this change **nothing in production used it**.
 
 ⚠ **The caller table that stood here was stale.** It listed five operational
 callers as entitled to claim the probe and said "the six operational callers
-are unchanged". That stopped being true with bcc-trust **#265** (issue #264,
-in production 2026-09-29). PR 7.8 had removed the *status page* from the
+are unchanged". That stopped being true with bcc-trust **#265**
+(issue #264). PR 7.8 had removed the *status page* from the
 claiming path; #265 finished the job by removing the four outer preflights as
 well. The corrected model is below.
 
@@ -1688,9 +1668,8 @@ hundred minutes having recovered from nothing.
 > before backing off. The stated entry price was per-service failure-profile
 > evidence that nobody had gathered.
 
-**That recommendation was adopted in bcc-trust #263 and is in production as
-`2cb7efc`.** One logical request now finishes with one effective breaker
-outcome, decided after semantic validation. The cost the earlier PRs feared was
+**That recommendation was adopted in bcc-trust #263.** One logical request now
+finishes with one effective breaker outcome, decided after semantic validation. The cost the earlier PRs feared was
 measured rather than assumed: roughly 2.3× provider traffic on a persistently
 failing chain, accepted deliberately because the alternative was a single
 failing head poll opening a chain-wide breaker on its own. The accounting is
@@ -1883,7 +1862,7 @@ Entity claims (incl. page claims via entity_type='page' — absorbed bcc_page_cl
 - added_by_staff · tinyint(1) · NO · default 0 — page team rows: staff added the member
 - reconfirmed · tinyint(1) · NO · default 0 — page team rows: added (or since re-confirmed) with a password re-confirmation; set only by that step-up
 - show_publicly · tinyint(1) · NO · default 0 — page team rows: the member's own choice to be listed publicly
-- verified_operator_slot · varchar(41) STORED generated · YES · UQ · OPTIONAL — **not part of the schema install**. **As of 2026-11-10, production has it and staging does not** (an out-of-band check of the live databases; neither environment's install created it). The CREATE TABLE never declares it. It exists only where someone has hand-run `bcc-trust/scripts/claims-verified-operator-constraint.php apply` (deliberately not wired into activation or the schema-version hook). That script adds the column, `CASE WHEN claim_role='operator' AND status='verified' THEN CONCAT(entity_type, ':', entity_id) END`, together with `uq_verified_operator (verified_operator_slot) [uq]`, a DB backstop for "at most one verified operator claim per entity". Rollback is in the script's header. Code must not assume the column exists.
+- verified_operator_slot · varchar(41) STORED generated · YES · UQ · OPTIONAL — **not part of the schema install**, so an environment may or may not have it: check before relying on it. The CREATE TABLE never declares it. It exists only where someone has hand-run `bcc-trust/scripts/claims-verified-operator-constraint.php apply` (deliberately not wired into activation or the schema-version hook). That script adds the column, `CASE WHEN claim_role='operator' AND status='verified' THEN CONCAT(entity_type, ':', entity_id) END`, together with `uq_verified_operator (verified_operator_slot) [uq]`, a DB backstop for "at most one verified operator claim per entity". Rollback is in the script's header. Code must not assume the column exists.
 - Indexes: PRIMARY (id) [uq]; uq_user_entity (user_id,entity_type,entity_id) [uq]; idx_entity (entity_type,entity_id); idx_entity_role (entity_type,entity_id,claim_role,status); idx_user; idx_status; idx_recovery_pending
 - Page team rows (administrator, representative) use status `invited` / `active`, never `verified`, so readers of verified claims never see them; every reader of `entity_type='page'` rows names the roles it reads (PageClaimRolePolicy, D1).
 
@@ -1958,8 +1937,7 @@ NFT collection metadata cache (TTL via expires_at). Distinct from the dropped le
 ##### Metadata state (PR E) — and why CI cannot catch this row drifting
 
 `metadata_state` and `metadata_checked_at` were added by PR E (bcc-trust
-`513d998e`, deployed to staging 2026-09-30, **not yet in production**) through
-an idempotent `ALTER`, not a `CREATE TABLE` change.
+`513d998e`) through an idempotent `ALTER`, not a `CREATE TABLE` change.
 
 ⚠⚠⚠ **`scripts/schema-drift-guard.php` IS BLIND TO THESE TWO COLUMNS.** Its
 static mode diffs `CREATE TABLE` declarations and index tuples against this
@@ -1975,21 +1953,13 @@ The rejected alternative was inferring state from NULLs plus `fetched_at`. That
 conflates "this collection has no image" with "we could not read it", and
 `fetched_at` cannot rescue the distinction because any holdings write bumps it.
 
-**Migration properties**, all verified on staging 2026-09-30: its own advisory
-lock; an `INFORMATION_SCHEMA` probe per column that **aborts rather than
-`ALTER`s** when unreadable; `=== false` checked on `wpdb::query()` because a
+**Migration properties:** its own advisory lock; an `INFORMATION_SCHEMA` probe
+per column that **aborts rather than `ALTER`s** when unreadable; `=== false` checked on `wpdb::query()` because a
 successful DDL returns `0`; a re-verify after each `ALTER`; idempotent across
-repeated loads (proven — four invocations, byte-identical column and index
-signatures each time); existing rows and legacy `source` values untouched.
+repeated loads; existing rows and legacy `source` values untouched.
 
-**Staging evidence (2026-09-30):** 214 collection rows, row digest
-`427b891d1daa1ee0af57bcbd4d528c7a` before and after; column count 30 → 32 with
-the digest of the other 30 unchanged (`a0dbb9e704d075881430e121d702fffd`); index
-digest unchanged (`0ccc67394f2a85a202f379f5214ae70e`); all 214 rows at
-`metadata_state = unavailable` with `metadata_checked_at` NULL — the intended
-defaults and nothing else. Recomputed and stored schema hashes agree at
-`fb8cdbad21` (was `918ae44a81`). Production remains at `918ae44a81` with 30
-columns.
+Existing rows start at the column defaults: `metadata_state = unavailable` and
+`metadata_checked_at` NULL.
 
 ##### The description is not published, even when approved (DECISION 17)
 
@@ -2098,8 +2068,7 @@ path to a post, a group or PeepSo at all.
 ###### The empty-image normalization
 
 `COALESCE(image_url, %s)` replaces NULL and leaves `''` exactly as it was, so
-the 119 production Cosmos rows holding an empty string could never receive an
-image no matter how often anything ran. A bounded idempotent migration
+a row holding an empty string could never receive an image no matter how often anything ran. A bounded idempotent migration
 normalizes `image_url = ''` to SQL NULL, and every writer now treats `''` and
 NULL as the SAME absence. This is what makes the column fillable again; it is
 not cosmetic.
@@ -2471,8 +2440,7 @@ step. It drops nothing, does not touch `canonical_identifier` or
   Pre-existing verification must not be retro-read as authorization; that is
   the entire point of the change. The accepted consequence, stated rather than
   hidden: a verified-but-unprovisioned collection simply stops being
-  auto-provisioned until an operator asks. Production had zero such rows when
-  PR 6 was written.
+  auto-provisioned until an operator asks.
 - Backfilled rows keep `provisioning_requested_by = NULL`, because those
   communities predate the concept of a request and no administrator authorized
   them. Inventing a plausible one would fabricate an authorization that never
@@ -2584,10 +2552,8 @@ present, verified and community-linked, reachable only through the explicitly
 named `CollectionRepository::findLegacyByChainContractInsensitive()`; strict
 canonical lookup refuses them and never silently falls back.
 
-> The **inspected local dataset** (2026-08-31 audit) contains 99 such Solana
-> alias rows, 24 of them verified and community-linked. **Staging and
-> production prevalence was not inspected.** Environment-specific counts are
-> recorded in the PR 5a handoff rather than maintained here.
+> How many such rows an environment holds is not maintained here: count them
+> there before PR 5b.
 
 **Both unique keys are present on purpose, and this is the transitional state.**
 `uq_chain_contract` is case-INSENSITIVE and therefore strictly stronger than
