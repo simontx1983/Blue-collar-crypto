@@ -88,7 +88,7 @@ Disputes is the smallest Domain. It owns its tables and adjudication logic; ever
 
 ## §2. Canonical interface-mediated seams
 
-The **11 interfaces** in [`bcc-core/src/Contracts/`](../app/public/wp-content/plugins/bcc-core/src/Contracts/)
+The **13 interfaces** in [`bcc-core/src/Contracts/`](../app/public/wp-content/plugins/bcc-core/src/Contracts/)
 are the canonical cross-Domain (and cross-plugin) seam. Implementations
 live in the owning Domain; consumers resolve via `ServiceLocator`.
 
@@ -110,6 +110,8 @@ or fail-closed per the security posture of the contract.
 | 9 | `WalletLinkWriteInterface` | Onchain | `Domain/Onchain/Services/WalletLinkWriteService` | Silent no-op |
 | 10 | `WalletSignalWriteInterface` | Onchain | `Domain/Onchain/Services/WalletSignalWriteService` | Silent no-op |
 | 11 | `OnchainDataReadInterface` | Onchain | `Domain/Onchain/Services/OnchainDataReadService` | Empty validator + collection reads |
+| 12 | `ChainReadInterface` | Onchain | `Domain/Onchain/Services/ChainReadService` | No chains |
+| 13 | `ValidatorChainReadInterface` | Onchain | `Domain/Onchain/Services/ValidatorChainReadService` | No chain names (search results then carry `chain_name: null`) |
 
 Disputes implements **none** of these — it consumes 1 (`TrustReadServiceInterface` for vote-locking) and 1 (`DisputeAdjudicationInterface`, exposed back to Core for the adjudication callback). Same goes for `bcc-search` — pure consumer.
 

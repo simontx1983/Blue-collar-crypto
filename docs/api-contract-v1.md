@@ -4811,6 +4811,7 @@ Top-N search suggestions for the §G1 nav-bar autocomplete. Smaller per-item sha
         "trust_score": 98,
         "is_verified": true,
         "is_claim_verified": true,
+        "chain_name": "Cosmos Hub",
         "href": "/v/blacksmith-node"
       },
       {
@@ -4847,6 +4848,7 @@ Top-N search suggestions for the §G1 nav-bar autocomplete. Smaller per-item sha
   - `community` rows: the §3.2.4 trust placeholders — `reputation_tier: "neutral"`, `reputation_tier_label: null` (the FE tier chip is null-label-suppressed), `trust_score: null` (this shape admits null, unlike the Card shape's `0`), `is_claim_verified: false` (§3.2 — communities are not on-chain-claimed). `handle` = group slug; `href` = the groups vertical's relative `group_url` (`/communities/{slug}` for every kind; *v1.248, F-594: Halls were `/halls/{slug}`*), server-validated as an internal path.
   - `member` rows: **real** `reputation_tier` / `reputation_tier_label` / `trust_score` — the same values the member Card carries, resolved in one bounded batch (no per-row queries). All tiers are searchable, including `caution` and `risky` — autocomplete is a lookup surface, not an endorsement surface. `is_claim_verified: false` (§3.2 — member self-pages cannot hold on-chain claims). `handle` = canonical `username` (§B6 `bcc_handle`); `name` = `display_name`; `href` = the users vertical's relative `profile_url` (`/u/{handle}`), server-validated as an internal path.
   - **`is_verified` presence:** present only on page-kind rows. It is **omitted** from `member` rows because `/search/users` does not provide the authoritative email-verification signal (`bcc_trust_user_info.is_verified`) and no bounded batch reader currently exists for it — omission means **unavailable, not false**; members do have a real email-verification value. It is omitted from `community` rows because no owner-email verification meaning exists for a community on this surface.
+  - `chain_name` *(v1.NEXT)*: `string | null`, on page-kind rows only (omitted from `community` and `member` rows). A validator's chain by its display name, passed through from `GET /search`; see "Chain" there.
   - `trust_score` is `int | null` on ALL rows (nullable since the field's introduction — a page row whose enrichment is missing ships `null`; previously undocumented).
 - **`is_verified` vs `is_claim_verified` (verified-wins slice, 2026-06-30):** `is_verified` = the owner's **email** verification (weak; not an authenticity signal). `is_claim_verified` = the page has a **verified on-chain operator/creator claim** (`onchain_claims.status='verified' AND claim_role IN ('operator','creator')`) — i.e. the real entity proved key control. The FE renders the "✓ Verified Operator" badge from `is_claim_verified`, NOT `is_verified`. Claim-verified pages also receive a dominant ranking bonus (`bcc_rank_claim_verified_bonus`), and bcc-search demotes any unverified same-name look-alike strictly below the verified canonical page.
 - **Errors:** `bcc_invalid_request` (bad `kind`). A vertical that could not be read is never an error here: see `incomplete`.
@@ -4890,7 +4892,8 @@ envelope; the listed codes describe the inner error.
         "is_claim_verified": true,
         "followers": 312,
         "category": "Validators",
-        "category_slug": "validators"
+        "category_slug": "validators",
+        "chain_name": "Cosmos Hub"
       }
     ],
     "categories": [
@@ -4899,6 +4902,7 @@ envelope; the listed codes describe the inner error.
   }
   ```
 - **Public page identity (v1.266):** each newly built result also includes `handle` (string), the decoded public page slug. It distinguishes pages sharing a display name without making a client parse `page_url`. Existing cached responses may omit it until refreshed; clients tolerate its absence. The field is present in both query and trending results, and does not imply a chain or a member-chosen handle.
+- **Chain (v1.NEXT):** `chain_name` (`string | null`) is the display name of a validator page's chain, in query and trending results, so that one operator's pages on several chains can be told apart. A page with validators on more than one chain names the first, in the order its card lists them. It is `null` for a page that is not a validator, and for a validator whose chain is not known or could not be read just now: the row itself is unaffected, and nothing is derived from the page's title. Cached responses, and a server without the field, omit it; clients treat a missing field as `null`.
 - **Optional degradation fields (v1.98):** `stale: true` marks a response served from the last-known-good mirror while the upstream is unavailable; `system_degraded: true` marks one served from that mirror, or (F-24) built WITHOUT trust enrichment — text-only ranking, no impersonation guard — because the trust engine is unbound. Both are absent on a normal response; a client may show a "results may be incomplete" hint but must not treat either as an error. A trust-less response is cached only 10 s and never mirrored to LKG.
 - **`categories` scope (v1.46):** the full category list ships only on result-bearing responses. Empty-result short-circuits (query under 2 / over 100 chars, junk-gate rejection, unknown `type`) return `categories: []` — autocomplete fires these per keystroke and nothing reads categories off an empty response.
 - **Inner error codes:**
@@ -10977,6 +10981,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — additive — a validator's search result names its chain
+
+Ships with bcc-core #262, bcc-trust #1156 and bcc-search #64. No new route or error code.
+
+- **`GET /search`** (query and trending): every result has `chain_name`, `string | null`: the display name of a validator page's chain.
+- **`GET /cards/search`**: every page-kind row has the same field. `community` and `member` rows omit it.
+- **`null`** means: not a validator, or the chain is not known now. A failed chain read never removes a result and is not an error.
+- **Clients:** nothing has to change. A client that shows the name treats a missing field as `null`.
 
 ### v1.342 — 2026-12-24 — behaviour change — suggestions count only through members who show their watchlist
 
