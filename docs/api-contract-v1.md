@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.342 · 2026-12-24 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.343 · 2026-12-25 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -10689,7 +10689,7 @@ After **invite, accept, reconfirm or permissions save**, a successful mutation w
 
 **Mapping:** `Core/REST/ValidatorTeamEndpoint` → `Core/Services/ValidatorTeamReadService` and the canonical `Onchain/Services/ValidatorTeamService`; bounded list/page reads live in `Onchain/Repositories/ValidatorTeamReadRepository`. `PageClaimRolePolicy` owns capabilities and the closed permission grid; `PageAccess`, `PublicIdentity` and `Permission` supply the existing privacy and permission primitives. `Core/Plugin` registers all thirteen method/path pairs. The committed-change owner mail listener is separate from REST. Release the required backend before the frontend calls these routes, following [the deployment procedure](ai/DEPLOYMENT.md).
 
-### 4.38 A page to stop messages *(v1.NEXT)*
+### 4.38 A page to stop messages *(v1.343)*
 
 The page `/no-more-messages?c=CODE` on the website has one button, "Do not contact me again". These two routes keep the codes and hand them to the owner's own program. Neither has anything to do with a signed-in member, and no browser calls them.
 
@@ -11009,7 +11009,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-24 — additive — a page to stop messages
+### v1.343 — 2026-12-25 — additive — a page to stop messages
 
 Two new routes, §4.38. No existing route, field or error code changes.
 
