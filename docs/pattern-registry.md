@@ -1078,17 +1078,21 @@ signal + an async fan-out; everything else relies on storage
 guarantees. Do not add per-route Idempotency-Key handling without
 a clear reason that storage-layer guarantees can't satisfy.
 
-**4. Retention belongs to `archiveBatch()`, not standalone DELETE.**
-The bcc_trust_activity / bcc_trust_audit_log table is bounded by
-`AuditLogRepository::archiveBatch(5000)` invoked from
-`UserLifecycleService::archiveActivity` inside
-`CronService::dailyCleanup` (line 74). **Do not add a standalone
-`AuditLogger::cleanOldLogs()` call to the cron path** — it will
-preempt the archive INSERT and the archive table will silently
-stay empty (see commit `eed5d4f`'s message for the historical
-regression). The retained method on `AuditLogger` exists for any
-future direct-purge caller; if you need one, audit your assumption
-first.
+**4. Retention has two steps, both in `CronService::dailyCleanup`.**
+- After 90 days a row moves from bcc_trust_activity to
+  bcc_trust_activity_archive:
+  `AuditLogRepository::archiveBatch(5000)`, through
+  `UserLifecycleService::archiveActivity`.
+- After 12 months (`BCC_TRUST_CLEANUP_ACTIVITY_MONTHS`) it is deleted
+  for good from both tables, by its own `created_at`:
+  `AuditLogRepository::deleteExpired()`, bounded batches, `null` and an
+  error line when a delete failed. Where the Privacy page names this
+  number, change the two together.
+
+**Never add a DELETE with a limit shorter than the archive's 90 days** —
+it would preempt the archive INSERT and the archive table would
+silently stay empty (see commit `eed5d4f`'s message for the historical
+regression).
 
 ### Observability hook
 
@@ -1159,7 +1163,7 @@ remaining trail.
   storage-guarantee gap.
 - New rate-limit primitives. `BCC\Core\Security\Throttle::allow` is
   the canonical gate.
-- A standalone audit-log purge cron alongside `archiveBatch`.
+- A third audit-log purge beside `archiveBatch` and `deleteExpired`.
 - Auditing every read path. Audit is for **state transitions**, not
   request volume.
 

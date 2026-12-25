@@ -592,7 +592,7 @@ Folded into `wp_bcc_trust_attestations` (kind=`vouch`); dropped by
 - Indexes: PRIMARY (id) [uq]; uq_active_attestation (attestor_user_id,target_kind,target_id,kind,revoked_at) [uq]; idx_attestor_active (attestor_user_id,kind,revoked_at,created_at); idx_attestor_target (attestor_user_id,target_kind,target_id); idx_target_active (target_kind,target_id,kind,revoked_at,created_at); idx_created (created_at)
 
 #### wp_bcc_trust_activity / wp_bcc_trust_activity_archive
-Recent trust-action log (rate-limit + fraud signal); archive holds aged-out rows. Identical column shape.
+Recent trust-action log (rate-limit + fraud signal); archive holds aged-out rows. Identical column shape. Rows move to the archive after 90 days and are deleted from both tables after 12 months (`bcc_trust_daily_cleanup`).
 - id · bigint unsigned · NO · PK auto
 - user_id · bigint unsigned · NO · K
 - action · varchar(50) · NO · K
