@@ -123,7 +123,7 @@ wired* feature — not dead code:
   the only report path currently wired into the headless frontend.
 - Deleting `/report-user` only removed the *write* door; the admin/cron/penalty back
   office stayed live, leaving an admin tab reading an unfillable table. **Decision
-  (Phillip): restore the endpoint, keep the feature.** It is now "implemented +
+  (owner): restore the endpoint, keep the feature.** It is now "implemented +
   admin-wired, awaiting a frontend report-member button" (V1.5). Documented at §4.27.
 - Residual cosmetic debt (harmless): the inert "Report User" button injected into
   PeepSo profiles (`bcc-trust.php:~1237`) has no JS handler — the eventual frontend

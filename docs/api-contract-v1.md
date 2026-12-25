@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.342 · 2026-12-24 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.343 · 2026-12-25 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -314,6 +314,8 @@ Default `page_size` = 20, max = 100.
 ### 1.6 Caching
 
 Every response carries a `Cache-Control` header. The Next.js app uses React Query with a session-scoped cache; the server uses Redis + the existing `bcc_page_read_model` denormalized table.
+
+**A signed-in answer is never stored by a browser or a proxy.** WordPress's REST server gives every answer to a signed-in reader the header `Cache-Control: no-cache, must-revalidate, max-age=0, no-store, private`, in place of the endpoint's own. A `max-age` in an endpoint's **Cache** line therefore counts only for signed-out readers. `Vary` stays as the endpoint sends it. For signed-in readers, React Query's `staleTime` decides how long the app reuses an answer.
 
 | Endpoint kind | Server TTL | Client TTL (React Query `staleTime`) |
 |---|---|---|
@@ -947,9 +949,9 @@ The full member view-model. Returned by `GET /users/:handle` and embedded everyw
 ```json
 {
   "id": 42,
-  "handle": "simontx",
-  "display_name": "Simon TX",
-  "avatar_url": "https://bluecollar.crypto/wp-content/uploads/2026/04/simontx-avatar.jpg",
+  "handle": "alexrivera",
+  "display_name": "Alex Rivera",
+  "avatar_url": "https://bluecollar.crypto/wp-content/uploads/2026/04/alexrivera-avatar.jpg",
   "cover_photo_url": "https://bluecollar.crypto/wp-content/uploads/peepso/users/42/abc123-cover.jpg",
   "cover_photo_position": { "x": 50, "y": 50 },
   "joined_at": "2026-01-12T00:00:00Z",
@@ -1112,8 +1114,8 @@ The full member view-model. Returned by `GET /users/:handle` and embedded everyw
     "can_edit_profile": { "allowed": true, "unlock_hint": null }
   },
   "links": {
-    "self":    "/u/simontx",
-    "reviews": "/u/simontx/reviews"
+    "self":    "/u/alexrivera",
+    "reviews": "/u/alexrivera/reviews"
   }
 }
 ```
@@ -1532,9 +1534,9 @@ Feed items share an envelope and vary by `post_kind`.
   "scope_tags": ["for_you", "following"],
   "author": {
     "user_id": 42,
-    "handle": "simontx",
-    "display_name": "Simon TX",
-    "avatar_url": "https://bluecollar.crypto/wp-content/uploads/2026/04/simontx-avatar.jpg",
+    "handle": "alexrivera",
+    "display_name": "Alex Rivera",
+    "avatar_url": "https://bluecollar.crypto/wp-content/uploads/2026/04/alexrivera-avatar.jpg",
     "rank_label": "Journeyman",
     "reputation_tier": "trusted",
     "trust_score": 72,
@@ -1553,8 +1555,8 @@ Feed items share an envelope and vary by `post_kind`.
     "can_view_analytics": { "allowed": false, "unlock_hint": null }
   },
   "links": {
-    "self":   "/u/simontx/post/aBcDeFgH",
-    "author": "/u/simontx"
+    "self":   "/u/alexrivera/post/aBcDeFgH",
+    "author": "/u/alexrivera"
   },
   "group": {
     "id": 4231,
@@ -1612,8 +1614,8 @@ When entity-as-author posts ship (§D3 identity-toggle), the author block gains 
 "author": {
   "kind": "user" | "entity" | "system",
   "id":   42,                    // replaces user_id; polymorphic across kinds
-  "handle": "simontx",
-  "display_name": "Simon TX",
+  "handle": "alexrivera",
+  "display_name": "Alex Rivera",
   "avatar_url": "https://...",
   "reputation_tier": "trusted",  // tier badge next to author name
   "rank_label": "Journeyman",
@@ -1859,7 +1861,7 @@ FeedItem) plus a `status` field:
   "body": {
     "caption":   "morning at the conference floor.",
     "photo_url": "https://bluecollar.crypto/wp-content/peepso/users/42/photos/3a7c…b9.jpg",
-    "alt":       "Phillip standing under the BCC banner holding the v1.5 demo board.",
+    "alt":       "A member standing under the BCC banner holding the v1.5 demo board.",
     "mentions":  []
   }
 }
@@ -1911,8 +1913,8 @@ FeedItem) plus a `status` field:
 ```json
 {
   "user_id":      42,
-  "handle":       "simontx",
-  "display_name": "Simon TX",
+  "handle":       "alexrivera",
+  "display_name": "Alex Rivera",
   "avatar_url":   "https://bluecollar.crypto/wp-content/uploads/peepso/users/42/abc-avatar.jpg",
   "range":        [12, 38]
 }
@@ -2015,7 +2017,7 @@ Encodes §O2 + §O2.1. Strict slot ordering: negative → positive → external.
       "category": "positive",
       "title": "Your card moved to Rare",
       "body": "Reputation tier upgraded based on this week's activity.",
-      "cta": { "label": "See your card", "href": "/u/simontx" },
+      "cta": { "label": "See your card", "href": "/u/alexrivera" },
       "severity": "info",
       "source_event_id": "tier_evt_31423",
       "score": 0.74,
@@ -2048,9 +2050,9 @@ The `Comment` view-model used by §4.13 endpoints. One row per visible comment o
   "feed_id":    "feed_2210184",
   "author": {
     "id":           42,
-    "handle":       "simontx",
-    "display_name": "Simon TX",
-    "avatar_url":   "https://bluecollar.crypto/wp-content/uploads/2026/05/simontx-avatar.jpg",
+    "handle":       "alexrivera",
+    "display_name": "Alex Rivera",
+    "avatar_url":   "https://bluecollar.crypto/wp-content/uploads/2026/05/alexrivera-avatar.jpg",
     "trust_score":  72,
     "viewer_attestation": { "vouch": null, "stand_behind": null },
     "can_vouch":    { "allowed": true, "unlock_hint": null }
@@ -2877,7 +2879,7 @@ The former membership-based exclusion — `FeedRankingService` computing `exclud
 
 > ⚠️ **Correction (2026-07-21):** an earlier version of this section claimed non-open-group posts are dropped for non-members and that "anonymous viewers see no posts from any non-open group." That does **not** match the shipped code — a `public_all` post in a closed or secret group *does* syndicate to the global feed for everyone. Corrected here to describe actual behavior.
 >
-> ✅ **Approved policy (Gate 12, 2026-07-22, Phillip): Option B — "public_all wins."** The syndication described above is **intended**. An explicit, valid `public_all` post may appear on all public surfaces (feed / hot / tag, public permalink, public content-search, public group-discovery) **even inside a closed/secret group**, exposing only minimum discovery context (public body/media, author public identity, timestamp, public engagement, group name/avatar/URL, join/follow action). Private-by-default, fail-closed on unknown/legacy visibility, explicit-choice-only, server-side authorization, and moderator/admin removal all hold. *(This **supersedes** the earlier "content search is stricter" framing in `docs/content-search-privacy-design.md`; content search is **not yet built** and must mirror the feed's `public_all` gate when implemented.)* **Canonical group-stream visibility matrix** — `members_only` (member stream only) · `public_group` (member + non-member open/closed stream; **not** global/search) · `public_all` (every stream incl. non-member secret preview + global feed/permalink/search) — is documented in `docs/content-search-privacy-design.md` **Note C**. The safe secret-group public preview, the owner/moderator-controlled `public_all` authorization, and public-cache invalidation are **approved but NOT BUILT** (before-production; tracker `docs/audit-remediation-checklist-2026-07-21.md` CL-FN04 / CL-FN06 / CL-73).
+> ✅ **Approved policy (Gate 12, 2026-07-22, project owner): Option B — "public_all wins."** The syndication described above is **intended**. An explicit, valid `public_all` post may appear on all public surfaces (feed / hot / tag, public permalink, public content-search, public group-discovery) **even inside a closed/secret group**, exposing only minimum discovery context (public body/media, author public identity, timestamp, public engagement, group name/avatar/URL, join/follow action). Private-by-default, fail-closed on unknown/legacy visibility, explicit-choice-only, server-side authorization, and moderator/admin removal all hold. *(This **supersedes** the earlier "content search is stricter" framing in `docs/content-search-privacy-design.md`; content search is **not yet built** and must mirror the feed's `public_all` gate when implemented.)* **Canonical group-stream visibility matrix** — `members_only` (member stream only) · `public_group` (member + non-member open/closed stream; **not** global/search) · `public_all` (every stream incl. non-member secret preview + global feed/permalink/search) — is documented in `docs/content-search-privacy-design.md` **Note C**. The owner/moderator-controlled `public_all` authorization is built (`can_use_public_all`, §4.7). The public preview of a secret group and public-cache invalidation are approved but **not built**; until then a non-member of a secret group gets a 404.
 >
 > *(v1.329)* **"public_all wins" holds only while the community is published.** While it is not, none of its posts appears on any of these surfaces, however it was shared (§4.7, project owner, 2026-12-23).
 
@@ -3033,7 +3035,7 @@ Paginated directory of human members. Sibling to §4.9 `/cards` (entity-card dir
   Each item carries the full §3.2 member-card envelope (`id`, `name`, `handle`, `card_kind: "member"`, `trust_score`, `reputation_tier`, `reputation_tier_label`, `rank_label`, `crest`, `stats`, `permissions`, `actions`, …) plus the `member_dossier` block:
   ```json
   "member_dossier": {
-    "verifications":       { "x_verified": true, "x_username": "phillips_eth", "github_verified": true, "github_username": "phillips", "wallets_verified": 2 },
+    "verifications":       { "x_verified": true, "x_username": "example_eth", "github_verified": true, "github_username": "example", "wallets_verified": 2 },
     "engagement":          { "endorsements_received": 17, "solids_received": 38, "reviews_written": 12, "disputes_signed": 3 },
     "owned_pages_by_type": { "validator": 1, "project": 1, "nft": 0, "dao": 0 },
     "primary_hall":        { "id": 1138, "slug": "cosmos-hall", "name": "Cosmos Hall" }
@@ -3068,7 +3070,7 @@ Paginated directory of human members. Sibling to §4.9 `/cards` (entity-card dir
     - `member_dossier.primary_hall` shape matches `MemberProfile.primary_hall`. Frontends render display strings client-side from `name`. `null` when the member has no primary Hall, or (v1.183, F-401) when that Hall is hidden and the viewer is not the owner or a §F-02-exempt admin.
     - `member_dossier.owned_pages_by_type` is a per-canonical-type count of `member_owner` pages, derived from the PeepSo page-categories taxonomy (`peepso_page_categories` joined to the `peepso-page-cat` CPT). The four type keys (`validator`, `project`, `nft`, `dao`) are stable wire identifiers — decoupled from the underlying PeepSo category slugs (which are admin-controlled and may include legacy typos like `vaildators`). PeepSo pages are tag-shaped, not type-shaped: a single page can carry multiple categories. Frontends should render one badge per non-zero bucket (`6 PROJECTS`, `5 NFT COLLECTIONS`, `1 VALIDATOR`). New canonical types require a contract amendment + a new key in the response shape; we don't fall back to an "OTHER" bucket for unrecognized categories. *Since v1.222*, only **published pages that are not secret** count, here, in `owned_pages_count` and in the `?type=` filter: a count never includes a page the page lists would not show. The same for every viewer, the owner included.
     - `type_counts` is, per canonical type, the number of members **this viewer** could list with `?type=<that type>` and no other filter: the owners of a published, non-secret page of that type, through the same privacy filter as the rows. The server keeps a viewer's counts for up to **60 seconds** (one shared copy for every signed-out visitor), so a chip can trail a change by up to 60s. The chip of the type being listed is exact: on a `?type=<X>` request with no other filter (no `q`, `verified` or `mentors`), chip X equals that response's `pagination.total`, and is 0 when nobody owns a listable page of that type *(changed in v1.311 — was: every chip equals that request's `pagination.total`)*. *Before v1.222 it was one global count, the same for every viewer.* Independent of the active `q` and `type` filters by design — the chip-strip's `VALIDATORS · 5` numbers shouldn't shift around as a viewer types in the search box. Same four keys as `member_dossier.owned_pages_by_type`. Always emitted (even on the type-empty short-circuit) so a filter-specific empty state can suggest alternative chips with non-zero counts.
-    - `member_dossier.verifications` carries connection presence + provider username for the social-proof panel on the back of the directory card. `x_verified` / `github_verified` are `true` only when an active row exists in `bcc_trust_user_verifications` AND `verified_at` is non-null — token presence alone does not count. `x_username` / `github_username` are the public handles for click-through display (`@phillips` etc.); never decrypt tokens into this payload. `wallets_verified` is the count of `bcc_wallet_links` rows where `verified_at IS NOT NULL` — the per-wallet detail (chain, address) lives on `MemberProfile.wallets`.
+    - `member_dossier.verifications` carries connection presence + provider username for the social-proof panel on the back of the directory card. `x_verified` / `github_verified` are `true` only when an active row exists in `bcc_trust_user_verifications` AND `verified_at` is non-null — token presence alone does not count. `x_username` / `github_username` are the public handles for click-through display (`@example` etc.); never decrypt tokens into this payload. `wallets_verified` is the count of `bcc_wallet_links` rows where `verified_at IS NOT NULL` — the per-wallet detail (chain, address) lives on `MemberProfile.wallets`.
     - `member_dossier.engagement` carries lifetime activity counts for the back-of-card "ON THE FLOOR" panel. `endorsements_received` is summed across every page the user owns (`peepso_page_members.pm_user_status = 'member_owner'` JOINed to `bcc_trust_endorsements` on `page_id`); a multi-page operator's endorsement count is the union of endorsements on all their pages. `solids_received` counts `peepso_reactions` rows of kind `KIND_SOLID` on activities the user owns; returns 0 when the reaction set isn't seeded yet (`ReactionTypeRegistry::solidId() === null`). `reviews_written` mirrors `MemberCounts.reviews_written` (count via `VoteRepository::countByVoter`). `disputes_signed` mirrors `MemberCounts.disputes_signed` (count via `FlagsRepository::countByFlagger`).
     - `is_mentor` *(v1.62 — Rank Phase 7, spec §21.4; additive)* — top-level card field, emitted as `true` **only** on rows for actively-listed mentors (opt-in AND live `list_as_mentor` verdict — same composition as the `mentors` filter, so filter and badge can't drift); **absent** (not `false`) on every other row. Resolved at the endpoint via `MentorListingService::listedAmong` (one bounded opt-in enumeration for the page, never a per-row meta read; reuses the filter's set when `mentors=1` ran) — the golden-pinned card emitter is untouched, so mentorless fixtures stay byte-identical.
 
@@ -3086,8 +3088,8 @@ Slim prefix-search endpoint backing the composer's `@`-mention autocomplete (§3
     "items": [
       {
         "user_id":      42,
-        "handle":       "simontx",
-        "display_name": "Simon TX",
+        "handle":       "alexrivera",
+        "display_name": "Alex Rivera",
         "avatar_url":   "https://bluecollar.crypto/wp-content/uploads/peepso/users/42/abc-avatar.jpg"
       }
     ]
@@ -3109,7 +3111,7 @@ The member's long-form blog posts (§D6 blog tab), newest-first, cursor-paginate
 
 - **Auth:** Anonymous OR Bearer. ⚠⚠ **VIEWER-DEPENDENT AS OF v1.96.** This read used to discard the viewer ("V1 blog rows are public"), which stopped being safe the moment a blog could be published into a group — a secret-group blog would have surfaced on its author's public profile. The rule is now the group's own: **a viewer sees a group blog exactly when they may see the group**, and `members_only` stays members-only **even in an OPEN group**, matching what `GET /groups/:id/feed` already does for a non-member. A blog in no group is unaffected. Reactions/permissions still hydrate as defaults.
   **Consequence for clients:** the same handle legitimately returns DIFFERENT items to different viewers, so this response must not be cached across sessions or shared between users (see the `Cache-Control` line — `private` is load-bearing now, not decorative). The author always sees their own blogs, including after they LEAVE the group.
-  ⚠ **A TRASHED OR UNPUBLISHED GROUP still counts as non-open.** The deny list the gate is built on deliberately ignores the group row's `post_status`: trashing a secret group does not make its content public, so a blog in a closed/secret group stays hidden from non-members even after the group itself is trashed or reverted to draft. A client must not treat "the group is gone" as "the post is now public". (Measured on production at the time of writing: 33 non-open groups, all published, none trashed — so this closes a reachable path rather than an observed one.)
+  ⚠ **A TRASHED OR UNPUBLISHED GROUP still counts as non-open.** The deny list the gate is built on deliberately ignores the group row's `post_status`: trashing a secret group does not make its content public, so a blog in a closed/secret group stays hidden from non-members even after the group itself is trashed or reverted to draft. A client must not treat "the group is gone" as "the post is now public".
 - ⚠⚠ **THE BLOGS SECTION SWITCH GATES THIS ROUTE AS OF v1.163** (bcc-trust **#692**). When the owner has turned their Blogs section off, a viewer who is not the owner and not an exempt admin receives a **documented EMPTY** — `items: []`, `has_more: false`, `next_cursor: null` — and **never a 403**. A refusal would itself disclose that the member has blog posts they have chosen not to show, and the empty response is shape-identical to "this member has not written any", so no client needs a second branch.
   The posts are **never queried**: the gate short-circuits before the repository read, so a hidden tab cannot leak later through a filter applied after the fact. (It is not a free read — resolving the switch is itself a user-meta lookup. What is avoided is the POST query.)
   ⚠ **Do not confuse this with the `profile_private` 403 below.** That one is §F-02 profile-level privacy refusing the whole profile to this viewer. The section switch is narrower: the profile stays readable and only this tab's contents do not.
@@ -4826,14 +4828,14 @@ Top-N search suggestions for the §G1 nav-bar autocomplete. Smaller per-item sha
       },
       {
         "id": 42,
-        "name": "Simon",
-        "handle": "simontx",
+        "name": "Alex",
+        "handle": "alexrivera",
         "card_kind": "member",
         "reputation_tier": "trusted",
         "reputation_tier_label": "Trusted",
         "trust_score": 71,
         "is_claim_verified": false,
-        "href": "/u/simontx"
+        "href": "/u/alexrivera"
       }
     ],
     "incomplete": false
@@ -4926,13 +4928,13 @@ Users vertical — separate cache + rate-limit bucket from project search so the
     "results": [
       {
         "id": 42,
-        "username": "simontx",
-        "display_name": "Simon",
+        "username": "alexrivera",
+        "display_name": "Alex",
         "avatar_url": "https://…",
-        "profile_url": "/u/simontx"
+        "profile_url": "/u/alexrivera"
       }
     ],
-    "meta": { "count": 1, "query": "simon" }
+    "meta": { "count": 1, "query": "alex" }
   }
   ```
 - **Inner error codes:**
@@ -4991,13 +4993,13 @@ PeepSo's `peepso_notifications` table is the storage layer (§I1 "extend, don't 
 {
   "id": 4827,
   "type": "bcc_reaction",
-  "message": "@simontx agreed with your post.",
+  "message": "@alexrivera agreed with your post.",
   "created_at": "2026-04-29T18:42:13Z",
   "read": false,
   "actor": {
     "id": 42,
-    "handle": "simontx",
-    "display_name": "Simon",
+    "handle": "alexrivera",
+    "display_name": "Alex",
     "avatar_url": "https://…"
   },
   "link": "/post/15823",
@@ -5845,7 +5847,7 @@ Set or clear the alt text on one of the viewer's own photos.
   ```json
   {
     "pho_id": "4000000000000000312",
-    "alt":    "Phillip standing under the BCC banner holding the v1.5 demo board."
+    "alt":    "A member standing under the BCC banner holding the v1.5 demo board."
   }
   ```
   `pho_id` is TEXT *(v1.316)*. When the alt was cleared (`""` body), `alt` is `null` in the response.
@@ -5896,7 +5898,7 @@ Paginated list of the viewer's conversations, ordered by `mpart_last_activity DE
         "id": 4031,
         "is_group": false,
         "participants": [
-          { "id": 132, "handle": "phillips", "display_name": "Phillip", "avatar_url": "..." },
+          { "id": 132, "handle": "alexrivera", "display_name": "Alex", "avatar_url": "..." },
           { "id": 25,  "handle": "admin",    "display_name": "admin",   "avatar_url": "..." }
         ],
         "peer": { "id": 25, "handle": "admin", "display_name": "admin", "avatar_url": "..." },
@@ -5991,7 +5993,7 @@ Paginated message history. `{id}` is either the conversation root msg id OR any 
     "items": [
       {
         "id": 4051,
-        "author": { "id": 132, "handle": "phillips", "display_name": "Phillip", "avatar_url": "..." },
+        "author": { "id": 132, "handle": "alexrivera", "display_name": "Alex", "avatar_url": "..." },
         "body": "hey, what's up?",
         "posted_at": "2026-05-08T14:00:00Z",
         "is_inline_notice": false,
@@ -6006,7 +6008,7 @@ Paginated message history. `{id}` is either the conversation root msg id OR any 
   - *(v1.321)* A conversation in which nobody is left to read the answer refuses with `messaging_unavailable` and no hint. If the participants could not be read, the code is `unavailable`.
 - `conversation.peer_deleted` *(v1.321)* — as in the inbox. **Always present.**
 - `is_deleted` *(v1.321)* — as `last_message.is_deleted` in the inbox, with the fixed string in `body`. `id`, `posted_at` and `is_inline_notice` are unaffected. **Always present.** See **Deleted members** below.
-- `is_inline_notice` is `true` for system rows (`peepso-message-notic` post_type) — "Phillip joined the conversation," "Admin left." Frontend renders these with an austere centered treatment (no avatar, no bubble).
+- `is_inline_notice` is `true` for system rows (`peepso-message-notic` post_type) — "Alex joined the conversation," "Admin left." Frontend renders these with an austere centered treatment (no avatar, no bubble).
 - `sender_blocked_by_viewer` (v1.87) — `true` when the viewer has blocked that message's author. **Always present.**
 - ⚠ **When it is `true`, `body` is the fixed string `Message from someone you have blocked`, NOT the real text** (v1.87). `id`, `author`, `posted_at` and `is_inline_notice` are unaffected. The real text is reachable only through `GET …/messages/{message_id}/reveal` below, on an explicit per-message request — so a blocked sender's words never enter the viewer's browser unless the viewer asks for them. See **Blocked senders** below for why this changed within v1.87's own development.
 - **Side effect:** marks every unread message in the conversation as viewed for the viewer (`mrec_viewed = 1`). This is the only way a thread is marked read (the separate `POST /me/conversations/{id}/read` route was removed in v1.315), which keeps the typical "open thread → mark read" flow to one round-trip. **Not** on a `bcc_unavailable` response: a thread that could not be read is not marked read and the unread badge is not decremented (v1.135).
@@ -6314,8 +6316,8 @@ Read the attestation roster for an entity.
         "kind": "stand_behind",
         "attestor": {
           "id": 7,
-          "handle": "phillip",
-          "display_name": "Phillip",
+          "handle": "alexrivera",
+          "display_name": "Alex",
           "avatar_url": "...",
           "reputation_score": 78,
           "reliability_standing": "highly_reliable",
@@ -10687,6 +10689,35 @@ After **invite, accept, reconfirm or permissions save**, a successful mutation w
 
 **Mapping:** `Core/REST/ValidatorTeamEndpoint` → `Core/Services/ValidatorTeamReadService` and the canonical `Onchain/Services/ValidatorTeamService`; bounded list/page reads live in `Onchain/Repositories/ValidatorTeamReadRepository`. `PageClaimRolePolicy` owns capabilities and the closed permission grid; `PageAccess`, `PublicIdentity` and `Permission` supply the existing privacy and permission primitives. `Core/Plugin` registers all thirteen method/path pairs. The committed-change owner mail listener is separate from REST. Release the required backend before the frontend calls these routes, following [the deployment procedure](ai/DEPLOYMENT.md).
 
+### 4.38 A page to stop messages *(v1.343)*
+
+The page `/no-more-messages?c=CODE` on the website has one button, "Do not contact me again". These two routes keep the codes and hand them to the owner's own program. Neither has anything to do with a signed-in member, and no browser calls them.
+
+`CODE` is exactly 12 characters, `0-9` and `a-f`. The server stores the code and the time, and nothing else. It doesn't know which codes were given out and doesn't say so: every well-formed code gets the same answers.
+
+#### `POST /bcc/v1/no-more-messages`
+
+Only the website's own server may call it. Both the button and a mail program's one-press unsubscribe (RFC 8058) arrive at the website first.
+
+- **Headers:** `X-Bcc-Site-Timestamp` (unix seconds, at most 300 seconds off) and `X-Bcc-Site-Signature`, the hex HMAC-SHA256 of `{timestamp}\n{raw body}`. Its key is the hex HMAC-SHA256 of `bcc:no-more-messages:request:v1` under `BCC_OAUTH_BRIDGE_SECRET`, so a signature made here opens no other route and the other way round. Checked before anything else.
+- **Body:** `{ "code": string, "network": string }`. `network` is a keyed fingerprint (64 hex characters) of the visitor's network, made by the website, or `""`. It is used for a limit and not stored with the code.
+- **`200`** `{ "saved": true }`: the code is stored. A code that was stored before gets the same answer, also when a limit is reached.
+- **`400 bcc_invalid_request`** no well-formed code · **`401 bcc_unauthorized`** not signed for this route · **`429 bcc_rate_limited`** a limit · **`503 bcc_unavailable`** not stored (the list is full, the database did not answer, or the server has no `BCC_OAUTH_BRIDGE_SECRET`). Nothing was stored in any of these.
+- **Limits:** 30 new codes per hour from one network, 300 per hour from everybody, about 100,000 in all.
+- **Client rule:** the page says "Done" only after `200` with `saved: true`.
+
+#### `GET /bcc/v1/no-more-messages/list`
+
+- **Header:** `X-Bcc-List-Key`, compared with the server constant `BCC_NO_MORE_MESSAGES_LIST_KEY`. The key opens this list and nothing else. A server without the constant, or with one shorter than 32 characters, lets nobody in.
+- **`401`** for a missing and for a wrong key alike, with an empty body.
+- **`200`** `{ "items": [{ "code": "0123456789ab", "at": "2026-12-24T10:00:00Z" }], "next": "" }`: oldest first, at most 500 items. `next` goes into `?after=` for the following page and is `""` on the last one. A code shows up about 10 seconds after it was stored.
+- **Query:** `after` (optional), the `next` of the page before.
+- **`400 bcc_invalid_request`** `after` is no value that `next` gave · **`503 bcc_unavailable`** the list could not be read (never an empty list).
+- **Every answer** carries `Cache-Control: no-store, private`.
+- **⚠ Deliberate exception to §1.4:** the `200` and the `401` come exactly as written here, without `{ data, _meta }` or an error object. The program that reads the list was given this shape. The other errors have the usual envelope.
+
+**Mapping:** `Core/REST/NoMoreMessagesEndpoint` → `Core/Services/NoMoreMessagesService` → `Core/Repositories/NoMoreMessagesRepository`; signature `Core/Support/SiteRequestSignature`. Website: `src/app/no-more-messages/route.ts`.
+
 ## 5. Encoded rules — quick reference
 
 ### 5.1 §N7 — gated actions always visible
@@ -10986,6 +11017,14 @@ Ships with bcc-trust #1158 and the bcc-trust PR on top of it. No new route, fiel
 - **Every gated write** (§4, "One write gate") answers `503` `bcc_unavailable` when the server can't read whether the member is suspended. Until now only the account-identity writes did; the others went on to the route's own checks.
 - **Unchanged:** everything on the "allowed while suspended" list, all reads, signed-out requests, and `403` for a member known to be suspended.
 - **Clients:** treat this 503 as "try again" and keep the typed text. Nothing was written.
+
+### v1.343 — 2026-12-25 — additive — a page to stop messages
+
+Two new routes, §4.38. No existing route, field or error code changes.
+
+- **`POST /no-more-messages`:** the website's server stores the code of whoever pressed "Do not contact me again".
+- **`GET /no-more-messages/list`:** the stored codes, for the owner's own program, behind a key of its own. Its `200` and `401` come without the envelope, on purpose.
+- **Clients:** nothing to change.
 
 ### v1.342 — 2026-12-24 — behaviour change — suggestions count only through members who show their watchlist
 
@@ -12241,7 +12280,7 @@ in the SAME release — see below.
   is the pre-rendered display string only.
 - **Reverses v1.52 for these two kinds only.** v1.52 moved the whole vocabulary
   to "COMMUNITY"; the two on-chain-gated kinds read better as GROUP. Decision:
-  Phillip, 2026-11-24.
+  project owner, 2026-11-24.
 - ⚠⚠ **Two emitters, so merge order is not enough.** bcc-trust emits `kicker`
   and bcc-search emits `kind_label` from separate, deliberately duplicated maps.
   Merge order is search → trust → this note, but if one plugin reaches an
@@ -14110,7 +14149,7 @@ Documentation reconciliation from the 2026-08-06 post-sprint quality sweep.
 No endpoint, field, or behavior changes beyond one error-shape fix already
 noted in place:
 
-- **§4.7.1 `activity` block — `active_members_7d` documented** (Tia-PR
+- **§4.7.1 `activity` block — `active_members_7d` documented** (second engineer's PR,
   contract sync for bcc-core #47): every activity block has carried
   `active_members_7d` (distinct authors posting in the trailing 7-day
   window, riding the heat aggregate) since 2026-08-04, but the contract
@@ -14891,7 +14930,7 @@ undocumented and is now registered.
 
 Two independent, **additive** changes shipping under the same "Communities" umbrella. No breaking changes; no existing wire value, route, or enum member was removed or renamed.
 
-**1. Display-label convergence (display-only).** The member-facing genus noun converges on **"Communities"** (Phillip-approved 2026-07-23), the same display-only discipline as the Watch and Vouch renames. **Wire names are untouched** — `/groups`, `/holder-groups`, the `type` enum values, and every response key stay exactly as they were.
+**1. Display-label convergence (display-only).** The member-facing genus noun converges on **"Communities"** (owner-approved 2026-07-23), the same display-only discipline as the Watch and Vouch renames. **Wire names are untouched** — `/groups`, `/holder-groups`, the `type` enum values, and every response key stay exactly as they were.
 
 - §3.2.4 community-card kickers (`card.tier_label`): `HOLDERS GROUP` → **`HOLDER COMMUNITY`**, `SYSTEM GROUP` → **`SYSTEM COMMUNITY`**. `LOCAL CHAPTER` and `COMMUNITY` unchanged.
 - §4.7.2 `type_label` server default for the `user` kind: `Group` → **`Community`** (also the unknown-kind fallback). `On-Chain Holders`, `Local`, and `System` unchanged.
@@ -15109,7 +15148,7 @@ consumed by the typed frontend clients changes.
 
 ### v1.42 — 2026-07-13 — Comment threading (parent link + reply count)
 
-Nested / threaded replies (bcc-trust 1.2.27 + frontend PR #41 — Tia). Additive
+Nested / threaded replies (bcc-trust 1.2.27 + frontend PR #41). Additive
 only; a pre-1.2.27 backend omits both fields, so every comment reads as a root
 and the drawer renders the flat list unchanged.
 
@@ -15132,7 +15171,7 @@ and the drawer renders the flat list unchanged.
 ### v1.41 — 2026-07-12 — Comment media attachments (photo XOR gif)
 
 `POST /posts/:feed_id/comments` gains optional media (bcc-trust 1.2.26 / PR
-#85 + frontend PR #40 — Tia). Additive only; a text-only comment is unchanged.
+#85 + frontend PR #40). Additive only; a text-only comment is unchanged.
 
 - **§4.13 POST:** new optional `attachment_id` (caller-owned `image/*` WP
   attachment via the shared `POST /blog/cover-image` upload) XOR `gif_url`
@@ -15152,7 +15191,7 @@ and the drawer renders the flat list unchanged.
 ### v1.40 — 2026-07-12 — Comment sort: relevant / top / new
 
 `GET /posts/:feed_id/comments` gains a `sort` param (bcc-trust 1.2.24 / PR
-#81 + frontend PR #39 — Tia; CI-fix + rebump merged in by Phillip's side).
+#81 + frontend PR #39).
 
 - **`sort`** = `relevant` (default) | `top` | `new`. **Default flip:** the
   list was chronological-newest before; it now defaults to `relevant` — a
@@ -15197,7 +15236,7 @@ doesn't exist; stored codes need no salt, no package, no dual resolver).
 ### v1.38 — 2026-07-12 — Stoke on comments
 
 Comment rows gain a plain X-"like" Stoke toggle (bcc-trust 1.2.22 / PR #80,
-frontend PR #38 — Tia). Additive only; no breaking changes.
+frontend PR #38). Additive only; no breaking changes.
 
 - **New endpoint `POST`/`DELETE /comments/:id/stoke` (§4):** same
   auth/throttle/gate/event shape as `/feed/:id/stoke`, but the group gate
@@ -15849,7 +15888,7 @@ documented vs 233 registered in-scope routes; 128 undocumented). Full audit:
   display fields so the FE picker renders without a follow-up
   display fetch:
   - `target_label` (string) — server-rendered display label per §A2.
-    `"@phillip"` for `user_profile` targets; `post_title` (or
+    `"@alexrivera"` for `user_profile` targets; `post_title` (or
     `"#{id}"` fallback) for the three card kinds. Empty string when
     the target is deleted / unresolvable; the FE renders the row
     without a clickable affordance in that case.
@@ -15909,7 +15948,7 @@ documented vs 233 registered in-scope routes; 128 undocumented). Full audit:
     way — contract-stable.
   - **`include_revoked` ordering** — when true, the response places
     ACTIVE rows first, REVOKED rows after, regardless of the sort
-    mode. Phillip's note: revoked is archival; preserves "no hiding
+    mode. Owner's note: revoked is archival; preserves "no hiding
     the past" without interleaving the dead with the living.
   - **Pagination** — `total_pages` is computed against the ACTIVE
     count only. When `include_revoked` is true and revoked rows
@@ -15930,7 +15969,7 @@ documented vs 233 registered in-scope routes; 128 undocumented). Full audit:
     target_id: int, created_at: ISO8601, context_note: string|null }`.
     Bounded ≤ 10 rows (the §J.1 max for any attestor including
     future graduated bonus). Ordered by `created_at ASC` so the
-    picker shows the operator's oldest commitment first — Phillip's
+    picker shows the operator's oldest commitment first — the owner's
     note: nudges "which has changed since I cast it" rather than
     "which is least valuable to keep." The FE resolves target
     display info (handle/name) via existing entity endpoints
