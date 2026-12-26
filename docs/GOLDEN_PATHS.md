@@ -162,7 +162,7 @@ Verifies the client.ts retry-on-401 + NextAuth session-update merge end-to-end. 
 1. Body must include `csrfToken` from `GET /api/auth/csrf`.
 2. Payload must be wrapped under `data:` — NextAuth unwraps that and passes it as `session` to the jwt callback when `trigger === 'update'`.
 
-Both gotchas are documented in `bcc-frontend/src/lib/auth/session-update.ts`, which writes the session for the renewal, a new password and an email change.
+Both gotchas are documented in `bcc-frontend/src/lib/auth/session-update.ts`, which writes the session for the renewal, a new password, an email change and removing a wallet.
 
 Browser steps (signed in):
 

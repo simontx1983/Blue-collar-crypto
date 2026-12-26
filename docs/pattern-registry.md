@@ -1558,7 +1558,7 @@ a new way:**
   session on purpose takes this lock first. It is not reentrant. Across tabs
   it works where the browser has Web Locks, else within one tab.
 - `updateSessionBearer()` (`lib/auth/session-update.ts`): puts a new token in
-  the session (renewal, new password, email change).
+  the session (renewal, new password, email change, removing a wallet).
 
 **No answer is not a refusal.** Offline, 429 and server faults never sign
 anybody out; only a definite refusal, or `over`, does.
