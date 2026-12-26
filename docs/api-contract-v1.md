@@ -2623,6 +2623,17 @@ Silent-refresh seam: exchanges a recently-expired (or near-expiry) Bearer JWT fo
 - **Every other write** *(v1.344)* gives the same `503` `bcc_unavailable` "We could not confirm your account status. Please try again in a moment." when the state cannot be read. Nothing was written: keep what the member typed and let them try again. An unreadable state is never remembered, so the next request asks again. What is allowed while suspended (the list above) keeps working.
 - Anonymous requests and reads (GET/HEAD/OPTIONS) are never gated.
 
+**One press, one text (`send_id`, v1.NEXT).** Eight routes that store a text take an optional `send_id` in the body. It marks one press of "send", so a request that arrives twice stores the text once.
+
+- **Routes:** `POST /posts`, `POST /posts/photo`, `POST /posts/gif`, `POST /posts/:feed_id/comments`, `POST /me/conversations`, `POST /me/conversations/{id}/messages`, `POST /validators/:pageId/announcements`, `POST /announcements/:id/comments`.
+- **Form:** 32 characters, `0`-`9` and `a`-`f` in lower case, random. A value of any other form counts as none: the text is still sent, without this protection. No error is returned for it.
+- **Client rule:** make a new `send_id` for every press. Send the same one again only when repeating that same press after no answer or any `5xx`. The same text pressed twice has two marks and is stored twice.
+- **A repeat** is the same member, route, `send_id` and content, a photo by its bytes. It gets the first request's status and body for **10 minutes** and stores nothing. If the first request is still running, the repeat waits up to 5 seconds for it, so clients should allow at least 10 seconds before giving up.
+- **Still busy after that:** `503` `bcc_unavailable` "We could not complete this right now. Please try again." Repeat with the **same** `send_id`.
+- **Only a success is remembered.** After a refusal or an error the next try runs normally.
+- **Different content with the same `send_id`** is another text and is stored. For a comment with a photo, repeat with the same `attachment_id`.
+- Sign-in, the write gate above and the route's permission check run first, on every request.
+
 #### `POST /bcc/v1/auth/logout`
 
 *(since v1.100)* Signs out **one** bearer token server-side — the one presented. Before this, "sign out" only cleared the browser's NextAuth cookie, and a copied bearer stayed valid until it expired. For every device at once, use `POST /auth/logout-everywhere`.
@@ -5422,6 +5433,7 @@ Paginated list of visible comments on the parent post.
 Create a comment on the parent post.
 
 - **Auth:** required. Anonymous → `bcc_unauthorized 401`.
+- **`send_id`** (optional, *v1.NEXT*): one press stores one text; see [One press, one text](#41-auth) (§4.1).
 - **Request body:**
   ```json
   { "body": "love this — finally a watchlist that respects watches.", "attachment_id": 8123 }
@@ -5483,6 +5495,7 @@ Multipart counterpart to the existing `POST /bcc/v1/posts` (which handles status
 Create a photo post on the viewer's own wall. Single photo per post; optional caption.
 
 - **Auth:** required. Anonymous → `bcc_unauthorized 401`.
+- **`send_id`** (optional, *v1.NEXT*): one press stores one text; see [One press, one text](#41-auth) (§4.1).
 - **Content-Type:** `multipart/form-data`.
 - **Form fields:**
   - `photo` (file, required) — single image. Allowed mime types: `image/jpeg`, `image/png`, `image/webp`, `image/gif`. Hard size cap: 5 MB. Mime is sniffed via `wp_check_filetype_and_ext` (the browser-supplied Content-Type is not trusted).
@@ -5533,6 +5546,7 @@ JSON counterpart to `POST /posts/photo`. Wraps PeepSo's existing giphy plugin �
 Create a GIF post on the viewer's own wall. Single GIF per post; optional caption.
 
 - **Auth:** required. Anonymous → `bcc_unauthorized 401`.
+- **`send_id`** (optional, *v1.NEXT*): one press stores one text; see [One press, one text](#41-auth) (§4.1).
 - **Content-Type:** `application/json`.
 - **JSON body:**
   - `url` (string, required) — Giphy CDN URL. Server-side validation requires the URL contain the substring `giphy.com` (matches PeepSo's own check at `peepso/classes/giphy.php`).
@@ -5933,6 +5947,7 @@ Start a new 1-on-1 conversation OR append to an existing 1-on-1 with the same re
 Addresses EITHER a user (`recipient_id`) OR a validator page (`page_id`) — mutually exclusive, exactly one required.
 
 - **Auth:** required.
+- **`send_id`** (optional, *v1.NEXT*): one press stores one text; see [One press, one text](#41-auth) (§4.1).
 - **Body:** `{ "recipient_id": 25, "body": "hey, what's up?" }` **XOR** `{ "page_id": 8821, "body": "are you taking delegations?" }`
 - **Response 200 (user-addressed, or a validator claimed by a verified operator):**
   ```json
@@ -6070,6 +6085,7 @@ When a member deletes their account, the text of their messages is erased. The e
 Append a message to an existing conversation.
 
 - **Auth:** required + viewer must be a participant.
+- **`send_id`** (optional, *v1.NEXT*): one press stores one text; see [One press, one text](#41-auth) (§4.1).
 - **Body:** `{ "body": "..." }`
 - **Response 200:**
   ```json
@@ -7521,6 +7537,7 @@ The umbrella composer-create endpoint plus the reaction writer, the §D6 crypto-
 Create a post. The `kind` discriminator routes to one of three writers (`status` / `review` / `blog`). Auth checked in-handler (anonymous → `bcc_unauthorized 401`).
 
 - **Auth:** required. Anonymous → `bcc_unauthorized 401`.
+- **`send_id`** (optional, *v1.NEXT*): one press stores one text; see [One press, one text](#41-auth) (§4.1).
 - **Content-Type:** `application/json`.
 - **Body (common):** `kind` (string, optional, default `status`) ∈ `status|review|blog` (`sanitize_key`) · `content` (string, **required**) — kind-dependent (PeepSo's `add_post` owns escaping; not `wp_kses`'d at the REST layer).
 - **Body (`kind=status`):** `group_id` (int, optional, > 0 — §4.7.6 group-scope; viewer must be an active member, validated before throttle) · `visibility` (string, optional, default `members_only`) ∈ `members_only|public_group|public_all` (only meaningful when `group_id > 0`; unrecognized clamps to `members_only`; stored `_bcc_post_visibility`; **`public_all` is authorization-gated — see the §4.14 `visibility` rule: open → any posting member, closed/secret → owner/admin or opted-in members, else `bcc_permission_denied 403`**) · `hall_feed` (string, optional, default `main`) ∈ `main|ranked` *(v1.62 — Rank Phase 7, spec §21.3; status kind only)* — Hall feed-channel selector: `ranked` targets the Hall's second feed and is only valid when `group_id` targets a **Hall** (`ranked` with no group or a non-Hall group → `bcc_invalid_request 400` "Only Halls have a ranked feed."); anything except the literal `ranked` clamps to `main` (defense in depth — a malformed value posts to the main channel it was always allowed to post to). The write gate is `can('post_ranked_hall_feed')` (Journeyman+ AND Neutral+ AND not suspended AND not in §14.2 recovery), checked **after** membership so a Hall member below Journeyman gets the honest capability denial (`bcc_forbidden 403`, reason in `error.data.reason` ∈ `suspended|new_member|below_journeyman|below_neutral|in_recovery`), not a shape error. A ranked post is stamped `_bcc_ranked_feed = '1'` post-meta (main-channel posts carry no marker) · content 1–500 chars.
@@ -8330,6 +8347,7 @@ Auth **operator**. Creates an announcement under one of the three write verbs (�
 | `body` | string | no | ≤ 20000 characters; Markdown source |
 | `publish_at` | string | with `schedule` only | `Y-m-d H:i:s` UTC, **strictly future**. ⚠ Sending it with any other verb is `400 bcc_invalid_request`, not silently ignored. ⚠⚠ `schedule` writes **no publication-authorization marker** — arm C writes it at promotion (§4.32.17). |
 | `comments_enabled` | boolean | no | Per-announcement discussion switch (§4.32.7). ⚠⚠ **Omitting it is not the same as sending `true`.** The meta key is written ONLY when the field is supplied, because every reader treats an ABSENT key as **enabled** — §4.32.7 makes discussion the default. Writing a default would give every row a stored preference nobody expressed. |
+| `send_id` | string | no | *(v1.NEXT)* one press stores one text; see [One press, one text](#41-auth) (§4.1) |
 
 - **Success:** `201` with `{ id, state, capabilities }`. `capabilities` comes from the owner-scope producer (§4.32.11); there is no public capability producer.
 - **Cache:** `Cache-Control: private, no-store` · `Vary: Authorization, Cookie`
@@ -8886,6 +8904,7 @@ Auth **member in good standing** (§4.32.7).
 |---|---|---|---|
 | `body` | string | yes | plain text, 1–2000 chars after normalisation, valid UTF-8, normalised line endings |
 | `parent_id` | int | — | ⚠⚠ **Sending it at all is `400 replies_not_supported`**, including `0`. v1 comments are flat; answering `201` would tell a client its reply had been threaded. |
+| `send_id` | string | no | *(v1.NEXT)* one press stores one text; see [One press, one text](#41-auth) (§4.1) |
 
 - **Success:** `201` with the created comment in the §4.32.14 shape.
 - **Errors:** `403 bcc_forbidden` + `reason_code` · `404 bcc_not_found` (feature off, or the
@@ -11008,6 +11027,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-25 — additive — one press of "send" stores one text
+
+Ships with bcc-trust #1194.
+
+- **Optional `send_id`** in the body of the eight routes that store a text; the list and the rule are in §4.1, "One press, one text".
+- **A repeat with the same `send_id` and content** gets the first answer for 10 minutes, and nothing is stored a second time.
+- **`503` `bcc_unavailable`** on these routes can now also mean that the first request is still running: repeat with the same `send_id`.
+- **Clients:** may ignore this. A request without `send_id` works as before.
 
 ### v1.344 — 2026-12-25 — behaviour change — a write waits when the account status can't be read
 

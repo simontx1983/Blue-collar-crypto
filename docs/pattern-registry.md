@@ -1078,6 +1078,14 @@ signal + an async fan-out; everything else relies on storage
 guarantees. Do not add per-route Idempotency-Key handling without
 a clear reason that storage-layer guarantees can't satisfy.
 
+**Documented gap: texts a member sends.** Posts, comments and messages are
+PeepSo's rows, and the same text sent twice on purpose is allowed, so no
+UNIQUE key can tell a repeat from a second text. The canonical answer is
+`BCC\Trust\Core\Support\SendOnce` (bcc-trust): the client marks each press
+with a `send_id`, and a repeat gets the first answer. A new route that stores
+a member's text joins `SendOnce::ROUTES`; it does not get a mechanism of its
+own.
+
 **4. Retention belongs to `archiveBatch()`, not standalone DELETE.**
 The bcc_trust_activity / bcc_trust_audit_log table is bounded by
 `AuditLogRepository::archiveBatch(5000)` invoked from
@@ -1156,7 +1164,7 @@ remaining trail.
 ### Explicitly forbidden additions
 
 - Per-route Idempotency-Key handling without a documented
-  storage-guarantee gap.
+  storage-guarantee gap. For a member's texts use `SendOnce::ROUTES`.
 - New rate-limit primitives. `BCC\Core\Security\Throttle::allow` is
   the canonical gate.
 - A standalone audit-log purge cron alongside `archiveBatch`.
