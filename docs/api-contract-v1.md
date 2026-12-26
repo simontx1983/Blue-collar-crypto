@@ -10595,7 +10595,7 @@ type TeamPagination = { next_cursor: string | null; has_more: boolean };
 #### `GET /bcc/v1/me/validator-pages/:pageId/team`
 
 - **Response 200:** `TeamResponse`.
-- **Authority:** an eligible, resolved owner or an active administrator/representative. A nonmember or pending-only invitee receives `403`; unreadable authority, settings, roster or required references fail the whole read, never grant a role or fabricate an empty roster. The internal owner role is projected as `viewer.role: "owner"`, with `membership_id` and `show_publicly` both `null`; active team viewers receive their membership values.
+- **Authority:** an eligible, resolved owner or an active administrator/representative. *(v1.NEXT)* **A team belongs to its page's owner:** when the page's last owner goes, every active membership and every invitation that can still be accepted ends with them, and a new owner starts with an empty team. On a page nobody owns there are no team roles. A nonmember or pending-only invitee receives `403`; unreadable authority, settings, roster or required references fail the whole read, never grant a role or fabricate an empty roster. The internal owner role is projected as `viewer.role: "owner"`, with `membership_id` and `show_publicly` both `null`; active team viewers receive their membership values.
 - **Roster:** owner and administrator readers receive active members and nonexpired pending invites; representatives receive active members only. Internal `invited` status becomes `pending`. The canonical team limit is 50; unexpected read saturation fails rather than publishing a partial roster. `needs_reconfirm` is server policy output, not something the client infers from dates or role.
 - **Capabilities:** all eleven power booleans and all action permission triples in `TeamCan` are required. Power booleans come from the canonical live role/settings policy. Actions are read through `.allowed`, never object truthiness; allowed actions have null hint/reason, and role-denied actions have `reason_code: "role_not_allowed"` and null hint. The client must not invent an owner lock or calculate permissions. Both `requires_password_to_invite` booleans are required: administrator invites require the actor's password; representative invites follow the current server policy. A later `422` on `current_password` means the client must ask for it and retry with the supplied credential.
 - **Recovery is required:** an owner receives `available` with the list of currently reversible changes, or `unavailable` with `items: null`. Only an explicit recovery-service unavailable/busy `503` is isolated, after fresh owner authority and eligibility are proven. Recovery authority/conflict refusals and other required-read failures still fail the whole GET. Nonowners receive `not_applicable` with `items: null`, without a recovery-log read. `available` with `items: []` means no eligible changes; `unavailable` never means empty history. Hide Undo controls while unavailable and offer Retry through this same GET; there is no GET preview route or top-level `revertable` field.
@@ -10666,7 +10666,7 @@ For **remove and reconfirm**, action scope is checked before target lookup or pa
 #### `POST /bcc/v1/me/team-invites/:membershipId/accept`
 
 - **Response 200:** `{ membership: TeamMembership }`, now active.
-- Only the invitation's recipient, with live invitation, page and canonical eligibility checks. Another viewer's invitation is `404`; expired or no-longer-pending invitations are conflicts.
+- Only the invitation's recipient, with live invitation, page and canonical eligibility checks. Another viewer's invitation is `404`; expired or no-longer-pending invitations are conflicts. *(v1.NEXT)* So is an invitation to a page nobody owns now: `409` with `reason: "ownership_unresolved"`, and nothing is written. Declining and leaving always work.
 
 #### `POST /bcc/v1/me/team-invites/:membershipId/decline`
 
@@ -11009,6 +11009,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — a page's team ends with its last owner
+
+Ships with the bcc-trust PR of the same name. No new route, field or error code.
+
+- **When a validator page's last owner goes**, however that happens, its administrators, representatives and open invitations end in the same step. While somebody still owns the page, its team stays.
+- **A new owner starts with an empty team**, also when staff link them.
+- **A page nobody owns has no team roles:** the team routes answer `403`, the member's own visibility choice included, and accepting an invitation answers `409` `ownership_unresolved`. Declining and leaving always work.
+- **Clients:** nothing to change; `ownership_unresolved` is already in the list of reasons.
 
 ### v1.346 — 2026-12-25 — behaviour change — a card names its operator to members, by handle
 
