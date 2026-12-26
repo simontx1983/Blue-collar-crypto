@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.347 · 2026-12-26 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.348 · 2026-12-26 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -3384,44 +3384,22 @@ Starts watching a card (= creates a PeepSo follow + `bcc_watch_meta` row).
 - **Body:**
   ```json
   {
-    "card_kind": "validator",
-    "card_id": 1842
+    "target_kind": "validator",
+    "target_id": 1842
   }
   ```
-- **Response 201 (new watch):**
+  `target_kind` is `validator`, `project`, `creator` or `member`; `target_id` is the page's id, or the member's user id.
+- **Response 200** *(corrected in v1.348: this showed a 201 with `watching_size`, `card`, `celebration` and `feed_post`, which the route does not send)*:
   ```json
   {
-    "follow_id": 88123,
-    "watching_size": 39,
-    "already_watching": false,
-    "card": { "...": "summary Card view-model" },
-    "celebration": {
-      "kind": "light",
-      "label": "Now watching Blacksmith Node.",
-      "icon": "watch",
-      "rarity_tint": "legendary"
-    },
-    "feed_post": {
-      "kind": "deferred_batch",
-      "batch_id": "batch_abc456",
-      "estimated_post_at": "2026-04-27T14:38:00Z"
-    }
+    "status": "watched",
+    "item": { "...": "one item as in GET /me/watching, without `card`" }
   }
   ```
-- **Response 200 (already watching — idempotent):**
-  ```json
-  {
-    "follow_id": 88123,
-    "watching_size": 38,
-    "already_watching": true,
-    "card": { "...": "summary Card view-model" },
-    "celebration": null,
-    "feed_post": null
-  }
-  ```
+  `status` is `watched` for a new watch and `already_watching` when the card was in the watchlist already. `item.follow_id` and `item.follow_source` are what `DELETE /me/watching/:follow_id` takes.
 - **Errors:**
-  - `bcc_invalid_request` — bad card kind/id
-  - `bcc_permission_denied` — viewing your own member card and trying to watch yourself
+  - `bcc_invalid_request` (400) — a bad kind or id, or the caller's own member card or page
+  - `bcc_internal_error` (500) — the watch could not be recorded
   - `bcc_forbidden` (403) — the viewer's account is suspended, **or** a block exists between the viewer and the card's owner, in either direction. The block case's message is the generic "You can't watch this account."; it does not say who blocked whom.
   - `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.168)* — `target_kind: member` only: the member's `profile_visibility` does not admit this viewer, or the account is suspended. Checked before anything is written. Page kinds watch a page, not a person: the profile gate does not apply to them; the secret-page rule below does.
   - `bcc_not_found` **404** "Target not found." — no such member, or a page kind whose `target_id` is not a published page. *(since v1.192)* Also a SECRET page (`peepso_page_privacy = 2`) the viewer may not see (its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`): exactly the missing-page answer, checked before anything is written, so nothing is followed and the owner is not notified. *(The missing-target 404 predates v1.192; it was undocumented.)*
@@ -3430,9 +3408,9 @@ Starts watching a card (= creates a PeepSo follow + `bcc_watch_meta` row).
 - **Cache:** `Cache-Control: no-store`
 - **Mapping:**
   - Side effects: PeepSo follow created, `bcc_watch_meta` row inserted, `bcc_card_watched` event emitted (§A3 async — request returns before subscribers run). `bcc_card_watched` is the only event emitted — the legacy `bcc_card_pulled` event was removed per §4.5.1.
-  - `feed_post.kind: "deferred_batch"` always (per §C3 — watches go through the rolling-window aggregator before becoming a feed post). The `estimated_post_at` = the current watch's timestamp + **10 minutes** (every watch resets the inactivity window per §C3). The frontend may show a passive "+1 to your watchlist" without waiting for the feed.
+  - A watch reaches the feed later, through the rolling-window aggregator (§C3: 10 minutes after the last watch). The response says nothing about it.
   - *(since v1.192)* The watch item in the response resolves the followee's page by the same rule as `GET /me/watching`: a SECRET page the viewer may not see is never named.
-  - **Idempotency (`already_watching`):** if the card is already in the viewer's watchlist when this endpoint is called (e.g., user double-clicks Watch, or two tabs race), the server returns `200` with `already_watching: true`, the existing `follow_id`, the current `watching_size` (unchanged), `celebration: null`, and `feed_post: null`. No new row is inserted, no event re-emitted, no double-celebration fired. The frontend uses this signal to skip the dopamine animation on the second call.
+  - **Idempotency (`already_watching`):** if the card is already in the viewer's watchlist when this endpoint is called (e.g., user double-clicks Watch, or two tabs race), the server answers `status: "already_watching"` with the existing item. No new row is inserted and no event is emitted again.
 
 #### `DELETE /bcc/v1/me/watching/:follow_id`
 
@@ -3441,11 +3419,11 @@ Stops watching a card (= PeepSo unfollow).
 - **Auth:** Bearer
 - **Path:** `follow_id` (the PeepSo follow row ID, returned by `GET /me/watching`)
 - **Query:** `source` (optional, `peepso` | `page`; default `peepso`) — which table `follow_id` belongs to. Echo the item's `follow_source`, or the card's `viewer_watch.source` (v1.131). Required for a pre-claim page follow (`page`): the two tables' ids overlap. *(Documented v1.131; the parameter predates it.)*
-- **Response 200:**
+- **Response 200** *(corrected in v1.348: this showed `removed` and `watching_size`, which the route does not send)*:
   ```json
   {
-    "removed": true,
-    "watching_size": 38
+    "status": "unwatched",
+    "follow_id": 88123
   }
   ```
 - **Errors:** `bcc_not_found`, `bcc_unauthorized`, `bcc_rate_limited`
@@ -11020,6 +10998,13 @@ Ships with the bcc-trust PR of the same name. No new route, field or error code.
 - **Both ties count:** a page is tied to its validator by a wallet link or by its own validator id.
 - **One stored answer:** the card, `GET /cards/search`, the ranking bonus and the order of same-name pages all read the stored row.
 - **It follows the claim:** the stored row is refreshed after a claim, after a page changes hands, and after a claim ends. The mark can therefore appear about a minute after a claim, once the page has its new owner. Claims that can't be read leave the stored mark as it is.
+
+### v1.348 — 2026-12-26 — correction, no behaviour change — the answers to watch and unwatch
+
+§4.5 showed answers these two routes do not send. The server and the website already agree on what stands there now.
+
+- **`DELETE /me/watching/:follow_id`** answers `{ status: "unwatched", follow_id }`, not `{ removed, watching_size }`.
+- **`POST /me/watching/watch`** takes `target_kind` and `target_id`, and answers 200 `{ status: "watched" | "already_watching", item }`. Watching yourself is refused with 400 `bcc_invalid_request`.
 - **Clients:** nothing to change.
 
 ### v1.347 — 2026-12-26 — behaviour change — a page's number of watchers
