@@ -24,7 +24,7 @@ Path prefixes: `core:`, `trust:` and `search:` mean the plugin repos; `fe:` mean
 - **Password rules:** at least 8 characters everywhere, and breached passwords are refused.
 - **Captcha:** a Turnstile step-up appears only after repeated failures. It is configuration-driven and off until keys exist.
 - **Account changes:** changing email, changing password or deleting the account needs the current password **or** a wallet signature bound to that purpose.
-- **Suspended members** can sign in **read-only**. The only change they may make is their password.
+- **Suspended members** can sign in **read-only**. They may still change their password, who can see their profile and who can message them. They can't post, comment, write messages or change any text or picture.
 
 Contract: §1 (auth), §4.1 (wallet auth), §4.24 (wallets and recovery).
 
