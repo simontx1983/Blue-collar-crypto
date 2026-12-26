@@ -11016,7 +11016,7 @@ Ships with the bcc-trust PR of the same name. No new route, field or error code.
 
 - **When a validator page's last owner goes**, however that happens, its administrators, representatives and open invitations end in the same step. While somebody still owns the page, its team stays.
 - **A new owner starts with an empty team**, also when staff link them.
-- **A page nobody owns has no team roles:** the team routes answer `403`, and accepting an invitation answers `409` `ownership_unresolved`. Declining and leaving always work.
+- **A page nobody owns has no team roles:** the team routes answer `403`, the member's own visibility choice included, and accepting an invitation answers `409` `ownership_unresolved`. Declining and leaving always work.
 - **Clients:** nothing to change; `ownership_unresolved` is already in the list of reasons.
 
 ### v1.346 — 2026-12-25 — behaviour change — a card names its operator to members, by handle
