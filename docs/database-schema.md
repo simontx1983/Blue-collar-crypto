@@ -938,7 +938,7 @@ Denormalized page read model for discovery/search reads (updated via score/vote/
 - follower_count · int unsigned · NO · K
 - page_type · varchar(50) · NO · K
 - is_verified · tinyint(1) · NO · K
-- has_verified_claim · tinyint(1) · NO · K — 1 when the page has a primary verified on-chain claim (`ClaimRepository::getPrimaryClaimsByPageIds`). Feeds the claim-verified term of the discovery ranking score (`ScoreReadService::computeRankingScore`, filter `bcc_rank_claim_verified_bonus`)
+- has_verified_claim · tinyint(1) · NO · K — 1 when somebody holds a verified owner claim on what the page stands for, tied by a wallet link or by the page's own validator id (`PageReadModelRepository::pagesWithVerifiedClaim`). Feeds the claim-verified term of the discovery ranking score (`ScoreReadService::computeRankingScore`, filter `bcc_rank_claim_verified_bonus`)
 - positive_score / negative_score / onchain_bonus · decimal(5,2) · NO
 - attestation_bonus · decimal(10,2) · NO — mirror of `wp_bcc_trust_page_scores.attestation_bonus`. The former `endorsement_bonus` was dropped by `includes/database/drop-endorsement-bonus.php`
 - github_username · varchar(100) · YES; github_followers · int unsigned · NO
