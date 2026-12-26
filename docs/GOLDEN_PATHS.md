@@ -953,7 +953,7 @@ wp cron event list --fields=hook,next_run_relative,recurrence
 
 | Event | Recurrence | Notes |
 |---|---|---|
-| `bcc_trust_daily_cleanup` | daily | Audit-log retention via archiveBatch |
+| `bcc_trust_daily_cleanup` | daily | Audit-log retention: archiveBatch after 90 days, applyRetention after 12 months |
 | `bcc_trust_process_recalculations` | bcc_five_minutes | Read-model recalc |
 | `bcc_trust_hourly_recalc` | hourly | Read-model safety net (page-score recalc sweep) |
 | `bcc_search_ensure_ft_index` | hourly | FT index self-heal |

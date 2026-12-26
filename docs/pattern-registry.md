@@ -1078,17 +1078,29 @@ signal + an async fan-out; everything else relies on storage
 guarantees. Do not add per-route Idempotency-Key handling without
 a clear reason that storage-layer guarantees can't satisfy.
 
-**4. Retention belongs to `archiveBatch()`, not standalone DELETE.**
-The bcc_trust_activity / bcc_trust_audit_log table is bounded by
-`AuditLogRepository::archiveBatch(5000)` invoked from
-`UserLifecycleService::archiveActivity` inside
-`CronService::dailyCleanup` (line 74). **Do not add a standalone
-`AuditLogger::cleanOldLogs()` call to the cron path** — it will
-preempt the archive INSERT and the archive table will silently
-stay empty (see commit `eed5d4f`'s message for the historical
-regression). The retained method on `AuditLogger` exists for any
-future direct-purge caller; if you need one, audit your assumption
-first.
+**4. Retention has two steps, both in `CronService::dailyCleanup`.**
+- After 90 days a row moves from bcc_trust_activity to
+  bcc_trust_activity_archive:
+  `AuditLogRepository::archiveBatch(5000)`, through
+  `UserLifecycleService::archiveActivity`.
+- After 12 months (`BCC_TRUST_CLEANUP_ACTIVITY_MONTHS`), counted from
+  its own `created_at`, `AuditLogRepository::applyRetention()` deals
+  with it in both tables. Records of staff actions, page owners, votes
+  and disputes stay, with `ip_address` set to NULL. Every other row is
+  deleted for good. Bounded batches; `null` and an error line when a
+  statement failed. Where the Privacy page names this number, change
+  the two together.
+
+**A new audit action needs a decision: kept or deleted.** Staff actions
+start with `admin_` and are kept. Any other action goes either into
+`AuditLogRepository::KEPT_ACTIONS` or onto the list of deleted ones in
+`AuditLogRetentionListTest`, which fails until it is on one of them. An
+action on no list is deleted.
+
+**Never add a DELETE with a limit shorter than the archive's 90 days** —
+it would preempt the archive INSERT and the archive table would
+silently stay empty (see commit `eed5d4f`'s message for the historical
+regression).
 
 ### Observability hook
 
@@ -1159,7 +1171,7 @@ remaining trail.
   storage-guarantee gap.
 - New rate-limit primitives. `BCC\Core\Security\Throttle::allow` is
   the canonical gate.
-- A standalone audit-log purge cron alongside `archiveBatch`.
+- A third audit-log purge beside `archiveBatch` and `applyRetention`.
 - Auditing every read path. Audit is for **state transitions**, not
   request volume.
 
