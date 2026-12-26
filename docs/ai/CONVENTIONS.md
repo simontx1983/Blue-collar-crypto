@@ -22,6 +22,7 @@ These were previously written only in the gitignored `bcc-trust/CLAUDE.md`, so a
 3. **No queries in templates.** Templates receive data from controllers or services.
 4. **Bounded queries.** Every `SELECT` has a `LIMIT`, a unique-key filter, a bounded `IN ()`, or is an aggregate.
 5. **Cache invalidation by generation counters.** Write paths increment a generation counter, and read paths key their cache by it.
+   - **No lock or limit relies on the cache alone.** A lock is `BCC\Core\DB\AdvisoryLock`. A limit is `BCC\Core\Security\Throttle::allow()`, which counts in the database through bcc-trust's `RateLimiter`.
 6. **PHPStan level 8, with no `@var` or `assert()` overrides.** Fix the types; don't suppress them.
 7. **No named parameters in cross-plugin calls.** Pass arguments positionally, to keep compiled autoloads stable under composer dump.
 8. **No user-facing UI in PHP.** PHP returns arrays, DTOs or JSON over REST. No shortcodes, no block types, no `templates/`, and no echoed HTML in services or controllers.
