@@ -2623,16 +2623,17 @@ Silent-refresh seam: exchanges a recently-expired (or near-expiry) Bearer JWT fo
 - **Every other write** *(v1.344)* gives the same `503` `bcc_unavailable` "We could not confirm your account status. Please try again in a moment." when the state cannot be read. Nothing was written: keep what the member typed and let them try again. An unreadable state is never remembered, so the next request asks again. What is allowed while suspended (the list above) keeps working.
 - Anonymous requests and reads (GET/HEAD/OPTIONS) are never gated.
 
-**One press, one text (`send_id`, v1.NEXT).** Eight routes that store a text take an optional `send_id` in the body. It marks one press of "send", so a request that arrives twice stores the text once.
+**One press, one text (`send_id`, v1.NEXT).** Nine routes that store a text take an optional `send_id` in the body. It marks one press of "send", so a request that arrives twice stores the text once.
 
-- **Routes:** `POST /posts`, `POST /posts/photo`, `POST /posts/gif`, `POST /posts/:feed_id/comments`, `POST /me/conversations`, `POST /me/conversations/{id}/messages`, `POST /validators/:pageId/announcements`, `POST /announcements/:id/comments`.
+- **Routes:** `POST /posts`, `POST /posts/photo`, `POST /posts/gif`, `POST /feed/:id/quote`, `POST /posts/:feed_id/comments`, `POST /me/conversations`, `POST /me/conversations/{id}/messages`, `POST /validators/:pageId/announcements`, `POST /announcements/:id/comments`.
 - **Form:** 32 characters, `0`-`9` and `a`-`f` in lower case, random. A value of any other form counts as none: the text is still sent, without this protection. No error is returned for it.
 - **Client rule:** make a new `send_id` for every press. Send the same one again only when repeating that same press after no answer or any `5xx`. The same text pressed twice has two marks and is stored twice.
 - **A repeat** is the same member, route, `send_id` and content, a photo by its bytes. It gets the first request's status and body for **10 minutes** and stores nothing. If the first request is still running, the repeat waits up to 5 seconds for it, so clients should allow at least 10 seconds before giving up.
 - **Still busy after that:** `503` `bcc_unavailable` "We could not complete this right now. Please try again." Repeat with the **same** `send_id`.
 - **Only a success is remembered.** After a refusal or an error the next try runs normally.
 - **Different content with the same `send_id`** is another text and is stored. For a comment with a photo, repeat with the same `attachment_id`.
-- Sign-in, the write gate above and the route's permission check run first, on every request.
+- **Limit:** 30 marked requests per member and minute, repeats included, on top of each route's own limit. Beyond it: `429` `bcc_rate_limited`, nothing stored. Repeat with the same `send_id`.
+- **Sign-in and the write gate above** are checked on every request. What a route checks itself is checked once per text: a repeat stores nothing and only gives the member their own answer again.
 
 #### `POST /bcc/v1/auth/logout`
 
@@ -7849,6 +7850,7 @@ Refused when either half fails:
 
 - **Auth:** required (in-handler). Anonymous → `bcc_unauthorized 401`.
 - **Path:** `id` (int — raw activity id, same as `GET /feed/:id`). May be the original or any repost of it.
+- **`send_id`** (optional, *v1.NEXT*, `POST /quote` only): one press stores one text; see [One press, one text](#41-auth) (§4.1).
 - **Rate limit:** `/repost` 15/min/user (key `repost`, shared across add/remove). Tighter than `/stoke`'s 60 because each call CREATES A POST — the abuse shape is wall flooding, not tap-spam on one card. ⚠ `/quote` uses the **status-post** limits instead (key `quote_<user id>`, currently **5 per 120s**), because a quote IS a status post — and because the once-only rule does not apply to quotes, that throttle is the only limit on their volume. Expect `bcc_rate_limited` sooner from `/quote` than from `/repost`; that is deliberate.
 - **Response 200 (both verbs):**
   - `root_feed_id` (string) — `feed_<root act_id>`, the post the count belongs to
@@ -11032,9 +11034,10 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 Ships with bcc-trust #1194.
 
-- **Optional `send_id`** in the body of the eight routes that store a text; the list and the rule are in §4.1, "One press, one text".
+- **Optional `send_id`** in the body of the nine routes that store a text; the list and the rule are in §4.1, "One press, one text".
 - **A repeat with the same `send_id` and content** gets the first answer for 10 minutes, and nothing is stored a second time.
 - **`503` `bcc_unavailable`** on these routes can now also mean that the first request is still running: repeat with the same `send_id`.
+- **`429` `bcc_rate_limited`** for more than 30 marked requests per member and minute.
 - **Clients:** may ignore this. A request without `send_id` works as before.
 
 ### v1.344 — 2026-12-25 — behaviour change — a write waits when the account status can't be read
