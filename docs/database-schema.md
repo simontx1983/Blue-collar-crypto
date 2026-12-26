@@ -1855,7 +1855,7 @@ Entity claims (incl. page claims via entity_type='page' — absorbed bcc_page_cl
 - created_at · datetime · NO
 - recovery_pending · tinyint(1) · NO · K
 - verification_method · varchar(32) · NO · default `wallet` — how the claim was proven: `wallet` (a linked wallet matched on-chain; every row before this column), `siws` / `solana_identity` (key proofs) or `staff` (approved by staff). Wallet-keyed paths (unlink revoke + purge, the re-verify sweep) act on `wallet` rows only.
-- verified_by · bigint unsigned · YES — the staff user who approved a `staff` claim. A `staff` claim stores no wallet: `wallet_address` '' and `chain_id` 0 (the columns stay NOT NULL).
+- verified_by · bigint unsigned · YES — the staff user who approved a `staff` claim. Two kinds of row store no wallet, `wallet_address` '' and `chain_id` 0 (the columns stay NOT NULL): a `staff` claim, and the ended (`revoked`) owner row of a member whose wallet is removed while they are still the page's author. That row stays until they are not the author any more, or their account goes; it lets the page ownership job free the page, and counts for nothing else.
 - invited_by · bigint unsigned · YES — page team rows: who invited the member
 - invite_expires_at · datetime · YES — page team rows: when a pending invite lapses
 - accepted_at · datetime · YES — page team rows: when the member accepted
