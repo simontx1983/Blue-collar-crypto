@@ -2625,6 +2625,7 @@ Silent-refresh seam: exchanges a recently-expired (or near-expiry) Bearer JWT fo
 - **Account-identity writes** (`PATCH /me/account/email`, `POST /me/account/email/verify`, the recovery email and its verify step, `POST /auth/wallet-link`, `DELETE /me/account`): refused while suspended (`403` `account_suspended`). When the suspension state **cannot be read**, they answer `503` `bcc_unavailable` ("try again").
 - **Every other write** *(v1.344)* gives the same `503` `bcc_unavailable` "We could not confirm your account status. Please try again in a moment." when the state cannot be read. Nothing was written: keep what the member typed and let them try again. An unreadable state is never remembered, so the next request asks again. What is allowed while suspended (the list above) keeps working.
 - Anonymous requests and reads (GET/HEAD/OPTIONS) are never gated.
+- **Reading their own account** *(v1.NEXT)*: a suspended member can read their wallets (`GET /wallets`), their X and GitHub status (`GET /x/status`, `GET /github/status`) and their security activity (`GET /me/account-activity`). `GET /x/auth` and `GET /github/auth` start a connection, so their own check refuses a suspended member (`403` `rest_forbidden`).
 
 #### `POST /bcc/v1/auth/logout`
 
@@ -6706,11 +6707,11 @@ In-app counterpart to the `AccountSecurityMailer` out-of-band email channel (`pr
 - **`GET /me/account-activity`** — the user's own audit timeline, filtered server-side to the six credential-class events that AccountSecurityMailer also emails on. The 1:1 correspondence is load-bearing: the in-app timeline lets the user cross-check an email alert against an authenticated view of their own account history. A hijacked-session attacker who reads in-app rows can't suppress the email; an attacker who suppresses email can't hide the in-app row.
 - **`POST /auth/logout-everywhere`** — destructive credential mutation. Bumps the user's `bcc_token_version` user_meta via `JwtToken::revokeAllForUser`, invalidating every outstanding JWT (including the request's own bearer) on next decode. *(Since v1.253)* also ends every WordPress cookie session and deletes every application password of the user. Writes a `sessions_revoked_all` audit row and fires the AccountSecurityMailer confirmation email BEFORE the response is sent.
 
-Both surfaces require Bearer JWT; suspended accounts → `bcc_forbidden 403`. Standard envelope per §1.4 / §1.5.
+Both surfaces require Bearer JWT, and both are open to a suspended member *(the timeline since v1.NEXT)*. Standard envelope per §1.4 / §1.5.
 
 #### `GET /bcc/v1/me/account-activity`
 
-- **Auth:** required (401 anonymous, 403 suspended). Self-only by construction — the controller filters on `get_current_user_id()`; the repository's bounded query keys on `user_id`. No admin override.
+- **Auth:** required (401 anonymous). A suspended member reads it too *(v1.NEXT)*. Self-only by construction — the controller filters on `get_current_user_id()`; the repository's bounded query keys on `user_id`. No admin override.
 - **Query:**
   - `page` (integer, optional, default 1, min 1).
   - `per_page` (integer, optional, default 20, min 1, max 50).
@@ -6740,7 +6741,6 @@ Both surfaces require Bearer JWT; suspended accounts → `bcc_forbidden 403`. St
   - `target_type` + `target_id` are kept for future enrichment surfaces; V1 the UI doesn't display them.
 - **Errors:**
   - `bcc_unauthorized 401` — anonymous.
-  - `bcc_forbidden 403` — suspended.
   - `bcc_rate_limited 429` — 30/60/user (`me_account_activity` bucket).
 - **Rate limit:** 30/60/user. Per-user (not per-IP) — this is an authed read of the user's own data; an attacker scraping their own audit log is bounded by the bucket without inadvertently locking out legitimate cross-tab fetches.
 - **Cache:** `no-store`. Per-user state.
@@ -6793,7 +6793,7 @@ Wallet `address_short` formatting follows §1.7. All write paths fire the `Accou
 
 Returns the current user's linked wallets.
 
-- **Auth:** required. Suspended accounts → `bcc_forbidden 403`.
+- **Auth:** required (401 signed out). A suspended member reads their own list too *(v1.NEXT)*: the password form needs `recovery.has_password`, and changing the password is allowed while suspended. Removing a wallet stays refused.
 - **Response 200:**
   ```json
   {
@@ -6948,7 +6948,7 @@ Finish a GitHub link after the provider redirect. The callback (below) parks the
 
 Per-user GitHub connection status.
 
-- **Auth:** Bearer **required**
+- **Auth:** Bearer **required** (401 signed out). A suspended member reads their own status too *(v1.NEXT)*; connecting, disconnecting and every other change stay refused, `GET /github/auth` included: it starts a connection.
 - **Response 200:** discriminated on `connected`: disconnected `{ "success": true, "data": { "connected": false } }`; connected `{ "success": true, "data": { "connected": true, "username": string, "verified_at": string|null, "last_synced": string|null, "followers": int, "repos": int, "orgs": int } }`
 - **Errors:** `bcc_internal` (500)
 - **Cache:** none (per-user identity state; treat as private/no-store)
@@ -7012,7 +7012,7 @@ Finish an X link after the provider redirect. Identical to `POST /github/complet
 
 Per-user X connection status (narrower than GitHub — no follower/repo counts).
 
-- **Auth:** Bearer **required**
+- **Auth:** Bearer **required** (401 signed out). A suspended member reads their own status too *(v1.NEXT)*; connecting, disconnecting and every other change stay refused, `GET /x/auth` included: it starts a connection.
 - **Response 200:** disconnected `{ "success": true, "data": { "connected": false } }`; connected `{ "success": true, "data": { "connected": true, "username": string, "verified_at": string|null, "last_synced": string|null } }`
 - **Errors:** `bcc_internal` (500)
 - **Mapping:** `XController::getStatus` (route `XController.php:48`) → `XVerificationService::getStatus`. FE `oauth-endpoints.ts:getXStatus`.
@@ -10993,6 +10993,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change, no shape change — a suspended member can read their own wallets, connections and security activity
+
+Ships with the bcc-trust PR of the same name.
+
+- **`GET /wallets`** (§4.24), **`GET /x/status`**, **`GET /github/status`** and **`GET /me/account-activity`** (§4.23) answer a suspended member with their own data, the same as before the suspension. A member banned in PeepSo counts as suspended here too. Signed out they still answer `401`.
+- **Nothing they can change is opened:** removing a wallet, disconnecting, refreshing and `GET /x/auth` / `GET /github/auth`, which start a connection, stay refused.
+- **Clients:** these four no longer answer `403` for a suspension. After a refused change, show that the account is suspended (`error.data.reason_code: "account_suspended"`).
 
 ### v1.349 — 2026-12-26 — correction, no behaviour change — watch and unwatch errors, what a Hall's `collection_count` counts, and the refresh limit
 
