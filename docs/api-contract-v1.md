@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.346 · 2026-12-25 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.347 · 2026-12-26 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1388,7 +1388,7 @@ V1 emits a single shared stat shape for all entity card kinds. On-chain–derive
 ]
 ```
 
-*(v1.NEXT)* `followers` is how many people watch the page: the people who follow its owner, or, while the page has no owner, the people who watch the page itself. It is **absent** for every viewer when the owner's `follower_count_hidden` is on, or when that setting can't be read; a `0` means that nobody watches. A page with a hidden number counts as 0 in `sort=followers`. The number is stored and counted again shortly after a watch or an unwatch (about a minute). The owner's `profile_visibility` does not change it; the list of watchers does answer to that setting (Watchers tab, v1.116). The page search (`GET /search`, §4.9) answers `followers` from the stored number: there a hidden number reads `0`, a little after the owner hides it.
+*(v1.347)* `followers` is how many people watch the page: the people who follow its owner, or, while the page has no owner, the people who watch the page itself. It is **absent** for every viewer when the owner's `follower_count_hidden` is on, or when that setting can't be read; a `0` means that nobody watches. A page with a hidden number counts as 0 in `sort=followers`. The number is stored and counted again shortly after a watch or an unwatch (about a minute). The owner's `profile_visibility` does not change it; the list of watchers does answer to that setting (Watchers tab, v1.116). The page search (`GET /search`, §4.9) answers `followers` from the stored number: there a hidden number reads `0`, a little after the owner hides it.
 
 **3.2.2 Member card stats — V1:**
 
@@ -11012,7 +11012,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-25 — behaviour change — a page's number of watchers
+### v1.347 — 2026-12-26 — behaviour change — a page's number of watchers
 
 Ships with bcc-trust #1180. No new route, field or error code. The rule is in §3.2.1.
 
