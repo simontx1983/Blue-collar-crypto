@@ -6688,7 +6688,7 @@ Anonymous-readable per §J trust-graph doctrine: attestation data is public-by-d
       "page_id": 4521,
       "page_title": "Validator name or page title",
       "page_url": "https://site/p/some-page",
-      "avatar_url": "https://… (page-owner avatar; empty string if unresolvable)",
+      "avatar_url": "https://… (the page's own picture, or the member's for a vouch for a member; empty string if there is none)",
       "trust_score": 67,
       "tier": "trusted",
       "weight": 1.25,
@@ -6701,6 +6701,7 @@ Anonymous-readable per §J trust-graph doctrine: attestation data is public-by-d
   ```
   - `created_at` is MySQL UTC datetime (`YYYY-MM-DD HH:MM:SS`); frontend normalizes at the boundary via `formatRelativeTime`.
   - `total` is the count of `items` actually returned (not a paginated grand total).
+  - `avatar_url` *(v1.NEXT)*: for a page it is the picture on the page's own card (its upload, then its operator branding, then its imported logo), never its owner's profile picture. For a member it is the member's own.
   - `tier` is the *current* reputation tier of the endorsed page, snapshotted from `bcc_page_read_model` at request time — not the tier at the moment of endorsement.
   - `trust_score` may be `null` when the page has no read-model row (e.g., a stub created by claim flow before the first scoring tick). Frontend should not display the score per the §J anti-leaderboard posture; it's exposed for non-UI consumers.
 - **Errors:**
@@ -7235,6 +7236,7 @@ The feed highlight strip — "what to care about RIGHT NOW" (§O2 / §O2.1). Rea
   ```
   - `items` — 0–3 entries in strict §O2.1 slot order (negative → positive → external); empty slots collapse.
   - `slot` — string ∈ `negative | positive | external`. `category` — per-slot signal key. `title`/`body` are server-rendered §A2 strings. `cta` — `{ label, href }`.
+  - `cta.href` of an `external` item *(v1.NEXT)* is the frontend route of the page it is about (`/v/:slug`, `/p/:slug` or `/c/:slug`), never its owner's profile; `/` when the page has no route.
 - **V1.0/V1.5 reality:** POSITIVE + EXTERNAL slot scorers are live; NEGATIVE is a production stub (returns `null`). `BCC_HIGHLIGHTS_DEMO` (never defined in prod) returns contract-shaped placeholders.
 - **Errors:** `bcc_unauthorized` 401
 - **Cache:** `Cache-Control: private, no-store`
@@ -11009,6 +11011,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — a page shows its own picture and link
+
+Ships with the bcc-trust PR "a page shows its own picture and link, not its owner's". No new route, field, type or error code.
+
+- **`GET /users/:handle/endorsements`:** `avatar_url` of a vouched-for page is the picture on the page's own card, `""` when it has none. A vouch for a member keeps the member's picture.
+- **`GET /me/highlights`:** `cta.href` of an `external` item is the page's own route.
+- **Why:** a page and the member who runs it are two separate things. The rule is the same for every page and every viewer.
+- **Clients:** nothing to change. Keep the fallback for an empty `avatar_url`; it is more common now.
 
 ### v1.346 — 2026-12-25 — behaviour change — a card names its operator to members, by handle
 
