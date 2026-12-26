@@ -440,6 +440,8 @@ The single most important shared type. Encodes §N7 (always visible, disabled wi
   - **Info-leak shield:** a mutual block and a recipient with DMs turned off emit the **byte-identical** `{ allowed: false, unlock_hint: null, reason_code: "messaging_unavailable" }`. Clients must not attempt to distinguish them, and the server never does on the wire (this mirrors the §4.19 404 shield on the write path).
 - **`can_claim` (v1.136, F-301; page cards only):** may this viewer claim the page? `{ allowed: true }` for a signed-in member in good standing. Otherwise `reason_code` is `suspended` ("Your account is suspended, so you cannot claim pages."), `signin_required` ("Sign in to claim this page.") or `not_applicable` (no `claim_target`: already claimed, or nothing to claim; no hint, hide). **v1.221 (F-515):** `not_claimable` when `claim_target.claimable` is `false`; its `unlock_hint` is `claim_target.unclaimable_hint`. It is checked FIRST (a fact about the page, whoever is asking), so it wins over `signin_required` and `suspended`. Render the claim callout from this, not from `claim_target` alone. The claim itself (wallet proof, page binding) is still decided by `POST /pages/:id/claim`. Member and community cards do not carry the key.
 - **`can_vouch` · `can_stand_behind` · `can_report` on an UNCLAIMED page card (v1.102):** a validator, project or creator page nobody has claimed (no owner yet) emits `{ allowed: false, unlock_hint: null, reason_code: "unclaimed" }` for all three, for **every** viewer, anonymous included (not "Sign in to …": signing in would not unlock it). Clients **omit** the three slots (§N7 structural carve-out) and may show Message in their place; `can_message` and `can_watch` are unaffected. This mirrors the write path: `POST /me/attestations` already refuses such a target with `bcc_not_found` 404 "Target not found.", unchanged. On a claimed page, and on member cards, the three keep their existing shapes, with `reason_code: null`.
+- **`can_review` on an UNCLAIMED validator card (v1.NEXT):** a validator page nobody has claimed emits `{ allowed: false, unlock_hint: null, reason_code: "unclaimed" }` for **every** viewer, anonymous included, by the same condition as the three entries above. It says what the write path does: `POST /posts` with `kind=review` stores no review for a page without an owner. Reviews that exist stay readable, `viewer_has_reviewed` is unaffected, and their authors can still remove them. Project and creator cards nobody has claimed are unchanged.
+- **`can_review` on the viewer's OWN page (v1.NEXT):** on a validator, project or creator card the viewer owns, `can_review` is `{ allowed: false, unlock_hint: "You can't review your own page.", reason_code: "self_action_blocked" }`, the code `can_endorse` already uses there. Order when several apply: `unclaimed`, then `self_action_blocked`, then the member's own state (`feature_locked`, `unavailable`). Of these refusals only `unclaimed` has a null `unlock_hint`. A member's own card is unchanged (`self_action_blocked`, no hint).
 - When `allowed: true`, `unlock_hint` is `null` (not omitted — explicit `null` so client typing is uniform).
 - When a gate is **structurally impossible** for this viewer (e.g., viewing your own card → `can_watch: false`, you can't follow yourself), `unlock_hint` is `null` and the frontend hides the action UI per §N7's "structurally impossible" carve-out (the always-visible rule applies to *gates a viewer could resolve*, not to nonsensical actions).
 
@@ -11011,6 +11013,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-26 — behaviour change — who can review a page
+
+Ships with bcc-trust #1207. No new route, field or error code.
+
+- **§3.2 validator cards:** `can_review` is `{ allowed: false, unlock_hint: null, reason_code: "unclaimed" }` for every viewer while nobody has claimed the page.
+- **§3.2 validator, project and creator cards:** `can_review` is refused to the page's owner with `reason_code: "self_action_blocked"` and a sentence.
+- **Clients:** the shape is unchanged and `unclaimed` and `self_action_blocked` are existing reason codes. A client that offers a review by `can_review.allowed` needs no change.
+- **What does NOT change:** existing reviews, their removal, `POST /posts`, and member and community cards.
 
 ### v1.347 — 2026-12-26 — behaviour change — a page's number of watchers
 
