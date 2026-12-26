@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.348 · 2026-12-26 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.349 · 2026-12-26 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -2585,7 +2585,7 @@ Silent-refresh seam: exchanges a recently-expired (or near-expiry) Bearer JWT fo
   ```
   Unlike `/auth/login`, omits `user_id` / `handle` / `in_good_standing`. `suspended` (v1.136) as on sign-in: a suspended member's refresh **succeeds** (read-only sign-in) and says so.
 - **Errors:** `bcc_unauthorized` 401 (missing/malformed Bearer, decode failed, grace window exceeded, or invalid `user_id` claim — collapsed to one code) · `bcc_forbidden` 403 with `error.data.reason_code: "account_suspended"` (v1.136: the token was revoked **because the account was suspended** — suspension revokes every earlier token; the client shows the suspension notice and sends the member to sign in again, read-only. Before v1.136 this 403 meant "suspended" and fired on every suspended refresh; a suspended member's revoked token got the plain 401.) · `bcc_invalid_state` 409 (no handle) · `bcc_rate_limited` 429 · `bcc_unavailable` 503 (v1.204, F-462: the token's revocation state, or the retired list it would be written to, could not be read, or *since v1.210 (F-495)* that write did not land. **Nothing is minted;** keep the session and retry)
-- **Rate limit:** IP-bucketed, 30 / 60s
+- **Rate limit:** 30 / 60s: per member while the token is live, per network once it has ended
 - **Cache:** `Cache-Control: no-store`
 - **Mapping:** decodes via `JwtToken::decodeForRefresh`, re-reads `bcc_handle` from authoritative storage (a handle change since the original mint is reflected; the JWT payload is not trusted), mints a fresh JWT, emits the `token_refreshed` audit log. No cookie set, no DB mutation beyond the audit row. Handler `AuthEndpoint::refresh` (route `AuthEndpoint.php:292`). Standard envelope per §1.4.
 - **The old token is retired (since v1.138, F-282):** once a refresh succeeds, the token it replaced keeps working for **120 seconds** (`REFRESH_OVERLAP_SECONDS`) — so the session's other tabs and in-flight requests can switch to the new one — and then fails everywhere (authenticated routes, `GET /auth/session`, another `/auth/refresh`) with the usual `bcc_unauthorized` 401. Refreshing the same old token again within those 120 s returns another fresh token but never extends the old one's cutoff. Before, the old token stayed valid until its own expiry plus the 24-h grace, so a copy taken before the refresh — or one a sign-out never reached — outlived it by days. **Clients:** switch to the returned token (the frontend already does); a request still carrying the old one after 120 s gets 401 and takes the normal refresh path with its newer token.
@@ -3398,7 +3398,7 @@ Starts watching a card (= creates a PeepSo follow + `bcc_watch_meta` row).
   ```
   `status` is `watched` for a new watch and `already_watching` when the card was in the watchlist already. `item.follow_id` and `item.follow_source` are what `DELETE /me/watching/:follow_id` takes.
 - **Errors:**
-  - `bcc_invalid_request` (400) — a bad kind or id, or the caller's own member card or page
+  - `bcc_invalid_request` (400) — a bad kind, or the caller's own member card or page. A `target_id` that is no positive whole number is refused by WordPress itself: 400 `rest_invalid_param`
   - `bcc_internal_error` (500) — the watch could not be recorded
   - `bcc_forbidden` (403) — the viewer's account is suspended, **or** a block exists between the viewer and the card's owner, in either direction. The block case's message is the generic "You can't watch this account."; it does not say who blocked whom.
   - `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.168)* — `target_kind: member` only: the member's `profile_visibility` does not admit this viewer, or the account is suspended. Checked before anything is written. Page kinds watch a page, not a person: the profile gate does not apply to them; the secret-page rule below does.
@@ -3426,7 +3426,7 @@ Stops watching a card (= PeepSo unfollow).
     "follow_id": 88123
   }
   ```
-- **Errors:** `bcc_not_found`, `bcc_unauthorized`, `bcc_rate_limited`
+- **Errors:** `bcc_not_found`, `bcc_unauthorized`, `bcc_rate_limited`, `bcc_internal_error` (500, the watch could not be removed)
 - **Rate limit:** 30/min per member, and about 120/min for everyone on the same network together; both must allow *(v1.333)*. 30 is the base: a member's standing can raise or lower their own number. A bucket of its own, not the one watching uses
 - **Cache:** `Cache-Control: no-store`
 - **Mapping:** PeepSo unfollow + cascade `bcc_watch_meta`. **Does not** edit any prior feed post per §C3.
@@ -3649,9 +3649,13 @@ List of available Halls (PeepSo Groups in BCC clothing).
 
 **`validator_count` / `collection_count`** are the indexed on-chain content for the
 Hall's chain. They exist because a Hall with one member reads as dead while the same
-Hall showing "261 validators · 95 collections" reads as somewhere worth opening — and
-that is true on day one, because the on-chain indexers already populated it. A Hall
-with no chain, or a chain with nothing indexed, reports `0` for both.
+Hall showing "261 validators" reads as somewhere worth opening — and that is true on
+day one, because the on-chain indexers already populated it. A Hall with no chain, or
+a chain with nothing indexed, reports `0` for both.
+
+**`collection_count` is not for display.** It counts every collection known on the
+chain, checked or not, also those with no page to open. The number a visitor can open
+is `pagination.total` of `GET /groups?kind=nft&chain=:slug` (§4.7.4).
 
 *(v1.300, stopped networks)* On the Hall of a **stopped network** (`chain_stopped`,
 §3.2) `validator_count` is `null`, not a number, on `GET /halls` items and on
@@ -6819,7 +6823,7 @@ Returns the current user's linked wallets.
   ```
 - **`items[].ends_pages`** *(v1.NEXT)*: the validator pages the member would no longer own without this wallet, for the box that confirms the unlink. One entry per page: `name` (plain text, as it was typed) and `team_ends` (`true` when the page has active team members or open invitations, which end with its last owner).
   - **`[]`** for nearly every wallet. A page is listed only when the member runs it, every verified claim of theirs that holds it was proven by this wallet on this chain, and nobody else holds it. So a page another wallet, a staff link or a node key also holds is not listed, and neither is a contested page.
-  - **`null`** only when it could not be read. The rest of the list is unaffected. A client then says nothing about pages, as for `[]`.
+  - **`null`** only when it could not be read: it is not known whether a page ends. The rest of the list is unaffected. A client never treats `null` as `[]`: it reads the list again before the member confirms, and if it is still `null`, it says that this could not be checked. The member can still unlink.
   - It can change without this member doing anything (a team member joins, staff end a link), so read the list again before showing it. Clients never work it out themselves.
 - **`recovery`** (account-recovery posture for the settings UI): `has_recovery_email` is `true` when a real, non-placeholder email is set **and not pending its verification code** *(since v1.139, F-332: an email typed at wallet sign-up counts only after `POST /auth/verify-email` confirms it; a legacy account with no verification flag still counts)* (a `@noreply.bcc.local` wallet-signup placeholder reads as `false`); `verified_wallet_count` is the number of the user's verified wallets (wallets usable for wallet login). Together they drive the "set up a recovery method" banner and mirror the `DELETE /wallets/{id}` self-lockout guard (`bcc_last_recovery_method`): the account is at lockout risk when `has_recovery_email` is `false` and `verified_wallet_count <= 1`.
 - **`recovery.email_confirmed`** *(v1.305)*: has the member proved the address on their own account? `true` when the address is proven; `false` when it is a real address that is not proven yet: it is waiting for its code, or the account is from before the verification flag existed (it still signs in and counts as a recovery email, but no sign-in notices are mailed to it); **`null`** when there is nothing to confirm: the account has no usable address, or only a wallet sign-up placeholder (`@noreply.bcc.local`, no inbox). It always answers for the signed-in member's own account, carries no address, and is read fresh on every request (the response is `no-store`), so it turns `true` as soon as `POST /auth/verify-email` accepts a code, or `POST /me/account/email/verify` or `POST /me/account/recovery-email/verify` confirms an address. A client shows its "Confirm my email" row only on `false`, and never derives the state itself. Additive: no other field changes.
@@ -11000,7 +11004,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 Ships with the bcc-trust PR of the same name. No new route or error code. The rule is in §4.24.
 
 - **`GET /wallets` → `items[].ends_pages`:** `[{ name, team_ends }]`, `[]` for nearly every wallet, or `null` when it could not be read. Only the member sees it, for their own wallets.
-- **Clients:** treat a missing field like `[]`.
+- **Clients:** `null` means not known, never "no page ends". A missing field is handled like `null`.
+
+### v1.349 — 2026-12-26 — correction, no behaviour change — watch and unwatch errors, what a Hall's `collection_count` counts, and the refresh limit
+
+- §4.5: a `target_id` that is no positive whole number is refused by WordPress itself (400 `rest_invalid_param`), and `DELETE /me/watching/:follow_id` can answer `bcc_internal_error` (500).
+- §4.7: `collection_count` counts every collection known on the chain, checked or not, and is not for display.
+- `POST /auth/refresh`: its limit of 30 / 60s is per member while the token is live, and per network only once it has ended.
 
 ### v1.348 — 2026-12-26 — correction, no behaviour change — the answers to watch and unwatch
 
