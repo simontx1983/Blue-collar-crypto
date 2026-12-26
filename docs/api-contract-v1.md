@@ -3468,7 +3468,7 @@ columns→`*_at_watch`) via a data-preserving migration. Canonical celebration c
 - **Auth:** public. A signed-out visitor can read it.
 - **Query:** `cursor` (string, optional) · `limit` (int, optional, default 20, 1–50).
 - **Response 200:** the same `{ items: FeedItem[], pagination: { next_cursor, has_more } }` as `GET /groups/:id/feed`.
-- **Scope:** only posts carrying the page marker. Filtered by the marker alone, **never by current operator**: a post stays on the page, with its label, after its author loses operator status.
+- **Scope:** only posts carrying the page marker. Filtered by the marker alone, **never by current operator**: a post stays on the page after its author loses operator status. *(v1.NEXT)* Its label does not: see `page_context` in §3.3.
 - **Exclusions:** same as the author wall: the §O4.1 reputation shadow list (a caution or risky author's posts read as empty here too), §K1 mutual blocks, and moderation-hidden rows. *(v1.316)* Also posts by a member whose suspension is in force: see [Posts by a suspended member](#suspended-member-posts).
 - **Errors:** `bcc_not_found` 404 unless `id` is a published validator page (a published page a validator
   is bound to; *v1.300*: also when that validator's chain record is gone, as on a removed network, so
@@ -11001,7 +11001,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 - **`FeedItem.page_context` (§3.3)** is there only while the post's author is the page's one verified operator. This replaces the v1.83 rule that the line stays after the author stops being the page's operator. The post stays, on the page, on the author's wall and in every feed.
 - **`FeedItem.author.is_operator`** follows the member's "Pages you run" switch (`show_operator_on_profile`): with it off, neither the mark nor the line is there, for any reader, the author included.
 - A read that failed means no line, and for the switch no mark either.
-- The first page of `GET /feed/hot` is stored once for all readers and renewed about every minute (5 minutes at most), so a change can take that long to show there.
+- The first page of `GET /feed/hot` is stored once for all readers and renewed about every minute (5 minutes at most), so a change can take that long to show there, and a little longer where a browser or proxy still holds the answer (`max-age=60, stale-while-revalidate=120`).
 - The OWNER mark inside a delegators' group does not change.
 - **Clients:** nothing to change; `page_context` could already be `null`.
 
