@@ -3569,14 +3569,14 @@ Claimer uploads a custom image for a claimed page (validator/project/creator),
 overriding the auto-imported logo. Gated by the card's `can_edit_image`
 permission.
 
-- **Auth:** Bearer; caller MUST hold a **verified `page` claim** on `:id`.
+- **Auth:** Bearer; on a validator page the caller MUST be the page's **one verified operator** (the same decision as `page_stream.can_post`, so a page with two verified operators refuses both), on any other page the verified creator of its collection. *(v1.NEXT, page picture)*
 - **Path:** `id` (the `peepso-page` post id)
 - **Body:** `multipart/form-data` with field `avatar` (JPEG/PNG/WebP/GIF, ≤8 MiB; MIME validated from file magic, not the header).
 - **Response 200:**
   ```json
   { "page_id": 1842, "image_url": "https://…/wp-content/uploads/…png" }
   ```
-- **Errors:** `bcc_unauthorized` (401, not signed in), `bcc_forbidden` (403, not the verified claimer), `bcc_not_found` (404), `bcc_invalid_request` (400, missing/oversized/wrong-type file), `bcc_rate_limited` (429), `bcc_unavailable` (503, storage failure).
+- **Errors:** `bcc_unauthorized` (401, not signed in), `bcc_forbidden` (403, not the verified operator or creator), `bcc_not_found` (404), `bcc_invalid_request` (400, missing/oversized/wrong-type file), `bcc_rate_limited` (429), `bcc_unavailable` (503, storage failure).
 - **Cache:** `Cache-Control: no-store`.
 - **Mapping:** persists via `BlogCoverImageWriter` (uploader-owned attachment) → `set_post_thumbnail`. The crest resolver ranks the page thumbnail **above** the auto-imported `bcc_onchain_validators.logo_url`, so the upload wins. Refetch the card (or `/cards/:type/:id`) to get the updated `crest.image_url`.
 
@@ -3585,14 +3585,16 @@ permission.
 Claimer removes their uploaded image, reverting to the auto-imported logo (or
 the initials crest).
 
-- **Auth:** Bearer; verified `page` claimer only (same gate as POST).
+- **Auth:** Bearer; same gate as POST.
 - **Response 200:** `{ "page_id": 1842, "image_url": null }`
 - **Errors:** same gate errors as POST (`bcc_unauthorized`, `bcc_forbidden`, `bcc_not_found`).
 - **Mapping:** `delete_post_thumbnail`; the next card read falls back through the crest precedence (auto logo → initials).
 
 **Permission note (`can_edit_image`):** present on every Card's `permissions`.
-`{allowed:true}` only for the verified claimer of a validator/project/creator
-page; `{allowed:false, reason_code:"not_claimer"}` for other authenticated
+On a validator card it gives the routes' own answer *(v1.NEXT, page picture)*:
+`{allowed:true}` only for the page's one verified operator. On a
+project/creator card `{allowed:true}` goes to the page's verified claimer;
+`{allowed:false, reason_code:"not_claimer"}` for other authenticated
 viewers, `signin_required` when anonymous, and `not_applicable` on member cards
 (member self-avatars use `POST /me/profile/avatar`).
 
@@ -11009,6 +11011,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-25 — behaviour change — the page's verified operator decides about its picture
+
+Ships with the bcc-trust PR of the same name. No new route, field or error code.
+
+- **`POST` and `DELETE /pages/:id/avatar`** on a validator page ask the operator decision that posting for the page uses, however the page is tied to its validator. A page with two verified operators refuses both.
+- **`permissions.can_edit_image`** on a validator card gives the same answer as the routes.
+- Pages that are no validator page keep their rule. **Clients:** nothing to change.
 
 ### v1.346 — 2026-12-25 — behaviour change — a card names its operator to members, by handle
 
