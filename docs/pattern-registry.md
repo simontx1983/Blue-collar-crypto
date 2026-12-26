@@ -145,9 +145,10 @@ should point at exactly one source-of-truth class or method per concept.
   post-on-wall default + hide-birthday-year →
   `BCC\Trust\Core\REST\MyProfilePrefsEndpoint`
   ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/REST/MyProfilePrefsEndpoint.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/REST/MyProfilePrefsEndpoint.php)).
-  Reads/writes through `PeepSoUser::get_profile_accessibility` /
-  `update_peepso_user(['usr_profile_acc'])` — PeepSo's user-search joins
-  on this column.
+  Reads through `PeepSoUser::get_profile_accessibility`, writes that one
+  column through `UserSyncRepository::writeProfileAccess()`. PeepSo's
+  user-search joins on it. Do NOT save a setting with PeepSo's
+  `update_peepso_user()`: it writes the whole row as it was read.
 - **Account changes** (email + password + delete) →
   `BCC\Trust\Core\REST\MyAccountEndpoint`
   ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/REST/MyAccountEndpoint.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/REST/MyAccountEndpoint.php)).
