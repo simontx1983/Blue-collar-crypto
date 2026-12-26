@@ -4285,6 +4285,12 @@ Cross-kind discovery list, ordered by activity *(v1.269, F-631; bcc-trust #969)*
 
 *(New in v1.52.)* Delegation-gated PeepSo groups: one closed community per **validator page**, created when the page's verified operator **chooses** to *(v1.84: nothing creates one on claim any more)* and **owned by that operator**. It is tied to one validator bound to that page, which is the one delegation is verified against. Only `chain_type = cosmos` chains are supported. Delegators see suggestions and join explicitly — the same suggest-don't-auto-join model as §4.7.1, minus the auto-join preference (a deliberate V1 cut, so there are **no** `preferences` routes here). Privacy is `closed` (defense in depth): non-members see the community exists, but content is gated by both PeepSo and our server-side delegation check.
 
+**Who owns it (v1.NEXT).** The group follows the page: its owner is the page's one verified operator, as the claims say it now. When the page's operator changes or ends, a background job brings the group in line, normally within a few minutes.
+- **Nobody operates the page:** the former owner stays in the group as an ordinary member, and nobody owns it. The group stays, open or closed as it was, with its name, posts, members and minimum. No member is removed for it, and joining and the checks below go on.
+- **A new operator is verified:** they become the owner, without needing a delegation, and get the bell `bcc_community_owner_appointed`. A ban in the group is not lifted and a suspended account gets nothing: the group then waits without an owner.
+- **The claims name two operators, or can't be read:** nothing changes.
+- **Clients:** a delegator group without an owner is normal. For the minimum, go by the page's operator (`can_edit_min_stake`), never by the group's owner.
+
 Shape mirrors §4.7.1 exactly, with a `validator_stats` block replacing `collection`. `verification` and `activity` are the §4.7.1 shared blocks verbatim.
 
 #### `GET /bcc/v1/me/validator-groups`
@@ -4347,12 +4353,12 @@ Both methods are registered and behave identically (`DELETE` is the REST-idiomat
 - **Auth:** Bearer required. **Throttle:** 10/60s per viewer.
 - **200:** `{ "left": true, "group_id": 5310 }`. Idempotent — leaving when not a member still returns 200 (and writes neither an opt-out nor an audit row).
 - Records a TTL'd **opt-out** so the community moves to the `opted_out` bucket; the opt-out store is shared with §4.7.1 (keyed by group id), so the semantics — including the permanent opt-out a moderator eviction writes — are identical across both gated kinds.
-- **`bcc_permission_denied` 403** when the caller is the **operator-owner** (a community may not be orphaned). **(v1.132)** Decided by a membership read before the write; only the owner gets it.
+- **`bcc_permission_denied` 403** when the caller is the **operator-owner**: an owner can't leave. **(v1.132)** Decided by a membership read before the write; only the owner gets it. *(v1.NEXT)* A former operator is an ordinary member once the group has followed the page, and can leave.
 - **`bcc_unavailable` 503 (v1.132)** — the membership read failed, or the leave did not happen for any other reason (busy per-member write lock, failed write, PeepSo unavailable). Retryable; nothing was left or written. Before v1.132 these answered the owner 403.
 
 #### Revocation (no endpoint — behaviour note)
 
-Membership is re-verified by a sweep against the group's **current** minimum, so a raised minimum applies here and a lowered one removes nobody. A member proven to no longer meet it is removed with an audit row and one in-app notice (below), and **no opt-out is written**, so meeting the minimum re-qualifies them. A wallet's delegation set is cached for up to 5 minutes, so a join straight after a top-up can still read the old amount for that long. A member whose delegation cannot be verified is **skipped, never removed and not notified**: an upstream outage must not evict a community. A member with no verified wallet on the chain counts as not delegating. Operator-owners are never revoked.
+Membership is re-verified by a sweep against the group's **current** minimum, so a raised minimum applies here and a lowered one removes nobody. A member proven to no longer meet it is removed with an audit row and one in-app notice (below), and **no opt-out is written**, so meeting the minimum re-qualifies them. A wallet's delegation set is cached for up to 5 minutes, so a join straight after a top-up can still read the old amount for that long. A member whose delegation cannot be verified is **skipped, never removed and not notified**: an upstream outage must not evict a community. A member with no verified wallet on the chain counts as not delegating. Operator-owners are never revoked; *(v1.NEXT)* a former operator is checked like any other member.
 
 **Pace (v1.84):** at most 200 member checks per run, twice a day, across **all** delegator groups, resuming where the last run stopped and reaching every group however many exist. A raised minimum can therefore take several runs, and days for large groups. Clients must not promise a time, and should treat membership as server-authoritative and re-read rather than caching it indefinitely.
 
@@ -5192,7 +5198,7 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
   - `bcc_group_invited` — to the invitee; `actor` = the inviter. *"@{handle} invited you to join {group}."*
   - A denied request, a declined or revoked invitation and a cancelled request notify nobody.
   - *v1.326:* in the messages of these three and of the next one, `{group}` is the name as it was typed ("&", not "&amp;"), at most 80 characters.
-- **v1.326:** new bell key `bcc_community_owner_appointed` (default on, **in-app only**: no push variant, excluded from the email digest). To a member whom a site administrator made the owner of a community without one (§4.34.1). A self-notification: `actor` is the member, and it names no administrator. `external_id` is the community; `link` is its page (`/communities/{slug}`), or `/communities` if it no longer resolves. Message, verbatim: *"You are now the owner of {group}."*
+- **v1.326:** new bell key `bcc_community_owner_appointed` (default on, **in-app only**: no push variant, excluded from the email digest). To a member whom a site administrator made the owner of a community without one (§4.34.1), and *(v1.NEXT)* to a validator page's new operator when its delegator group becomes theirs (§4.7.8). A self-notification: `actor` is the member, and it names no administrator. `external_id` is the community; `link` is its page (`/communities/{slug}`), or `/communities` if it no longer resolves. Message, verbatim: *"You are now the owner of {group}."*
 - **v1.144 (F-307):** two new bell keys, both default on, both **in-app only** (no push variant, excluded from the email digest). They tell an announcement's author that an administrator took the notice down after a report, or restored it (§4.32.16). Self-notifications: `actor` is the author; `external_id` is the announcement. `link` is `/`, because a taken-down notice is not publicly readable. Messages, verbatim, `{title}` being the notice's title:
   - `bcc_announcement_hidden`: *"A moderator hid your announcement "{title}" because it breaks a site rule. It is no longer visible to others."*
   - `bcc_announcement_restored`: *"Your announcement "{title}" was reviewed and restored."*
@@ -10993,6 +10999,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — a delegator group's owner follows the page's operator
+
+Ships with bcc-core #278 and bcc-trust #1223. No new route, field, error code or bell key. The rule is in §4.7.8.
+
+- **When an operator's claim ends:** they become an ordinary member of the group. The group stays as it was, without an owner, until the page has a verified operator again; that one becomes its owner.
+- **Bell:** the new owner gets the existing `bcc_community_owner_appointed`.
+- **Clients:** nothing to change. A delegator group may have no owner.
 
 ### v1.349 — 2026-12-26 — correction, no behaviour change — watch and unwatch errors, what a Hall's `collection_count` counts, and the refresh limit
 

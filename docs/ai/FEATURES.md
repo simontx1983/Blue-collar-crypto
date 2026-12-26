@@ -104,7 +104,7 @@ NFT collections are claimed the same way by their **creator**. Only validators a
 `ValidatorRelationshipService` lets staff link, revoke or cancel a page owner, with an evidence type (`website`, `keybase`, `manual`) and a **step-up code**.
 - **Rule D3:** staff may act only on a staff-approved owner. A wallet- or key-proven owner is locked against staff action.
 - **Public badge:** `owner_verification.kind` is `wallet`, `node_key` or `staff`. It never carries the method detail or a date.
-- **Page ownership:** moved after commit by `PageOwnershipAligner`.
+- **Page ownership:** moved after commit by `PageOwnershipAligner`. The page's delegator group follows (`DelegatorGroupOwnerAligner`); while nobody operates the page, the group stays without an owner.
 - **Admin UI:** validator admin screens under `fe:/admin/validators`.
 
 ### Self-send (memo) claim [PLANNED; building blocks VERIFIED]
