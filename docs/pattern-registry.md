@@ -1526,28 +1526,45 @@ If a future feature lands a hook returning a non-canonical shape, an
 component, those become Phase D follow-ups at that point — but none
 exist today.
 
-## NextAuth token-refresh path (V-30 §5.6 verification — 2026-05-09)
+## NextAuth token-refresh path: a sign-in renews itself while in use
 
-The `bcc-frontend/src/lib/auth.ts` `jwt` callback at
-[auth.ts:196–207](../bcc-frontend/src/lib/auth.ts) is the
-authoritative refresh path. There is no auto-refresh — the strategy is
-**fail-fast on expiry**:
+The BCC bearer lives seven days, and the server exchanges it until 24 hours
+after its end (`JwtToken::REFRESH_GRACE_SECONDS`). The website renews it on
+its own, so a member who uses the site stays signed in.
 
-1. On every NextAuth session check, the `jwt` callback fires.
-2. If `Date.now() >= token.bccTokenExpiresAt`, `token.bccToken` is
-   blanked (set to `""`).
-3. `bccFetchAsClient` consumes `session.bccToken`; an empty token
-   means subsequent fetches send unauth'd.
-4. Protected endpoints `401` with a typed `BccApiError`; route
-   boundaries / auth-gated layouts redirect the user back to `/login`
-   (which initiates a fresh NextAuth credential flow).
+**How the sign-in stands** is decided on our server, on every session read
+(`signInStanding()` in `bcc-frontend/src/lib/auth.ts`), and sent along as
+`session.bccSignIn`:
 
-Implications for stabilization: this is **structurally sound**. Adding
-a silent-refresh path would re-introduce the security tradeoff of
-holding refresh tokens client-side, which the current architecture
-deliberately avoids (the BCC bearer JWT lives only inside the
-NextAuth-signed session JWT — not in localStorage). Stabilization Plan
-§5.6 is **closed**: no monitoring action remains.
+| `bccSignIn` | When | What the browser does |
+|---|---|---|
+| `live` | younger than a day | uses the token |
+| `renew-soon` | a day old or more | uses it, and renews it in the background |
+| `renew-now` | ended less than 24 hours ago | renews first, then sends the call |
+| `over` | later than that, or no token | ends the session with a notice (not on sign-in pages or pages opened from an email) |
+
+In `renew-now` and `over`, `session.bccToken` is empty. An ended token that
+can still be renewed is in `session.bccEndedToken`; it goes to the renewal
+and the sign-out, never to another route.
+
+**Canonical pieces. Reuse them; don't read the token or call the renewal in
+a new way:**
+- `bearerForRequest()` (`lib/api/client.ts`): the one place where a browser
+  call gets its token. All three API clients use it. It throws rather than
+  send a member's call as a guest's.
+- `renewOnce()` (`lib/auth/sign-in-renewal.ts`): one renewal for all calls
+  and tabs, with pauses after a try without an answer.
+- `withSessionLock()` (`lib/auth/session-lock.ts`): whoever writes the
+  session on purpose takes this lock first. It is not reentrant. Across tabs
+  it works where the browser has Web Locks, else within one tab.
+- `updateSessionBearer()` (`lib/auth/session-update.ts`): puts a new token in
+  the session (renewal, new password, email change).
+
+**No answer is not a refusal.** Offline, 429 and server faults never sign
+anybody out; only a definite refusal, or `over`, does.
+
+There is still no separate refresh token: the bearer itself is exchanged. It
+stays inside the NextAuth session, never in localStorage.
 
 ## Phase B inventory addendum (V-18 / V-25 / V-27 — 2026-05-09)
 
