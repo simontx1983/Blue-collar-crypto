@@ -231,11 +231,12 @@ It gets a column here for that reason.
 > release. Local by Flywheel offers whichever 8.3 build it ships; matching the patch
 > exactly requires its UI, not a config edit.
 
-### ⚠️ CI runs PHP 8.2 while both remotes run 8.3.30 — partly closed
+### ⚠️ CI runs PHP 8.3 while both remotes run 8.5
 
 > ⚠ **Superseded on 2026-12-09:** both remotes now run PHP **8.5.13** (hosting
-> move). The 8.2-vs-8.3 analysis below is history; the open gap is now CI
-> (8.3 in all three plugin repos; umbrella guards 8.2) against the servers (8.5).
+> move). The open gap is now CI (8.3 in all three plugin repos; umbrella guards
+> 8.2) against the servers (8.5). The 8.2-vs-8.3 analysis below the table is
+> history: that bump is done in every repo.
 
 ⚠ **This section was audited in 2026-08 and three of its findings had gone stale
 by 2026-11-19.** They are corrected below; the reasoning that follows them was
@@ -244,19 +245,18 @@ memory of it.
 
 | Repo | PHP pin | Where | Composer | `require.php` | `config.platform.php` |
 |---|---|---|---|---|---|
-| `bcc-core` | **8.3** — already bumped | `ci.yml:27` | `install` | `>=8.0` | unset |
-| `bcc-trust` | **8.2** in **FIVE** jobs | `ci.yml:42`, `:285`, `:335`, `:390`, `:456` | `install` *(since bcc-trust #379)* | `>=8.1` | **`8.2.0`** |
-| `bcc-search` | **8.2** | `ci.yml:42` | `install` | `>=8.1` | unset |
+| `bcc-core` | **8.3** | `ci.yml`, one job | `install` | `>=8.0` | unset |
+| `bcc-trust` | **8.3** in **SIX** jobs | `ci.yml`: `php-unit`, `php-static`, `integration`, `mutation-controls-db`, `mutation-controls-revocation`, `integration-mariadb` | `install` *(since bcc-trust #379)* | `>=8.1` | **`8.2.0`** |
+| `bcc-search` | **8.3** | `ci.yml`, one job | `install` | `>=8.1` | unset |
 
 All three commit `composer.lock`.
 
 **What had rotted:**
 
-1. **`bcc-trust` pins 8.2 in five jobs, not two.** The two this section named
-   (`:39`, `:187`) are gone; the file has since grown the verified-operator
-   resolver controls, the NFT revocation controls and the MariaDB engine job.
-   Bumping only two would leave three jobs behind *and* report a pass it had
-   not earned.
+1. **`bcc-trust` pins PHP in six jobs, not two.** Bumping only some of them
+   would leave the rest behind *and* report a pass it had not earned, so list
+   them first: `grep -n php-version .github/workflows/ci.yml`. The seventh job,
+   `php`, only checks that `php-unit` and `php-static` passed and sets up no PHP.
 2. **`bcc-trust` runs `composer install`, not `composer update`.** Changed in
    bcc-trust **#379** (issue **#191**, still open), which committed the lock for
    exactly this reason: `update`
@@ -267,8 +267,8 @@ All three commit `composer.lock`.
    **`8.2.0`**, and its lock carries a matching `platform-overrides`. That single
    line makes `bcc-trust` the most insulated of the three, not the most exposed.
 
-Classified **ACCIDENTAL** — nothing depends on 8.2 and no comment defends the
-choice; it is a pin that was correct when written and never revisited.
+The 8.2 pin was classified **ACCIDENTAL** — nothing depended on it and no comment
+defended the choice; it was correct when written and never revisited.
 
 This is the drift that matters most, and it is not because the gap is large. Local
 drift produces *confusion* — a developer sees odd behaviour and investigates. **CI
@@ -277,7 +277,7 @@ mean "this is safe for production", and it is issued by the only environment tha
 does not match production. A behaviour that differs between 8.2 and 8.3 is, by
 construction, invisible to the gate designed to catch it.
 
-**Nothing blocks the bump**, and two of the three things this section said to
+**Nothing blocked the bump to 8.3**, and two of the three things this section said to
 expect do not happen at all — measured on a real PHP 8.3.29 binary against
 `bcc-trust`, not inferred:
 
@@ -314,10 +314,11 @@ very thing bcc-trust #379 (issue #191) exists to prevent. It also moves PHPStan'
 which at level 8 can surface new findings. It therefore belongs in its own PR with
 its own review, never bundled with a runner bump.
 
-**Remaining work:** `bcc-search` is still on 8.2 and sets no platform, so the bump
-there moves both its runtime *and* its PHPStan target in one step — expect level-8
-findings and treat it as the less trivial of the two. `bcc-trust` is covered by
-#771.
+**Still open:** CI on 8.3 against the servers' 8.5 (a CI change needs the owner's OK). `bcc-core` and
+`bcc-search` set no platform, so a bump there moves both the runtime *and* the
+PHPStan target in one step — expect level-8 findings. `bcc-trust` keeps its 8.2
+target through `config.platform.php`. None of the measurements above were
+repeated on 8.5.
 
 > GMP is a hard requirement, not a nicety — CI already installs it explicitly
 > (`extensions: gmp, mbstring, intl`) with the note that it *"is required by
