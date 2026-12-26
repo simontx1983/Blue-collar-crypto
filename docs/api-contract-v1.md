@@ -1034,7 +1034,9 @@ The full member view-model. Returned by `GET /users/:handle` and embedded everyw
   // ⚠ NOT a content privacy control, by DECISION. A hidden post stays in
   // the ordinary feeds and keeps working at its own permalink. Use the
   // per-post audience (§F-02) for that; these switches only decide what
-  // this member's PROFILE shows.
+  // this member's PROFILE shows. One goes further (v1.NEXT): with
+  // `operator` off, the member's posts carry neither the OPERATOR mark nor
+  // the "Operator of …" line (§3.3). The posts themselves stay.
   //
   // ⚠ CORRECTION to PR 1's wording here, which listed "/photos, /albums …"
   // as also being gated. Those are NOT F-341 sections and were never going
@@ -1595,7 +1597,7 @@ Feed items share an envelope and vary by `post_kind`.
   - ⚠ **Absent, not zero:** when a signed-in page's repost lookup could not be read, none of these five keys is sent on that page, and neither are `permissions.can_repost` and `permissions.can_quote`. (An anonymous read answers `503` instead, §4.28.) A client sends no repost affordance and shows no number for an item that lacks them.
   - ⚠ **Absent on the profile Blog tab** (`GET /users/:handle/blog`), which does not run the feed pipeline, the same as `view_count` and the `can_*` entries above.
 - `group` is **omitted** (not `null`) when the post does NOT come from a PeepSo group. When present, the post is a wall post inside a group:
-- `page_context` *(v1.83)* is the validator page a status post was written for: `{ "id": 6599, "name": "Coinbase01", "handle": "coinbase01", "url": "/v/coinbase01", "label": "Operator of Coinbase01" }`, or `null` when the post carries no page marker or the page no longer resolves to a published page. *(since v1.192)* It is also `null` when the page is SECRET (`peepso_page_privacy = 2`) and the viewer may not see it (its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`), exactly as for a page that is no longer published; the post itself is unaffected. Present on every feed surface, including the permalink; a blog-tab item is always `null`. `label` is server-rendered (§A2): render it verbatim, linked to `url`. It describes the post, not the author's standing today, so it stays after the author stops being the page's operator. `name` is the validator's moniker, falling back to the page title. A cached hot feed can lack the key for a short time after a deploy, so clients read it as optional.
+- `page_context` *(v1.83)* is the validator page a status post was written for: `{ "id": 6599, "name": "Coinbase01", "handle": "coinbase01", "url": "/v/coinbase01", "label": "Operator of Coinbase01" }`, or `null` when the post carries no page marker or the page no longer resolves to a published page. *(since v1.192)* It is also `null` when the page is SECRET (`peepso_page_privacy = 2`) and the viewer may not see it (its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`), exactly as for a page that is no longer published; the post itself is unaffected. Present on every feed surface, including the permalink; a blog-tab item is always `null`. `label` is server-rendered (§A2): render it verbatim, linked to `url`. *(v1.NEXT)* It is there only while it is true: the author is the page's one verified operator today and carries the OPERATOR mark (`author.is_operator`). For an author who has stopped being that, a page more than one person claims, or claims that could not be read, `page_context` is `null`; the post stays where it was. `name` is the validator's moniker, falling back to the page title. A cached hot feed can lack the key for a short time after a deploy, so clients read it as optional.
   - `id` — group_id (matches `group_id` in §4.7.x endpoints).
   - `type` ∈ `nft` | `validator` | `hall` | `user` | `system` — matches §4.7.2 group `type`.
   - `verification` is `null` for non-NFT groups; for NFT-gated groups it carries `{kind: 'on_chain', label: 'On-Chain Verified'}`. Frontend MUST render `label` verbatim — never abbreviate to "Verified" alone.
@@ -1604,7 +1606,7 @@ Feed items share an envelope and vary by `post_kind`.
   - **Mapping:** `peepso_group_id` post-meta on the activity's wp_post (PeepSo writes this when a status post is created inside a group) → `GroupContextResolver::forManyGroups`. Batched per page; no N+1.
 - V1 author block is **user-only** — every post in V1 is authored by a WP user (status, review, watch_batch, page_claim, dispute_signed, blog). System-emitted signals (§3.3.5) currently ride the same shape with the system actor's user_id; their `post_kind` discriminates them, not the author block.
 - `author.trust_score` *(v1.142, additive)* — the author's trust score, `int` 0–100: **the same number the profile hero shows** (`User.trust_score` / Card `trust_score`, one server-side display rule: clamped to 0–100, rounded). With `reputation_tier_label` it renders e.g. "TRUSTED 72". Batched per page (one bounded read for all of the page's authors). Optional for one release: an older payload omits it, and the client then shows the tier alone. Same field on `FeedAuthor` (§3.3) and `CommentAuthor` (§3.5).
-- `author.is_operator` — true when the author holds a verified operator/creator claim on any entity (per §N8). Drives the OPERATOR chip next to the author name.
+- `author.is_operator` — true when the author holds a verified operator/creator claim on any entity (per §N8) *(v1.NEXT)* and shows the pages they run (`show_operator_on_profile`). The same for every reader, the author included; a switch that could not be read counts as off. Drives the OPERATOR chip next to the author name.
 - `author.viewer_attestation` + `author.can_vouch` — **authed-only**, the per-author **Vouch toggle** state next to the byline (vouch is *author credibility*, not a post reaction). `viewer_attestation` is the viewer's own active attestation on this author's self-page (`{ vouch: {id,created_at}|null, stand_behind: {id,created_at}|null }`, reused from the §3.2 card shape); `can_vouch` is `{ allowed, unlock_hint }` (self/below-Neutral come back `allowed=false`). **Both fields are OMITTED for anonymous viewers** (the anon feed payload is unchanged; the sign-in CTA lives on the profile cluster, not every byline). Because the vouch targets the *author* (one vouch per person, full-weight via `POST /bcc/v1/me/attestations` `{kind:'vouch', target_kind:'user_profile', target_id: author.id}`), the toggle reads identically wherever that author appears — feed bylines and commenter names alike. Batched server-side across the page's distinct authors (no N+1).
 - `attached_card` is omitted (not `null`) when no card is attached.
 
@@ -10993,6 +10995,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change, no shape change — "Operator of …" is shown only while it is true
+
+- **`FeedItem.page_context` (§3.3)** is there only while the post's author is the page's one verified operator. This replaces the v1.83 rule that the line stays after the author stops being the page's operator. The post stays, on the page, on the author's wall and in every feed.
+- **`FeedItem.author.is_operator`** follows the member's "Pages you run" switch (`show_operator_on_profile`): with it off, neither the mark nor the line is there, for any reader, the author included.
+- A read that failed means no line, and for the switch no mark either.
+- The first page of `GET /feed/hot` is stored once for all readers and renewed about every minute (5 minutes at most), so a change can take that long to show there.
+- The OWNER mark inside a delegators' group does not change.
+- **Clients:** nothing to change; `page_context` could already be `null`.
 
 ### v1.349 — 2026-12-26 — correction, no behaviour change — watch and unwatch errors, what a Hall's `collection_count` counts, and the refresh limit
 
