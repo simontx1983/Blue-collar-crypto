@@ -225,7 +225,7 @@ User-relationship errors (blocked, muted) use `bcc_blocked` (403). The frontend 
 | `bcc_wallet_not_supported` | 400 | Wallet link | Chain isn't enabled on this site |
 | `bcc_endorse_self` | 403 | Endorse | User attempted to endorse their own page |
 | `bcc_fraud_locked` | 403 | Endorse, attest, vote, **DM send** | Account is restricted from this action due to flagged unusual activity. Distinct from `bcc_permission_denied` because it is NOT user-resolvable — no `unlock_hint` applies; the frontend surfaces a generic "temporarily restricted" copy. |
-| `bcc_messaging_unavailable` | 409 | Messages (validator pages) | The page cannot accept a message in its current claim state — previously claimed but currently unclaimed, OR more than one verified operator claim. Deliberately ONE code for both states: the wire must never reveal which, nor that competing claims exist. |
+| `bcc_messaging_unavailable` | 409 | Messages (validator pages) | The page cannot accept a message in its current claim state — previously claimed but currently unclaimed, OR more than one verified operator claim, OR *(v1.NEXT)* the operator is suspended. Deliberately ONE code for all of them: the wire must never reveal which, nor that competing claims exist. |
 | `bcc_queue_full` | 409 | Messages (validator pages) | The validator's pre-claim queue is at capacity. Truthful refusal — a rejected message is never promised delivery. |
 | `bcc_queue_limit` | 409 | Messages (validator pages) | Sender already holds the maximum pending queued messages for this validator. Slots free as messages deliver. |
 | `bcc_unavailable` | 503 | Messages | Downstream (PeepSo) write failure on a send path. Transient — retry is safe. |
@@ -1293,7 +1293,7 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
 - `messaging` (v1.53) — **server-owned destination state** for entity-addressed messages. Always present. Shape: `{ destination: "queue" | "operator" | "unavailable" | "none", operator: { handle } | null }`. *(v1.346)* `operator` is the handle and nothing else, and it goes to signed-in members only.
   - `operator` — exactly one verified operator; `POST /me/conversations {page_id}` opens an ordinary DM with them. `operator` is non-null ONLY in this state, and only for a signed-in viewer *(v1.346)*; a signed-out one reads `null` beside the same `destination`. A refusal shows in `permissions.can_message` alone (the operator's messages are off, a block, a suspended viewer, the viewer's own messages are off): `destination` and the handle stay as they are.
   - `queue` — validator has **never** been claimed; a message is durably queued for its first verified operator (see §4.19 First-claim backlog release).
-  - `unavailable` — the page cannot accept a message right now. **Deliberately collapses two distinct server states** (previously claimed but currently unclaimed, and more-than-one-verified-operator/ambiguous) into one value: clients must not attempt to distinguish them, and no claimant identity is ever emitted for them.
+  - `unavailable` — the page cannot accept a message right now. **Deliberately collapses distinct server states** (previously claimed but currently unclaimed, more-than-one-verified-operator/ambiguous, and *(v1.NEXT)* a suspended operator) into one value: clients must not attempt to distinguish them, and no claimant identity is ever emitted for them. `is_claimed` and `owner_verification` keep their own answer beside it. *(v1.NEXT)* A suspended operator themself and site administrators read the ordinary `operator` state, the exceptions a suspended member's profile makes; it is back for everybody when the suspension ends.
   - `none` — not a messageable kind (member/community/project/creator at V1), or the surface is operator-disarmed.
   - **Clients MUST NOT infer messaging lifecycle from `is_claimed`** — that field cannot distinguish never-claimed from previously-claimed, which are different destinations. `messaging.destination` is the only sanctioned source. It is a rendering hint: the server re-resolves on every submit, so a stale card degrades to an honest error, never a misroute.
 - `chains` (per §K3) — list of `CardChain` objects when 2+ chains back the same page; `null` otherwise. V1.5 validator-only; creator gallery filter is V2.
@@ -5939,7 +5939,7 @@ Addresses EITHER a user (`recipient_id`) OR a validator page (`page_id`) — mut
   - `bcc_invalid_request 400` — empty body, body > 5000 chars, neither `recipient_id` nor `page_id`, BOTH supplied ("Provide recipient_id or page_id, not both."), `recipient_id === sender`, or `page_id` is not a validator page ("Messaging is not available for this page." — project/creator pages are out of scope at V1).
   - `bcc_not_found 404` — recipient doesn't exist OR mutual block (info-leak shield); `page_id` missing / not a published `peepso-page`.
   - `bcc_forbidden 403` — sender's chat_enabled false, recipient's chat_enabled false, friends-only + not friends.
-  - `bcc_messaging_unavailable 409` — the validator cannot accept a message in its current claim state: previously claimed but currently unclaimed, OR more than one verified operator claim (ambiguous). **One code, one message for both** — the response never reveals which, and never exposes claimant identities.
+  - `bcc_messaging_unavailable 409` — the validator cannot accept a message in its current claim state: previously claimed but currently unclaimed, OR more than one verified operator claim (ambiguous), OR *(v1.NEXT)* its operator is suspended. **One code, one message for all** — the response never reveals which, and never exposes claimant identities.
   - `bcc_queue_limit 409` — sender already holds the maximum pending queued messages for this validator (3).
   - `bcc_queue_full 409` — the validator's pending queue is at capacity (500).
   - `bcc_rate_limited 429` — 30/5min cap exceeded. Queue submissions and PeepSo sends share one budget.
@@ -10993,6 +10993,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change, no shape change — a validator page whose operator is suspended takes no messages
+
+- **`messaging` (§3.2)** on a validator card, single and in every list: while the page's one verified operator is suspended it reads `{ destination: "unavailable", operator: null }`, with `can_message` `not_applicable`. This is the answer a page with competing claims gives, and clients must not tell the two apart. `is_claimed` and `owner_verification` do not change.
+- **`POST /me/conversations {page_id}`** answers `409 bcc_messaging_unavailable` for such a page, the code and message it already has.
+- The operator themself and site administrators keep the ordinary answer. It is back for everybody when the suspension ends.
+- **Clients:** nothing to change.
 
 ### v1.349 — 2026-12-26 — correction, no behaviour change — watch and unwatch errors, what a Hall's `collection_count` counts, and the refresh limit
 
