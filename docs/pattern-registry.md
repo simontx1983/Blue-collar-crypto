@@ -1083,11 +1083,19 @@ a clear reason that storage-layer guarantees can't satisfy.
   bcc_trust_activity_archive:
   `AuditLogRepository::archiveBatch(5000)`, through
   `UserLifecycleService::archiveActivity`.
-- After 12 months (`BCC_TRUST_CLEANUP_ACTIVITY_MONTHS`) it is deleted
-  for good from both tables, by its own `created_at`:
-  `AuditLogRepository::deleteExpired()`, bounded batches, `null` and an
-  error line when a delete failed. Where the Privacy page names this
-  number, change the two together.
+- After 12 months (`BCC_TRUST_CLEANUP_ACTIVITY_MONTHS`), counted from
+  its own `created_at`, `AuditLogRepository::applyRetention()` deals
+  with it in both tables. Records of staff actions, page owners, votes
+  and disputes stay, with `ip_address` set to NULL. Every other row is
+  deleted for good. Bounded batches; `null` and an error line when a
+  statement failed. Where the Privacy page names this number, change
+  the two together.
+
+**A new audit action needs a decision: kept or deleted.** Staff actions
+start with `admin_` and are kept. Any other action goes either into
+`AuditLogRepository::KEPT_ACTIONS` or onto the list of deleted ones in
+`AuditLogRetentionListTest`, which fails until it is on one of them. An
+action on no list is deleted.
 
 **Never add a DELETE with a limit shorter than the archive's 90 days** —
 it would preempt the archive INSERT and the archive table would
@@ -1163,7 +1171,7 @@ remaining trail.
   storage-guarantee gap.
 - New rate-limit primitives. `BCC\Core\Security\Throttle::allow` is
   the canonical gate.
-- A third audit-log purge beside `archiveBatch` and `deleteExpired`.
+- A third audit-log purge beside `archiveBatch` and `applyRetention`.
 - Auditing every read path. Audit is for **state transitions**, not
   request volume.
 
