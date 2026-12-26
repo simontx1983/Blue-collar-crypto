@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.347 · 2026-12-26 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.348 · 2026-12-26 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -3389,7 +3389,7 @@ Starts watching a card (= creates a PeepSo follow + `bcc_watch_meta` row).
   }
   ```
   `target_kind` is `validator`, `project`, `creator` or `member`; `target_id` is the page's id, or the member's user id.
-- **Response 200** *(corrected in v1.NEXT: this showed a 201 with `watching_size`, `card`, `celebration` and `feed_post`, which the route does not send)*:
+- **Response 200** *(corrected in v1.348: this showed a 201 with `watching_size`, `card`, `celebration` and `feed_post`, which the route does not send)*:
   ```json
   {
     "status": "watched",
@@ -3419,7 +3419,7 @@ Stops watching a card (= PeepSo unfollow).
 - **Auth:** Bearer
 - **Path:** `follow_id` (the PeepSo follow row ID, returned by `GET /me/watching`)
 - **Query:** `source` (optional, `peepso` | `page`; default `peepso`) — which table `follow_id` belongs to. Echo the item's `follow_source`, or the card's `viewer_watch.source` (v1.131). Required for a pre-claim page follow (`page`): the two tables' ids overlap. *(Documented v1.131; the parameter predates it.)*
-- **Response 200** *(corrected in v1.NEXT: this showed `removed` and `watching_size`, which the route does not send)*:
+- **Response 200** *(corrected in v1.348: this showed `removed` and `watching_size`, which the route does not send)*:
   ```json
   {
     "status": "unwatched",
@@ -10990,7 +10990,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — correction, no behaviour change — the answers to watch and unwatch
+### v1.348 — 2026-12-26 — correction, no behaviour change — the answers to watch and unwatch
 
 §4.5 showed answers these two routes do not send. The server and the website already agree on what stands there now.
 
