@@ -10990,14 +10990,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-26 — behaviour change — a page names its claimant only while it is theirs
+### v1.NEXT — 2026-12-26 — behaviour change — `owner_verification` and `operator_profile` follow the page's owner
 
 Ships with bcc-trust #1212. No new route, field or error code.
 
 - **§3.2 validator cards:** `owner_verification` and `operator_profile` are `null`, and the crest has no shared operator logo, while the page belongs to somebody other than its verified operator. A page with no owner yet keeps them.
 - **`GET /users/:handle/endorsements`:** a page's `avatar_url` follows the same rule.
 - **Clients:** render nothing for `null`, as today.
-- **What does NOT change:** `is_claimed`, `is_claim_verified`, and what the operator may do.
+- **What does NOT change:** `is_claimed`, `is_claim_verified`, `messaging` (its `destination` and `operator` follow the verified claim, as before), and what the operator may do.
 
 ### v1.348 — 2026-12-26 — correction, no behaviour change — the answers to watch and unwatch
 
