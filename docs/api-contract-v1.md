@@ -74,7 +74,7 @@ Three modes:
 | **Bearer** | Authenticated reads + writes | `Authorization: Bearer <jwt>` minted by the JWT plugin via NextAuth |
 | **Wallet-signed** | One-time challenge-response (claim flow, wallet linking) | `POST` with `{ wallet, signature, nonce }` payload |
 
-BCC bearer JWT lifetime: 7 days (`expires_in: 604800`). The same JWT may be refreshed during the 24-hour grace period after expiry; there is no separate 30-day refresh token. Refresh is handled by NextAuth.
+BCC bearer JWT lifetime: 7 days (`expires_in: 604800`). The same JWT may be refreshed during the 24-hour grace period after expiry; there is no separate 30-day refresh token. *(v1.NEXT)* One sign-in lasts at most 90 days, renewals included. Refresh is handled by NextAuth.
 Anonymous endpoints **must still respect privacy** (per K2): if a user's watchlist is hidden, anonymous reads see "Watchlist is private," not the contents.
 
 *(since v1.186)* **Members authenticate with the bearer token only.** On every `bcc` route (`bcc/v1`, `bcc-trust/v1`), a non-admin whose request was authenticated by anything else (a WordPress cookie plus `X-WP-Nonce`, an application password) gets `401 bcc_unauthorized` with the message "Sign in at the app.". Members also cannot sign in through WordPress itself: `wp-login.php`, XML-RPC and other `wp_signon()` callers refuse a member account, with the one answer every failed sign-in gets too, whatever the role, so it reveals neither the password nor which logins are admins. A signed-in member is sent from wp-admin to the app, and admin-ajax answers 403. Admins (`manage_options`) are otherwise unaffected. `POST /auth/forgot-password` is the only way to reset a password, for every role: WordPress's own lost-password form and PeepSo's recover-password page get no reset key. The frontend sends WordPress no cookies (`credentials: "omit"`), so clients need no change.
@@ -2588,6 +2588,7 @@ Silent-refresh seam: exchanges a recently-expired (or near-expiry) Bearer JWT fo
 - **Rate limit:** 30 / 60s: per member while the token is live, per network once it has ended
 - **Cache:** `Cache-Control: no-store`
 - **Mapping:** decodes via `JwtToken::decodeForRefresh`, re-reads `bcc_handle` from authoritative storage (a handle change since the original mint is reflected; the JWT payload is not trusted), mints a fresh JWT, emits the `token_refreshed` audit log. No cookie set, no DB mutation beyond the audit row. Handler `AuthEndpoint::refresh` (route `AuthEndpoint.php:292`). Standard envelope per §1.4.
+- **One sign-in lasts at most 90 days (v1.NEXT):** counted from the real sign-in (`auth_time`, §4 *Session start*), never from a refresh. Past that a refresh answers the plain `bcc_unauthorized` 401, and nothing is minted or written. A fresh token never ends after day 90, so in the last week `expires_in` is smaller than 604800: read it, don't assume it. A token whose `auth_time` is missing or 0 is not refreshed; it stays valid until its own `exp`. **Clients:** treat it like any ended sign-in, with the notice shown today.
 - **The old token is retired (since v1.138, F-282):** once a refresh succeeds, the token it replaced keeps working for **120 seconds** (`REFRESH_OVERLAP_SECONDS`) — so the session's other tabs and in-flight requests can switch to the new one — and then fails everywhere (authenticated routes, `GET /auth/session`, another `/auth/refresh`) with the usual `bcc_unauthorized` 401. Refreshing the same old token again within those 120 s returns another fresh token but never extends the old one's cutoff. Before, the old token stayed valid until its own expiry plus the 24-h grace, so a copy taken before the refresh — or one a sign-out never reached — outlived it by days. **Clients:** switch to the returned token (the frontend already does); a request still carrying the old one after 120 s gets 401 and takes the normal refresh path with its newer token.
 
 #### `GET /bcc/v1/auth/session`
@@ -10993,6 +10994,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — one sign-in lasts at most 90 days
+
+No new route, field or error code. The rule is in §4 `POST /auth/refresh`.
+
+- **`POST /auth/refresh`:** 90 days after the real sign-in (`auth_time`) it answers 401 `bcc_unauthorized`, as for any ended sign-in. The same for a token without an `auth_time`, which stays valid until its own `exp`.
+- **Every token that continues a sign-in** (a refresh, and the fresh tokens after a credential change or a wallet unlink) ends on day 90 at the latest. The `expires_in` of a refresh says how long the new token really lives.
+- **Clients:** nothing to change. Go by the token's own end, and end the session when a refresh is refused.
 
 ### v1.349 — 2026-12-26 — correction, no behaviour change — watch and unwatch errors, what a Hall's `collection_count` counts, and the refresh limit
 
