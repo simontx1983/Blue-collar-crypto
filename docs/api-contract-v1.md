@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.344 · 2026-12-25 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.345 · 2026-12-25 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -2616,6 +2616,7 @@ Silent-refresh seam: exchanges a recently-expired (or near-expiry) Bearer JWT fo
   - these `/auth/` routes only: `login`, `logout`, `logout-everywhere`, `refresh`, `session`, `nonce`, `wallet-nonce`, `wallet-login`, `wallet-signup`, `signup`, `oauth`, `oauth-complete`, `2fa/verify`, `2fa/resend`, `forgot-password`, `reset-password`, `verify-email`, `resend-verification`. An `/auth/` route not on this list is gated;
   - `POST /me/findings/:id/appeal`;
   - `/me/notification-prefs` and `/me/privacy`;
+  - *(v1.345)* the member's own privacy settings: `PATCH /me/profile-prefs` (who sees the profile and its parts), `PATCH /me/profile/fields/:key/visibility` (who sees one field) and `PATCH /me/messages-prefs` (who may message them). They hold choices, no text. One field stays closed: a `PATCH /me/profile-prefs` that carries `mentor_opt_in` is refused as a whole, with the same `403` or `503` as a gated write, and saves nothing;
   - `DELETE /me/push-subscriptions/:id` (subscribing is refused);
   - `/me/blocks` and `/me/blocks/:id`;
   - the password change, `PATCH /me/account/password`, in every state.
@@ -11008,6 +11009,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.345 — 2026-12-25 — behaviour change — privacy settings stay open while suspended
+
+Ships with bcc-trust #1185. No new route, field or error code.
+
+- **A suspended or banned member may change** who sees their profile, its parts and each profile field, and who may message them: `PATCH /me/profile-prefs`, `PATCH /me/profile/fields/:key/visibility`, `PATCH /me/messages-prefs` (§4, "One write gate"). Until now these answered `403` `account_suspended`.
+- **Still refused:** posts, comments, messages, every text field and every picture upload, and `mentor_opt_in` on `/me/profile-prefs`. A request that carries `mentor_opt_in` saves nothing.
+- **Like the rest of that list**, these settings also work while the account status can't be read.
 
 ### v1.344 — 2026-12-25 — behaviour change — a write waits when the account status can't be read
 
