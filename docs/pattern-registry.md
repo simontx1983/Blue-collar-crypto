@@ -1449,7 +1449,7 @@ isLoading, error}`-compatible (a superset is fine):
 
 1. **`useQuery` wrappers** — return the React Query result unchanged
    (e.g., [useFeed.ts](../bcc-frontend/src/hooks/useFeed.ts) returns
-   `useInfiniteQuery(...)` directly; [useEndorse.ts](../bcc-frontend/src/hooks/useEndorse.ts)
+   `useInfiniteQuery(...)` directly; [useAttestations.ts](../bcc-frontend/src/hooks/useAttestations.ts)
    returns `useMutation(...)` directly). 47 of 50 hooks.
 2. **Composed multi-mutation results** — explicitly typed return
    objects that bundle React Query mutations with browser-API state
@@ -1469,7 +1469,7 @@ isLoading, error}`-compatible (a superset is fine):
 | Feed / Posts | `useFeed`, `useGroupFeed`, `useCreatePost`, `useReactions`, `useComments`, `useHighlights`, `useReportContent`, `useSetPhotoAlt`, `useUserActivity` |
 | Watching | `useWatching`, `useWatch` (legacy `useBinder`, `useBinderPull` retired 2026-05-13) |
 | Communities / Groups | `useGroup`, `useGroupMembers`, `useMyGroups`, `useHolderGroups`, `useHallsPrimary` |
-| Disputes / Endorsements | `useDisputes`, `useEndorse` |
+| Disputes / Attestations | `useDisputes`, `useCastAttestation`, `useRevokeAttestation` |
 | Messaging | `useConversations`, `useConversation`, `useStartConversation`, `useReplyInConversation`, `useMarkConversationRead`, `useUnreadMessageCount` |
 | Notifications / Push | `useNotifications`, `useNotificationPrefs`, `usePushSubscription` |
 | Onboarding / Discovery | `useOnboardingSuggestions`, `useCompleteOnboarding`, `useDirectory`, `useMembers`, `useMentionSearch`, `useGlobalSearch` |
@@ -1495,7 +1495,6 @@ isLoading, error}`-compatible (a superset is fine):
 | Creator / NFT | 4 | `CreatorGallery`, `NftPieceDetail`, `NftPickerModal`, `NftShowcaseSettings`. |
 | Directory | 2 | `DirectoryGrid`, `DirectoryFilters`. |
 | Disputes | 5 | `DisputeCallout`, `DisputeDetail`, `DisputesRoom`, `MyDisputesList`, `OpenDisputeModal`. (`PanelQueue`, `PanelVoteModal` retired with the §D5 panel — Rank Phase 6.) |
-| Endorse | 1 | `EndorseButton`. |
 | Entity | 3 | `EntityProfile`, `ChainTabs`, `LockedStreamPanel`. |
 | Feed | 7 | `FeedView`, `FeedItemCard`, `FeedTabs`, `CommentDrawer`, `HighlightStrip`, `ReactionRail`, `ReportButton`. |
 | Groups | 11 | `GroupActionButton`, `GroupAboutPanel`, `GroupCard`, `GroupDetailShell`, `GroupFeedSection`, `GroupGatedNotice`, `GroupMembersStrip`, `GroupMembershipStrip`, `GroupTabs`, `HeatBadge`, `VerificationBadge`. |
@@ -1505,7 +1504,7 @@ isLoading, error}`-compatible (a superset is fine):
 | Messages | 4 | `ConversationList`, `MessageComposer`, `MessagesBadge`, `ThreadView`. |
 | Notifications | 1 | `NotificationBell`. |
 | Onboarding | 1 | `OnboardingWizard`. |
-| Profile | 12 | `LivingHeader`, `LiveShift`, `ShiftLog`, `MemberHeroCard`, `MemberIdentity`, `MemberBio`, `ProfileTabs`, `RankChip`, `SectionHead`, `StatsStrip`, `BlockToggle`, `GoodStandingRibbon` + 5 panels under `panels/` (`ActivityPanel`, `ComingSoonPanel`, `DisputesPanel`, `GroupsPanel`, `ReviewsPanel`). |
+| Profile | 11 | `LivingHeader`, `LiveShift`, `ShiftLog`, `MemberHeroCard`, `MemberIdentity`, `MemberBio`, `ProfileTabs`, `RankChip`, `SectionHead`, `StatsStrip`, `GoodStandingRibbon` + 5 panels under `panels/` (`ActivityPanel`, `ComingSoonPanel`, `DisputesPanel`, `GroupsPanel`, `ReviewsPanel`). |
 | Review | 1 | `ReviewCallout`. |
 | Search | 1 | `GlobalSearch`. |
 | Settings | 13 | `SettingsNav`, `BlocksList`, `CommunitiesList`, `ConnectionsSection`, `IdentitySettingsForm`, `MessagesPrefsForm`, `NotificationPrefsForm`, `PrivacySettingsForm`, `WalletsSection` + 4 under `settings/profile/` (`AccountSection`, `ProfileFieldsList`, `ProfileHero`, `ProfilePrefsSection`). |
