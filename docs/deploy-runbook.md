@@ -231,8 +231,8 @@ an upgrade can switch member search off with no other symptom.
 - Search for a member you know is visible to you, using a query you haven't
   sent in the last minute (results are cached for 45 seconds). Expect a 200
   with that member in the results.
-- An empty 200 proves nothing: a query the quality gate rejects (junk,
-  stopwords only, too short) returns an empty list without running the read.
+- An empty 200 proves nothing: a query the quality gate rejects (too short, or
+  no letter or digit) returns an empty list without running the read.
 - A 503 means the check tripped. The BCC log ([hosting.md](hosting.md), "The
   server account") has a `[bcc-search] user search failed` line for it. Roll
   the upgrade back, or fix the cause, before the same upgrade goes to
