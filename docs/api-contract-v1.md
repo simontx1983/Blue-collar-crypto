@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.356 · 2026-12-28 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.357 · 2026-12-28 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -7367,7 +7367,7 @@ capability that must agree with this route.
 
 #### `POST /bcc/v1/me/feedback`
 
-*(v1.NEXT)* What a signed-in member tells the BCC team from the feedback form. The team reads it in wp-admin (BCC Moderation → Feedback) and gets it by email, without the member's name. No other member ever sees it, and no route reads it back.
+*(v1.357)* What a signed-in member tells the BCC team from the feedback form. The team reads it in wp-admin (BCC Moderation → Feedback) and gets it by email, without the member's name. No other member ever sees it, and no route reads it back.
 
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401. A suspended or banned member is refused like on every other write: `bcc_forbidden` 403, `error.data.reason_code: "account_suspended"`.
 - **Body (JSON):**
@@ -11020,7 +11020,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-28 — new route — members tell the team what they think
+### v1.357 — 2026-12-28 — new route — members tell the team what they think
 
 - **`POST /bcc/v1/me/feedback`** (§4): signed-in members send one of four kinds, a text, an optional second answer, and whether the team may message them about it. Answer `201 { "received": true }`.
 - **`error.data.reason_code`** on its 429 is `feedback_too_fast` or `feedback_daily_limit`.
