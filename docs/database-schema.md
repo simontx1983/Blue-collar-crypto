@@ -2409,7 +2409,7 @@ that account no longer resolves or no longer holds `manage_options`.
 `provisioning_failure_code` is a bounded vocabulary
 (`ProvisioningFailureCode`), NOT a message: `peepso_absent`, `no_admin_owner`,
 `group_create_failed`, `gate_write_refused`, `identity_unresolved`,
-`awaiting_metadata`, `not_verified`, `owner_unresolved`. bcc-trust#215
+`awaiting_metadata`, `not_verified`, `owner_unresolved`, `standard_unsupported`. bcc-trust#215
 proposed `provisioning_last_error VARCHAR(255)`; that was rejected because a
 durable free-text column is where provider prose and exception messages
 eventually land — the channel the PR 5b audit work removed. Exception detail
