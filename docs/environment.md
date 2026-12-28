@@ -48,9 +48,10 @@ feature-gated and silent-degrades when absent — add only what you use.
 
 | Constant | Feature | Default | Secret | Read at |
 |---|---|---|---|---|
-| `BCC_OAUTH_BRIDGE_SECRET` | NextAuth SSO bridge (`POST /auth/oauth`). Fail-closed. | `''`⇒off | **yes** | `Core/REST/Auth/OAuthController.php:159-160` (moved out of AuthEndpoint; its logger prefix still says `[AuthEndpoint]`) |
-| `BCC_INTERNAL_CRON_SECRET` | `X-Bcc-Internal` for `POST /internal/indexer/tick` (Vercel cron → ETH indexer). Fail-closed. | `''`⇒off | **yes** | `Onchain/REST/IndexerTickEndpoint.php:150-151` |
-| `BCC_HELIUS_WEBHOOK_SECRET` | `Authorization` for the Helius (Solana) webhook. Fail-closed (rejects all). | `''`⇒reject | **yes** | `Onchain/REST/HeliusWebhookEndpoint.php:257` |
+| `BCC_OAUTH_BRIDGE_SECRET` | Signs the website's own requests: the NextAuth SSO bridge (`POST /auth/oauth`) and `POST /no-more-messages`. Same value in Vercel. Fail-closed. | `''`⇒off | **yes** | `Core/REST/Auth/OAuthController.php:162-163` (moved out of AuthEndpoint; its logger prefix still says `[AuthEndpoint]`); `Core/Support/SiteRequestSignature.php:68` |
+| `BCC_NO_MORE_MESSAGES_LIST_KEY` | `X-Bcc-List-Key` for `GET /no-more-messages/list`, the owner's list. Opens nothing else. Missing, or shorter than 32 characters ⇒ nobody gets in. | unset⇒off | **yes** | `Core/REST/NoMoreMessagesEndpoint.php:38,132` |
+| `BCC_INTERNAL_CRON_SECRET` | `X-Bcc-Internal` for `POST /internal/indexer/tick` (Vercel cron → ETH indexer) and `GET /internal/identity` (the daily site-url guard). Same value in Vercel and in this repo's Actions secrets. Fail-closed. | `''`⇒off | **yes** | `Onchain/REST/IndexerTickEndpoint.php:150-151`; `bcc-core/src/Rest/IdentityEndpoint.php:194-195` |
+| `BCC_HELIUS_WEBHOOK_SECRET` | `Authorization` for the Helius (Solana) webhook. Fail-closed (rejects all). | `''`⇒reject | **yes** | `Onchain/REST/HeliusWebhookEndpoint.php:344-345` |
 | `BCC_INTERNAL_VERIFY_SECRET` | Internal Polkadot signature-verify route (backend→frontend). | `''` | **yes** | `bcc-core/src/Crypto/PolkadotSignatureVerifier.php:186` |
 | `BCC_ETHERSCAN_API_KEY` | ETH on-chain signal fetch. Missing ⇒ ETH signals empty (scores understated) + admin notice. | `''` | **yes** | `bcc-trust.php:1793`; `Onchain/Services/SignalFetcher.php:183` |
 | `BCC_ALCHEMY_API_KEY` | Alchemy wallet NFT/balance discovery (V1). Missing ⇒ on-chain signals off + admin notice. | `''` | **yes** | `bcc-trust.php:1796`; `Core/Services/wallet/BlockchainQueryService.php:82,162` |
@@ -119,7 +120,9 @@ cross-check. Nothing guesses; nothing is rewritten at runtime.
 `BCC_ENCRYPTION_KEY`, `BCC_OAUTH_BRIDGE_SECRET`, `BCC_INTERNAL_CRON_SECRET`,
 `BCC_HELIUS_WEBHOOK_SECRET`, `BCC_INTERNAL_VERIFY_SECRET`, `BCC_ETHERSCAN_API_KEY`,
 `BCC_ALCHEMY_API_KEY`, `BCC_HELIUS_API_KEY`, `BCC_SUBSCAN_API_KEY`, `BCC_X_CLIENT_SECRET`,
-`BCC_GITHUB_CLIENT_SECRET`, `BCC_PUSH_VAPID_PRIVATE_KEY`, `BCC_TURNSTILE_SECRET_KEY`.
+`BCC_GITHUB_CLIENT_SECRET`, `BCC_PUSH_VAPID_PRIVATE_KEY`, `BCC_TURNSTILE_SECRET_KEY`,
+`BCC_NO_MORE_MESSAGES_LIST_KEY`. What to change after a leak, and in which order:
+[operator-runbook.md §9c](operator-runbook.md).
 
 WordPress's own keys and salts are secrets too (below).
 
