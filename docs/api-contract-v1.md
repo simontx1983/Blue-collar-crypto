@@ -2565,7 +2565,7 @@ Completes an OAuth (Google/X/GitHub) signup for a first-time user: exchanges the
   ```json
   { "provider_token": "<64-hex>", "handle": "alice", "display_name": "Alice", "email": "alice@example.com" }
   ```
-  `provider_token`, `handle` required; `display_name` optional (falls back to the provider's display name, then the handle). `email` is **required iff the provider didn't supply one** (X/Twitter's OAuth2 user-context never returns an email; Google always does) and is ignored when it did.
+  `provider_token`, `handle` required; `display_name` optional (defaults to the handle, as in the other sign-ups; *(v1.NEXT)* the provider's name is neither used nor kept). `email` is **required iff the provider didn't supply one** (X/Twitter's OAuth2 user-context never returns an email; Google always does) and is ignored when it did.
 - **Response 201:** identical shape to `/auth/2fa/verify` (`{ user_id, handle, token, expires_in, token_type, in_good_standing, suspended }`) — the user is signed in immediately.
 - **Errors:** `bcc_invalid_request` 400 (missing provider_token) · `bcc_invalid_oauth_token` 400 (provider_token expired (15 min) or consumed — restart the OAuth flow) · `bcc_invalid_handle` 422 / `bcc_handle_reserved` 422 (§B6) · `bcc_invalid_email` 422 (email missing/invalid when the provider supplied none or supplied an unusable one; *since v1.209 (F-458)*, including any address on the reserved `@noreply.bcc.local` domain. A typed address is never taken as provider-verified) · `bcc_conflict` 409 (handle or email already taken; *(v1.302)* also "That account is already linked to a member. Sign in to that member first.": a member already has this provider account, so no second account is created and the `provider_token` stays valid) · `bcc_rate_limited` 429 · `bcc_unavailable` 503 *(since v1.182, F-294)* "Your sign-up is still being completed. Please try again." (another submit with the same `provider_token` is still being processed; nothing was created by this submit; retry the same request; *(v1.302)* also sent when the provider account's own lock cannot be taken, or its records cannot be read, with the same meaning) · `bcc_internal_error` 500. Validation errors leave the provider_token intact so the user corrects and retries in place.
 - **A retry is the same sign-up (since v1.182, F-294):** submits with one `provider_token` are processed one at a time (a submit waits up to 5 seconds, then answers the 503 above). After a successful create, **one** retry of the same request signs in as **that** account: a fresh token, the same 201 shape, no second account and no second mail. It counts only if it comes within **2 minutes**, carries the **same `handle`** (compared trimmed and lowercased, as the create does), and arrives before any "sign out everywhere" on the account. Anything else answers the spent-token `bcc_invalid_oauth_token` 400 "Session expired. Please sign in again.": a second retry, a later one, one with another handle (which also uses up the one retry), or one after the account's sessions were revoked. A double submit or a retry after a lost response used to answer "That handle is already taken." or "Session expired." for an account that existed. The narrow window is there because the token sits in the `/signup/complete-profile?pt=…` URL, where browser history keeps it. **Clients:** resend the same request once; after a 201, drop the `provider_token` (and strip it from the URL).
@@ -7103,11 +7103,11 @@ Upload a custom avatar. PeepSo owns the image pipeline; this route wraps `PeepSo
 
 #### `DELETE /bcc/v1/me/profile/avatar`
 
-Remove the custom avatar (revert to default). Idempotent — a failed PeepSo delete is logged and still returns success.
+Remove the custom avatar (revert to default). Idempotent: removing a picture that isn't there is a success. *(v1.NEXT)* The answer already carries the default picture, and a removal that did not happen is an error, not a success.
 
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized 401`.
 - **Response 200:** full updated **User view-model** (§3.1, own variant).
-- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429) · `bcc_peepso_unavailable` (503) · `bcc_internal_error` (500, only if the post-delete view-model load fails)
+- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429) · `bcc_peepso_unavailable` (503) · `bcc_internal_error` (500: *(v1.NEXT)* the picture could not be removed, "Could not remove avatar. Please try again."; or the post-delete view-model load fails)
 - **Rate limit:** the shared bucket for own writes (§1.4.4) *(v1.333)*
 - **Mapping:** `MyProfileEndpoint::deleteAvatar` (route `MyProfileEndpoint.php:114`, DELETABLE) → `PeepSoUser::delete_avatar()`. FE `profile-endpoints.ts:deleteAvatar`.
 
@@ -10993,6 +10993,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — a member's name is the one they chose, and a removed picture is gone at once
+
+Ships with bcc-trust. No new route, field or error code.
+
+- **`display_name`** is the name the member chose, on every surface, and the answer to `PATCH /me/profile` carries the new one. Saving a `bio` alone leaves the name as it is. Someone who turned on "Hide my real name" is still shown to others by handle.
+- **`POST /auth/oauth-complete`:** a `display_name` left empty is the handle, as in the wallet and password sign-ups. The provider's name is neither used nor kept.
+- **`DELETE /me/profile/avatar`:** the answer already carries the default picture. A removal that did not happen is `bcc_internal_error` 500; before, it was answered as a success.
+- **Clients:** nothing to change.
 
 ### v1.351 — 2026-12-28 — behaviour change — a member's page badges follow the page's own kind, and the `?type=` filter follows their switch
 
