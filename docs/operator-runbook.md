@@ -3,11 +3,15 @@
 **Audience:** the owner and the second engineer.
 **Format:** Lookup table — "I see X, what do I do?" Each row points at the admin surface that owns the signal and the next concrete action.
 **This is NOT:** A verification doctrine. For "prove the platform works end-to-end," use [GOLDEN_PATHS.md](GOLDEN_PATHS.md) — it walks every load-bearing seam systematically. This runbook is for incident triage at 2am, not periodic verification.
-**Last updated:** 2026-12-19:
+**Last updated:** 2026-12-28:
+- §9c names every secret to change after a suspected leak, where each one is kept, and the order.
+- §9b: after revoke-all, a member turns push off and on again; a device doesn't register by itself.
+
+Before that: 2026-12-19:
 - §9 is now the breach runbook. It covers signing every member out with `wp bcc-trust sessions revoke-all`, who runs it and on whose yes, what it does not cover, the order to rotate keys in, and how a wrong cut-off is corrected.
 - §1 treats a `BCC_ENCRYPTION_KEY` shorter than 32 characters like a missing one.
 
-Before that: 2026-12-08:
+And before that: 2026-12-08:
 - First-look item 1 and the Escalation note describe the Sentry uptime monitor now live on production's `/system/ping`. The Better Stack monitor named before was a phantom, per the 2026-07-21 readiness audit, Gate 2.
 - §1 step 2 now lists all five checks behind a 503.
 
