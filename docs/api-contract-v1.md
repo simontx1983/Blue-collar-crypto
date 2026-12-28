@@ -7461,6 +7461,7 @@ Remove the viewer's own review on a page.
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
 - **Path:** `id` — the target **page id** (`\d+`, `absint`); this is the page whose review by the viewer is removed, not a review-row id. **v1.49:** member self-page ids are valid here — this is the member-review removal path. The frontend sources the id from the member card's `review_target_id` field (it never derives `ID_BASE` itself). *(v1.327)* It works whatever the member card's `can_review` says.
 - **Erasure** *(v1.285)*: the review's written text is erased in the same transaction as the removal, so it is not kept after the review is removed. The grade is removed from the page's score as before, and the removal is still audit-logged.
+- **What goes with it** *(v1.NEXT)*: the review's feed post, with the comments and reactions under it, and every owner's answer to the review are gone for everybody in the same call, as with `DELETE /feed/:feed_id`. A review the member writes later on the same page gets a new feed post, and can be answered again. The answer below doesn't say when something could not be ended. That is logged, and made up for when the member writes the next review.
 - **Response 200:** `{ "data": { "ok": true, "page_id": 4471 } }`
 - **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (`page_id` ≤ 0) · `bcc_unavailable` 503 (vote-removal failure)
 - **Cache:** `Cache-Control: no-store`
@@ -10994,6 +10995,11 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change, no change of shape — a removed review takes its comments and the owner's answer along
+
+- **`DELETE /me/reviews/:id` (§4):** the review's feed post and every owner's answer to it are ended in the same call, the same way as a deleted post. Before this they stayed, and a review the member wrote later on the same page took them over.
+- **Unchanged:** the path, the answer, the errors, the score, and reviews that staff or a dispute removed.
 
 ### v1.353 — 2026-12-28 — behaviour change — a member's name is the one they chose, and a removed picture is gone at once
 
