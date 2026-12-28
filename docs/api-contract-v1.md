@@ -8224,7 +8224,7 @@ Endpoints live in `CollectionStancesEndpoint`. The join action is NOT here — t
 
 #### `GET /bcc/v1/me/collection-stances/panel`
 
-Every collection the viewer's linked wallets hold, with the state that picks the button pair. Sources are the stored holdings index for EVM/Solana and, for Cosmos, a bounded LCD `tokens{owner}` walk over **verified collections only** — no marketplace and no third-party indexer (the undocumented Stargaze marketplace rollup this line used to describe was removed in bcc-trust #257). Collections the operator hid (DENY rule) or the community soft-hid never appear (a viewer who flagged a soft-hidden collection still sees their own row so they can retract).
+The collections found in the viewer's linked wallets, with the state that picks the button pair. Sources are the stored holdings index for EVM and, for Cosmos, a bounded LCD `tokens{owner}` walk over **verified collections only** — no marketplace and no third-party indexer (the undocumented Stargaze marketplace rollup this line used to describe was removed in bcc-trust #257). **Solana is not calculated** (v1.NEXT): a stored Solana row names one NFT and no collection, so no Solana item appears. Collections the operator hid (DENY rule) or the community soft-hid never appear (a viewer who flagged a soft-hidden collection still sees their own row so they can retract).
 
 - **Auth:** required.
 - **Response 200 data shape:**
@@ -8250,10 +8250,17 @@ Every collection the viewer's linked wallets hold, with the state that picks the
   | value | meaning |
   |---|---|
   | `complete` | every required source finished; an empty `items` **is** trustworthy |
-  | `partial` | at least one source did not finish; absence proves nothing |
+  | `partial` | at least one source did not finish or cannot say what is missing; absence proves nothing |
   | `unavailable` | no trustworthy determination was possible at all |
 
-  **Only `complete` + `items: []` may be read as "this member holds no detected verified collections."** `partial` and `unavailable` with an empty `items` must NOT be rendered as zero holdings, and positive `items` are still returned and displayed when the overall result is `partial` (a walk can fail *after* resolving real rows). An unavailable Cosmos lookup never erases EVM/Solana results.
+  What each source can say (v1.NEXT):
+
+  - **EVM index:** it records transfers from the moment it runs, so it proves what a wallet holds and never that a wallet holds nothing. A wallet without a stored row makes the answer `partial`, and `items: []` is never `complete` when an EVM wallet is linked.
+  - **Solana:** a linked Solana wallet makes the answer `partial`.
+  - **Cosmos:** a finished walk is proof, an unfinished one is not.
+  - **The wallet list or a wallet's chain could not be read:** that source failed. `unavailable` when nothing else answered.
+
+  **Only `complete` + `items: []` may be read as "this member holds no detected verified collections."** `partial` and `unavailable` with an empty `items` must NOT be rendered as zero holdings, and positive `items` are still returned and displayed when the overall result is `partial` (a walk can fail *after* resolving real rows). An unavailable Cosmos lookup never erases EVM results.
 
   The field is **optional and never null** — `null` would reintroduce the ambiguity it exists to remove. Its **absence** means only that an older backend is deployed (a deployment fact, not a holdings state), so either deployment order is safe. `items` is unchanged field-for-field.
 - **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429.
@@ -8263,7 +8270,7 @@ Every collection the viewer's linked wallets hold, with the state that picks the
 
 #### `POST /bcc/v1/me/collection-stances`
 
-Set or switch the viewer's stance. Holder-gated: primary evidence is the same sources the panel rendered from; falls back to a live `ownsAny` check for holdings fresher than the caches. Switching stance resets the go-live-notified stamp.
+Set or switch the viewer's stance. Holder-gated: primary evidence is the same sources the panel rendered from; falls back to a live `ownsAny` check for holdings fresher than the caches. On Solana, which the panel does not calculate, the answer is always `bcc_unavailable` (v1.NEXT). Switching stance resets the go-live-notified stamp.
 
 - **Auth:** required.
 - **Body:** `chain_id` (**required**, int) · `contract_address` (**required**) · `stance` (**required**, `waitlist` | `spam`)
@@ -10993,6 +11000,12 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-28 — changed meaning, same shape — when the collections panel may say "nothing found"
+
+- **§4.31 `GET /me/collection-stances/panel`, `holdings_status`:** `complete` with `items: []` is sent only when every linked wallet was really looked at. A wallet on an indexed chain without a stored row, a linked Solana wallet, or an indexed chain whose rows are all hidden makes it `partial`. A wallet list that could not be read makes it `unavailable`. The three values are unchanged.
+- **Solana is not calculated** in the panel: no Solana items are sent, and `POST /me/collection-stances` answers `bcc_unavailable` (503) for Solana. `DELETE` is unchanged.
+- **Clients:** nothing to change. `partial` already has its own texts.
 
 ### v1.350 — 2026-12-27 — clarification, no change of shape — the website no longer uses the endorse routes
 
