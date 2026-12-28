@@ -4904,7 +4904,7 @@ Users vertical — separate cache + rate-limit bucket from project search so the
 
 - **Auth:** Anonymous OR Bearer (token silently ignored by handler)
 - **Query:**
-  - `q` (string) — 2..100 chars (`QueryQualityGate` shared with project search). Over 100 chars → `rest_invalid_param` 400 (v1.47).
+  - `q` (string) — 2..100 chars. A shorter `q`, or one without any letter or digit, answers with an empty list. A name can be any word, so common words and repeated letters are searched for as well (`Will`, `JJ`) *(v1.NEXT)*. The rules against junk queries hold for the project and community searches only. Over 100 chars → `rest_invalid_param` 400 (v1.47).
   - `limit` (int, optional) — default 20, capped at 50
 - **Matching (since v1.128, F-302):** a member is returned when `q` matches their **display name or current @handle only** (bcc-trust's shared member matcher, also used by `/members` and the @-mention picker). Never the login, the email or a first/last name, and a hidden real name matches by handle only; the query is never passed to PeepSo's own search. Every candidate still passes PeepSo's privacy filter set (bans, profile level, blocks, hidden-from-listing). Retired handles are not searchable. A leading `@` in `q` is ignored and matching ignores case and Latin accents, so `@alice` finds `alice` and `jose` finds `José` *(v1.282)*. Without bcc-trust active, or without PeepSo, the search cannot run and the route answers `bcc_upstream_unavailable` 503 (see Inner error codes) *(v1.282; before, it answered 200 with no results and cached that)*.
 - **Response 200:**
@@ -10993,6 +10993,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-28 — behaviour change, no change of shape — the member search finds every name
+
+Ships with bcc-search (the member search's own rule for `q`).
+
+- **`GET /bcc/v1/search/users`** searches for any `q` of 2 to 100 characters with a letter or digit in it. Common words and repeated letters are names here (`Will`, `JJ`).
+- **`GET /bcc/v1/cards/search`** shows those members too: it reads this route.
+- **`GET /bcc/v1/search`** and **`GET /bcc/v1/search/groups`** keep their rules for junk queries.
+- **Clients:** nothing to change.
 
 ### v1.350 — 2026-12-27 — clarification, no change of shape — the website no longer uses the endorse routes
 
