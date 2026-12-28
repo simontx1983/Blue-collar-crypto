@@ -8275,7 +8275,7 @@ Set or switch the viewer's stance. Holder-gated: primary evidence is the same so
 - **Auth:** required.
 - **Body:** `chain_id` (**required**, int) · `contract_address` (**required**) · `stance` (**required**, `waitlist` | `spam`)
 - **Response 200:** `{ "chain_id": 8, "contract_address": "cosmos1…", "stance": "waitlist" }`
-- **Errors:** `bcc_invalid_request` 400 · `bcc_nft_not_owned` 403 (linked wallets don't hold it) · `bcc_unavailable` 503 (holdings unverifiable — retryable) · `bcc_rate_limited` 429 · `bcc_unauthorized` 401.
+- **Errors:** `bcc_invalid_request` 400 · `bcc_nft_not_owned` 403 (linked wallets don't hold it) · `bcc_unavailable` 503 (holdings unverifiable: worth a retry, except on Solana, where the answer is always this one (v1.NEXT)) · `bcc_rate_limited` 429 · `bcc_unauthorized` 401.
 - **Rate limit:** 10 / 60s / user (`collection_stance_set`, shared with DELETE).
 - **Mapping:** `CollectionStancesEndpoint::postStance` → `CollectionStanceService::setStance` → `CollectionSignalRepository::setStance`.
 
