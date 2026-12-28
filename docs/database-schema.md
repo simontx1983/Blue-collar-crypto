@@ -17,7 +17,7 @@
 > inventory now matches code-declared == live. Row counts below remain the 2026-06-25
 > snapshot unless noted.
 
-Prefix: `wp_`. Engine: InnoDB. **63** `wp_bcc_*` tables live — all active; no orphans.
+Prefix: `wp_`. Engine: InnoDB. **64** `wp_bcc_*` tables live — all active; no orphans.
 (Recounted 2026-08-04: the prior "48" was the 2026-07-23 reconcile snapshot and had
 gone stale as Rank Phases 1–5, validator messaging, and search analytics appended
 rows without bumping it. Rank Phase 6 itself is a net-zero swap —
@@ -31,7 +31,8 @@ Rank helping emitters (2026-08-04) added `wp_bcc_trust_helpful_marks`,
 `wp_bcc_validator_relationship_log`. The handles of deleted accounts
 (2026-12-23) added `wp_bcc_gone_handles`, 61 → 62. The page to stop
 messages (2026-12-24) added `wp_bcc_no_more_messages`, 62 → 63. The
-inventory below holds 62 Active rows + 1 RETIRED marker (`wp_bcc_user_ranks`).)
+feedback form (2026-12-28) added `wp_bcc_feedback`, 63 → 64. The
+inventory below holds 63 Active rows + 1 RETIRED marker (`wp_bcc_user_ranks`).)
 
 Row counts are exact (`SELECT COUNT(*)`) for orphan candidates and ambiguous
 tables; the rest are the InnoDB `information_schema` estimate (≈), adequate for a
@@ -129,6 +130,7 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_watch_batches | 13 | Watch batch emission log | TableRegistry::watchBatches | Active |
 | wp_bcc_gone_handles | 0 | Handles of deleted accounts, as fingerprints, so nobody else can take one; one column, rows only added | TableRegistry::goneHandles / schema-gone-handles.php / GoneHandleRepository | Active |
 | wp_bcc_no_more_messages | 0 | Codes of the page "Do not contact me again": a code and a time, nothing else; rows only added, about 100,000 at most | TableRegistry::noMoreMessages / schema-no-more-messages.php / NoMoreMessagesRepository | Active |
+| wp_bcc_feedback | 0 | What members tell the team from the feedback form; one row per message, deleted with the account or after 12 months | TableRegistry::feedback / schema-feedback.php / FeedbackRepository | Active |
 | wp_bcc_photo_alts | 1 | a11y alt-text sidecar 1:1 with peepso_photos.pho_id | TableRegistry::photoAlts | Active |
 | wp_bcc_blog_chain_tags | 3 | Many-to-many blog post ↔ chain tags | schema-blog-chain-tags.php | Active |
 | wp_bcc_content_reports | 0 | User content reports (moderation queue) | TableRegistry::contentReports | Active |
@@ -847,6 +849,37 @@ the owner's list a fixed order to page through.
 - code · char(12) · NO · UNI
 - created_at · datetime · NO (UTC)
 - Indexes: PRIMARY (id) [uq]; code (code) [uq]
+
+#### wp_bcc_feedback
+What signed-in members tell the team from the feedback form, one row per message.
+`FeedbackRepository` is the only reader and writer. `kind`, `page_kind`, `device`,
+`browser` and `theme` are short words from lists in the code, so a new word needs no
+table change. `page_path` holds an address only for public pages that belong to no
+person; elsewhere it is NULL and `page_kind` says what kind of page it was. NULL in a
+context column means "unknown". No IP address, location, wallet, email address or full
+browser string. `client_key` is a random id the form makes once per message, so the
+same message sent twice stays one row.
+Rows go with the member's account (`deleted_user`), or `FeedbackRepository::KEEP_MONTHS`
+(12) after sending, done or not. The daily clean-up does the second, and also takes any
+row whose member no longer has an account. Every time is UTC.
+- id · bigint unsigned · NO · PK auto_increment
+- user_id · bigint unsigned · NO · K
+- client_key · char(36) · NO
+- kind · varchar(20) · NO · K
+- message · text · NO
+- follow_up · text · YES
+- may_message · tinyint(1) · NO (default 0)
+- page_kind · varchar(40) · NO
+- page_path · varchar(191) · YES
+- device · varchar(20) · YES; browser · varchar(20) · YES; browser_version · smallint unsigned · YES
+- window_width · smallint unsigned · YES; window_height · smallint unsigned · YES
+- theme · varchar(10) · YES
+- site_version · varchar(40) · YES
+- runs_validator_page · tinyint(1) · YES (at the time of sending)
+- sent_at · datetime · NO · K
+- mailed_at · datetime · YES
+- done_at · datetime · YES · K; done_by · bigint unsigned · YES
+- Indexes: PRIMARY (id) [uq]; member_key (user_id,client_key) [uq]; idx_kind_done (kind,done_at); idx_done (done_at); idx_sent (sent_at)
 
 #### wp_bcc_trust_digest_sends
 F-618. One row per (member, weekly digest window) recording that the §I1 email digest
@@ -1855,7 +1888,7 @@ Entity claims (incl. page claims via entity_type='page' — absorbed bcc_page_cl
 - created_at · datetime · NO
 - recovery_pending · tinyint(1) · NO · K
 - verification_method · varchar(32) · NO · default `wallet` — how the claim was proven: `wallet` (a linked wallet matched on-chain; every row before this column), `siws` / `solana_identity` (key proofs) or `staff` (approved by staff). Wallet-keyed paths (unlink revoke + purge, the re-verify sweep) act on `wallet` rows only.
-- verified_by · bigint unsigned · YES — the staff user who approved a `staff` claim. A `staff` claim stores no wallet: `wallet_address` '' and `chain_id` 0 (the columns stay NOT NULL).
+- verified_by · bigint unsigned · YES — the staff user who approved a `staff` claim. Two kinds of row store no wallet, `wallet_address` '' and `chain_id` 0 (the columns stay NOT NULL): a `staff` claim, and the ended (`revoked`) owner row of a member whose wallet is removed while they are still the page's author. That row stays until they are not the author any more, or their account goes; it lets the page ownership job free the page, and counts for nothing else.
 - invited_by · bigint unsigned · YES — page team rows: who invited the member
 - invite_expires_at · datetime · YES — page team rows: when a pending invite lapses
 - accepted_at · datetime · YES — page team rows: when the member accepted
