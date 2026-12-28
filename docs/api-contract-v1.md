@@ -6808,7 +6808,8 @@ Returns the current user's linked wallets.
       "label": "",
       "is_primary": false,
       "verified": true,
-      "created_at": "2026-04-27 14:24:00"
+      "created_at": "2026-04-27 14:24:00",
+      "ends_pages": [{ "name": "Fixture & Sons", "team_ends": true }]
     }],
     "recovery": {
       "has_recovery_email": false,
@@ -6820,6 +6821,10 @@ Returns the current user's linked wallets.
     }
   }
   ```
+- **`items[].ends_pages`** *(v1.NEXT)*: the validator pages the member would no longer own without this wallet, for the box that confirms the unlink. One entry per page: `name` (plain text, as it was typed) and `team_ends` (`true` when the page has active team members or open invitations, which end with its last owner).
+  - **`[]`** for nearly every wallet. A page is listed only when the member runs it, every verified claim of theirs that holds it was proven by this wallet on this chain, and nobody else holds it. So a page another wallet, a staff link or a node key also holds is not listed, and neither is a contested page.
+  - **`null`** only when it could not be read: it is not known whether a page ends. The rest of the list is unaffected. A client never treats `null` as `[]`: it reads the list again before the member confirms, and if it is still `null`, it says that this could not be checked. The member can still unlink.
+  - It can change without this member doing anything (a team member joins, staff end a link), so read the list again before showing it. Clients never work it out themselves.
 - **`recovery`** (account-recovery posture for the settings UI): `has_recovery_email` is `true` when a real, non-placeholder email is set **and not pending its verification code** *(since v1.139, F-332: an email typed at wallet sign-up counts only after `POST /auth/verify-email` confirms it; a legacy account with no verification flag still counts)* (a `@noreply.bcc.local` wallet-signup placeholder reads as `false`); `verified_wallet_count` is the number of the user's verified wallets (wallets usable for wallet login). Together they drive the "set up a recovery method" banner and mirror the `DELETE /wallets/{id}` self-lockout guard (`bcc_last_recovery_method`): the account is at lockout risk when `has_recovery_email` is `false` and `verified_wallet_count <= 1`.
 - **`recovery.email_confirmed`** *(v1.305)*: has the member proved the address on their own account? `true` when the address is proven; `false` when it is a real address that is not proven yet: it is waiting for its code, or the account is from before the verification flag existed (it still signs in and counts as a recovery email, but no sign-in notices are mailed to it); **`null`** when there is nothing to confirm: the account has no usable address, or only a wallet sign-up placeholder (`@noreply.bcc.local`, no inbox). It always answers for the signed-in member's own account, carries no address, and is read fresh on every request (the response is `no-store`), so it turns `true` as soon as `POST /auth/verify-email` accepts a code, or `POST /me/account/email/verify` or `POST /me/account/recovery-email/verify` confirms an address. A client shows its "Confirm my email" row only on `false`, and never derives the state itself. Additive: no other field changes.
 - **`recovery.available_at`** / **`recovery.available_reason`** *(since v1.139, F-332)*: when **this session** can attach the account's first recovery email through `POST /me/account/recovery-email` — the same rules that route enforces. `available_at` is ISO-8601 UTC or `null`; `available_reason` is:
@@ -10993,6 +10998,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — additive — the member's wallet list names the pages that end with a wallet
+
+Ships with the bcc-trust PR of the same name. No new route or error code. The rule is in §4.24.
+
+- **`GET /wallets` → `items[].ends_pages`:** `[{ name, team_ends }]`, `[]` for nearly every wallet, or `null` when it could not be read. Only the member sees it, for their own wallets.
+- **Clients:** `null` means not known, never "no page ends". A missing field is handled like `null`.
 
 ### v1.NEXT — behaviour change — a page's team ends with its last owner
 
