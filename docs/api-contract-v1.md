@@ -7363,6 +7363,28 @@ Reports filed during that window still queue for moderators.
 See §4.32.16 for the full reportability rules and §4.32.11 for the `can_report`
 capability that must agree with this route.
 
+#### `POST /bcc/v1/me/feedback`
+
+*(v1.NEXT)* What a signed-in member tells the BCC team from the feedback form. The team reads it in wp-admin (BCC Moderation → Feedback) and gets it by email, without the member's name. No other member ever sees it, and no route reads it back.
+
+- **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401. A suspended or banned member is refused like on every other write: `bcc_forbidden` 403, `error.data.reason_code: "account_suspended"`.
+- **Body (JSON):**
+  - `kind` (**required**, ∈ `good | bad | ugly | idea`)
+  - `message` (**required**, 1 to 2,000 characters)
+  - `follow_up` (optional, ≤ 500 characters or `null`): the answer to the form's second question
+  - `may_message` (optional, default `false`): may the team message the member about it? Only a JSON `true` is a yes
+  - `client_key` (**required**, a UUID): made by the form once per message. A new one as soon as the member changes anything
+  - `context` (optional object): `path`, `device` (`phone | tablet | computer`), `browser` (`chrome | safari | firefox | edge | opera | samsung`), `browser_version`, `window_width`, `window_height` (whole numbers), `theme` (`light | dark`), `site_version` (the website's commit id). Each may be `null` or missing. **A value the server doesn't know is stored as "unknown" and never refuses the message.**
+- **How characters are counted:** Unicode characters, after line ends are made one character each, control characters are taken out and blanks at both ends are cut. An emoji counts as one or more, never more than JavaScript's `length`, so a text a browser finds short enough is short enough here.
+- **What is kept of `path`:** everything after `?` or `#` is cut. The address is stored only for pages that belong to no person: the home page, Explore and its lists, `/v/{name}`, `/p/{name}`, `/c/{name}` (nothing after the name), the guides and the information pages. For profiles, posts, articles, communities, messages, disputes, a member's own pages, members, notifications, search, topics and Watching only the kind of page is stored. Any other address is "other", without the address.
+- **Also stored:** the account, the time, and whether the member ran a validator page then. Window sizes are rounded to 10 pixels and `site_version` is cut to 12 characters. Not stored: IP address, location, wallets, email address, the browser's full name string.
+- **How long:** 12 months, or until the account is deleted.
+- **Response 201:** `{ "data": { "received": true } }`, sent once the message is saved. Whether the email goes out changes nothing in the answer.
+- **Repeats:** the same member and `client_key` again answers the same 201. The first text stays, nothing is sent twice, and it takes nothing from the two limits below.
+- **Errors:** `bcc_unauthorized` 401 · `bcc_forbidden` 403 (above) · `bcc_invalid_request` 400 (kind, message, `follow_up` or `client_key`; the answer never repeats the text) · `bcc_rate_limited` 429 with `error.data.reason_code`: `feedback_too_fast` (3 in 10 minutes; also the limit all own writes share) or `feedback_daily_limit` (10 in 24 hours) · `bcc_unavailable` 503 (not saved; the same `client_key` may be sent again)
+- **Cache:** `Cache-Control: no-store`
+- **Mapping:** `MyFeedbackEndpoint::create` → `FeedbackService::submit` → `FeedbackRepository`; the mail goes through the background job `bcc_feedback_mail` (`FeedbackMailer`).
+
 #### `POST /bcc/v1/report-user`
 
 Report another **member** (distinct from `POST /me/reports`, which reports a `feed_item`). Member-report → wp-admin "User Reports" moderation tab → admin "penalize" applies a trust-score deduction (`bcc.trust.admin_report_penalty`). This is the BCC trust-engine member-report path; it is independent of PeepSo's native flag-only profile report. Registered in `DisputeController` (`bcc/v1` namespace). **Implemented + admin-wired; the headless frontend does not yet surface a "report member" button — V1.5 frontend work.**
@@ -10993,6 +11015,12 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-28 — new route — members tell the team what they think
+
+- **`POST /bcc/v1/me/feedback`** (§4): signed-in members send one of four kinds, a text, an optional second answer, and whether the team may message them about it. Answer `201 { "received": true }`.
+- **`error.data.reason_code`** on its 429 is `feedback_too_fast` or `feedback_daily_limit`.
+- **Clients:** additive. The website's form uses it.
 
 ### v1.351 — 2026-12-28 — behaviour change — a member's page badges follow the page's own kind, and the `?type=` filter follows their switch
 
