@@ -134,7 +134,7 @@ A **member's** self-send proves access only: groups, badges and quests. Trust we
 - The operator profile (`/me/operator-profile`).
 - Validator messaging: a pre-claim queue plus operator DMs, behind the `bcc_validator_messaging_enabled` option (default off; see [`validator-messaging-rollout.md`](../validator-messaging-rollout.md)).
 - Announcements (below).
-- No vouch, back or report actions on **unclaimed** pages.
+- No vouch, back or report actions on **unclaimed** pages, and no review of a validator before its page is claimed.
 
 ## Trust and reputation
 
@@ -360,6 +360,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) §3.9 for the two-surface rule.
 
 **Moderation tools:**
 - content reports (`/me/reports`, `/report-user`);
+- feedback from members (`/me/feedback`; wp-admin, BCC Moderation → Feedback; mailed to the address set on that page);
 - auto-hide with a notice;
 - "Undo last override";
 - announcement takedowns;
