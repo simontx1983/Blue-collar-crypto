@@ -7199,7 +7199,7 @@ Unblock a target user. Idempotent — `removed: false` when nothing was blocked.
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized 401`.
 - **Path:** `user_id` (**required**, int ≥ 1, `\d+` / `absint`)
 - **Response 200:** `{ "data": { "ok": true, "user_id": 412, "removed": true } }`
-- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429, > 20 unblocks/60s) · `bcc_invalid_request` (400, `user_id` ≤ 0)
+- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429, > 20 unblocks/60s) · `bcc_invalid_request` (400, `user_id` ≤ 0) · `bcc_unavailable` (503, delete failed: the block may still stand) *(v1.NEXT)*
 - **Audit:** `user_unblocked` fires only when a row was actually deleted.
 - **Rate limit:** 20/60s/viewer
 - **Mapping:** `MyBlocksEndpoint::remove` (route `MyBlocksEndpoint.php:90`, DELETABLE) → `PeepSoBlockWriter::unblock`. FE `blocks-endpoints.ts:unblockUser`.
@@ -10993,6 +10993,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-28 — new error answer — an unblock that failed says so
+
+Ships with bcc-trust and bcc-core (`PeepSoBlockWriter::unblock`).
+
+- **`DELETE /bcc/v1/me/blocks/:user_id`** answers 503 `bcc_unavailable` when the block could not be removed. `removed: false` means only that nothing was blocked.
+- **Clients:** nothing to change. The website shows its line for a failed unblock on any error.
 
 ### v1.350 — 2026-12-27 — clarification, no change of shape — the website no longer uses the endorse routes
 
