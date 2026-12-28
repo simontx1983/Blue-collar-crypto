@@ -102,6 +102,8 @@ const RISKY_PATHS = [
     '#ProfileEditPanel|block-?member#i',
     // Keeps one viewer's data apart from the next one's, and from the shared copy.
     '#viewer-?scope|ForThisViewer|SeedUserQuery|anon-seed#i',
+    // Which members and pages search engines may list.
+    '#^src/lib/seo/public-index#',
     // What keeps member text and redirects safe.
     '#url-allowlist|BlogMarkdownRenderer|blog/markdown/plugins/|StructuredData|stored-text|return-?to#i',
     // By name, anywhere, so a new file is caught without editing this list.
@@ -118,12 +120,14 @@ const RISKY_PATHS = [
     // Staff screens that show a member's sign-ins, devices, addresses or account.
     '#^includes/admin/(moderation|tabs/tab-(activity|devices|fraud|rings|users))|/UsersScreen#',
     // Sign-in and account, by name, so a new file is caught without editing this list.
-    '#^(app|includes)/.*(account|auth(?!or(?!i[sz]))|credential|jwt|login|password|pending-?email|permission|(?<!Contribution)recovery|security(?!/)|session|sign-?(in|up|out)(?-i:(?![a-z]))|step-?up|two-?factor|github|/x(Controller|Connection|Repository|Api|Score))#i',
+    '#^(app|includes)/.*(account|auth(?!or(?!i[sz]))|credential|jwt|login|password|pending-?email|permission|(?<!Contribution)recovery|security(?!/)|session|sign-?(in|up|out)(?-i:(?![a-z]))|step-?up|two-?factor|token-?state|github|/x(Controller|Connection|Repository|Api|Score))#i',
     // Wallets, claims and who runs a page or a community. "Adjudication" and
     // "Option" claims are job locks.
-    '#^(app|includes)/.*(wallet|(?<!un)(?<!Adjudication)(?<!Option)claim|(?<!Collection)authority|owner|custody|relationship|validator-?(team|msg)|team-?settings|link-?target|CosmosTx)#i',
+    '#^(app|includes)/.*(wallet|(?<!un)(?<!Adjudication)(?<!Option)claim|(?<!Collection)authority|owner|custody|relationship|validator-?(team|msg)|team-?settings|link-?target|CosmosTx|AdminValidator)#i',
     // Private member data: messages, blocks, handles, profile, settings, reports, devices.
-    '#^(app|includes)/.*(messag|my-?blocks|block-?follow|handles?(?!r)|my-?profile|privacy|profile\w*visibility|my-?reports|(user|content)-?report|push-?subscription|fingerprint|(?<!Group)verification|user-?(info|lifecycle|meta|status|sync)|erasure|member-?ban|suspension|audit)#i',
+    '#^(app|includes)/.*(messag|my-?blocks|block-?follow|handles?(?!r)|my-?profile|privacy|profile\w*visibility|(my|user|content|admin)-?report|ReportListTable|ModerationService|ModerationQueue|AdminDashboard|push-?subscription|fingerprint|(?<!Group)verification|user-?(info|lifecycle|meta|status|sync)|erasure|(member|PeepSo)-?ban|suspension|audit|chat-?prefs|notifications?(prefs|endpoint|repository|view)|DigestService)#i',
+    // Who gets into a closed community, and may post or answer there.
+    '#^app/.*((Nft|Validator)Group(Gate|Reconcile|Revoke)|Group(Interaction|Join|Leave|Members|Role)|(Holder|My|User|Validator)GroupsEndpoint|PageDelegatorGroup|GroupsService|DelegationEligibility|HoldingsService|GateIdentity|PublicAllPolicy)#',
     // Who may see whom, and under which name.
     '#^app/.*(Access|Public(Identity|Index|ProfileIndex|Exclusion)|NameParts|UserMini|FriendGate|RestrictedGroups|ViewerExclusions|MemberSearch|MentionSearch|CapabilityResolver)#',
     // Signed requests, origins, redirects, provider keys, limits, shared copies.
@@ -131,23 +135,26 @@ const RISKY_PATHS = [
 ],
 'bcc-core' => [
     '#^\.github/(?!workflows/ci\.yml|dependabot)|(^|/)\.htaccess$#',
-    '#^src/(Crypto|Http|Mail|Security)/#',
+    '#^src/(Crypto|Http|Log|Mail|Security)/#',
     // The pages that hold provider keys and developer switches.
     '#^src/Admin/(ApiKeys|Developer)#',
     // By name, anywhere in src.
     '#^src/.*(auth(?!or(?!i[sz]))|wallet|permission|suspension|identity|owner|messag|PeepSoBlock|eras(er|ure)|privacy|audience|visibility|SyndicationGate|UserMeta|StoredAddress|Member(File|Folder)|FrontendOrigin|HeadlessOrigin)#i',
-    // Writes that put a member into a community past PeepSo's own check.
-    '#^src/.*PeepSoGroup(Writer|MembershipWrite)#',
+    // Writes that put a member into a community past PeepSo's own check, and
+    // the read that decides who may see a post.
+    '#^src/.*PeepSo(Group(Writer|MembershipWrite)|ActivityRepository)#',
 ],
 'bcc-search' => [
     '#^\.github/(?!workflows/ci\.yml|dependabot)#',
-    // Which members a search finds, and what it says about them.
-    '#^app/.*User(Search|DTO)#',
+    // Which members and communities a search finds, and what it says about them.
+    '#^app/.*(User(Search|DTO)|Group(Search|DTO))#',
 ],
 'blue-collar-crypto' => [
     '#^\.github/(?!workflows/ci\.yml|dependabot)#',
     // What agents may do, and which files stay out of the public repo.
     '#^\.claude/(agents/|hooks/|settings)|^\.mcp\.json$|^\.gitignore$#',
+    // The texts that say who reviews and who merges.
+    '#^\.claude/skills/(merge-gate|pr-review)/|^docs/ai/(HANDOFF|SECURITY)\.md$#',
     // Checks that guard a merge or look for a security fault.
     '#^scripts/(review-record-check|auth-|dependency-audit|phpcs/)#',
 ],
@@ -280,7 +287,8 @@ function second_review_reason(array $pr, bool $flag): ?string
             return "the PR's file list could not be read";
         }
         foreach ($patterns as $pattern) {
-            if (preg_match($pattern, $file) === 1) {
+            // A pattern that can't run answers false: count it as risky.
+            if (preg_match($pattern, $file) !== 0) {
                 $risky[$file] = true;
                 break;
             }

@@ -252,7 +252,7 @@ for path in 'src/app/(auth)/login/page.tsx' src/lib/auth/safe-callback.ts src/co
   src/lib/onboarding/return-to.ts src/app/providers.tsx src/lib/push/revoke.ts \
   src/components/profile/panels/ProfileEditPanel.tsx src/components/profile/useBlockMember.tsx \
   src/hooks/useViewerScope.ts src/hooks/undoForThisViewer.ts src/components/system/SeedUserQuery.tsx \
-  src/lib/api/anon-seed.ts src/hooks/useSignInPrompt.ts src/components/blog/markdown/plugins/remarkBccMentions.ts; do
+  src/lib/api/anon-seed.ts src/lib/seo/public-index.ts src/hooks/useSignInPrompt.ts src/components/blog/markdown/plugins/remarkBccMentions.ts; do
   OPEN risky BCC-Frontend "$OKA"; withfiles risky src/lib/format.ts "$path"
   [[ $(run risky) -eq 1 ]] && ok || bad "a risky frontend PR passed with one review: $path"
 done
@@ -297,6 +297,7 @@ bcc-trust app/Domain/Core/Services/SignupLimits.php
 bcc-trust app/Domain/Core/Services/SignOutEverywhere.php
 bcc-trust app/Domain/Onchain/Services/ValidatorStepUpService.php
 bcc-trust app/Domain/Core/Services/TwoFactorCodes.php
+bcc-trust app/Domain/Core/Repositories/TokenStateRepository.php
 bcc-trust app/Domain/Core/Controllers/GitHubController.php
 bcc-trust app/Domain/Core/Controllers/XController.php
 bcc-trust app/Domain/Core/DTO/XConnectionDTO.php
@@ -314,6 +315,7 @@ bcc-trust app/Domain/Onchain/Repositories/ValidatorMsgQueueRepository.php
 bcc-trust app/Domain/Onchain/Services/PageTeamSettings.php
 bcc-trust app/Domain/Onchain/Services/ValidatorLinkTargetCheck.php
 bcc-trust app/Domain/Onchain/Services/CosmosTxInclusionFetcher.php
+bcc-trust app/Domain/Core/REST/AdminValidatorWriteEndpoint.php
 bcc-trust app/Domain/Core/REST/MessagesEndpoint.php
 bcc-trust app/Domain/Core/Services/MyBlocksService.php
 bcc-trust app/Domain/Core/Services/BlockFollowBackfill.php
@@ -324,6 +326,11 @@ bcc-trust app/Domain/Core/Support/ProfileSectionVisibility.php
 bcc-trust app/Domain/Core/REST/MyReportsEndpoint.php
 bcc-trust app/Domain/Disputes/Repositories/UserReportRepository.php
 bcc-trust app/Domain/Core/Repositories/ContentReportRepository.php
+bcc-trust app/Domain/Core/REST/AdminReportsEndpoint.php
+bcc-trust app/Domain/Disputes/Admin/ReportListTable.php
+bcc-trust app/Domain/Core/Services/Admin/ModerationService.php
+bcc-trust app/Domain/Core/Services/ModerationQueueService.php
+bcc-trust app/Domain/Core/Repositories/AdminDashboardRepository.php
 bcc-trust app/Domain/Core/Repositories/PushSubscriptionRepository.php
 bcc-trust app/Domain/Core/Repositories/DeviceFingerprintRepository.php
 bcc-trust app/Domain/Core/Repositories/VerificationRepository.php
@@ -335,7 +342,32 @@ bcc-trust app/Domain/Core/Services/UserSyncService.php
 bcc-trust app/Domain/Core/Services/MemberErasureService.php
 bcc-trust app/Domain/Core/Repositories/MemberBanRepository.php
 bcc-trust app/Domain/Core/Repositories/SuspensionRepository.php
+bcc-trust app/Domain/Core/Integration/PeepSoBanListener.php
 bcc-trust app/Domain/Core/Repositories/AuditLogRepository.php
+bcc-trust app/Domain/Core/Support/PeepSoChatPrefs.php
+bcc-trust app/Domain/Core/Support/NotificationPrefs.php
+bcc-trust app/Domain/Core/REST/NotificationsEndpoint.php
+bcc-trust app/Domain/Core/Repositories/NotificationRepository.php
+bcc-trust app/Domain/Core/Services/NotificationViewService.php
+bcc-trust app/Domain/Core/Services/DigestService.php
+bcc-trust app/Domain/Onchain/Services/NftGroupGateService.php
+bcc-trust app/Domain/Onchain/Services/NftGroupReconcileSweepService.php
+bcc-trust app/Domain/Onchain/Services/ValidatorGroupRevokeService.php
+bcc-trust app/Domain/Core/Support/GroupInteractionGate.php
+bcc-trust app/Domain/Core/Services/GroupJoinRequestService.php
+bcc-trust app/Domain/Core/Support/GroupLeaveGuard.php
+bcc-trust app/Domain/Core/Services/GroupMembersService.php
+bcc-trust app/Domain/Core/Support/GroupRole.php
+bcc-trust app/Domain/Onchain/REST/HolderGroupsEndpoint.php
+bcc-trust app/Domain/Core/REST/MyGroupsEndpoint.php
+bcc-trust app/Domain/Core/REST/UserGroupsEndpoint.php
+bcc-trust app/Domain/Onchain/REST/ValidatorGroupsEndpoint.php
+bcc-trust app/Domain/Onchain/REST/PageDelegatorGroupEndpoint.php
+bcc-trust app/Domain/Core/Services/GroupsService.php
+bcc-trust app/Domain/Onchain/Services/DelegationEligibilityService.php
+bcc-trust app/Domain/Onchain/Services/HoldingsService.php
+bcc-trust app/Domain/Onchain/Services/GateIdentityResolver.php
+bcc-trust app/Domain/Core/Support/PublicAllPolicy.php
 bcc-trust app/Domain/Core/Support/MemberTargetAccess.php
 bcc-trust app/Domain/Core/Support/PublicIdentity.php
 bcc-trust app/Domain/Core/Repositories/PublicIndexRepository.php
@@ -372,6 +404,7 @@ bcc-core scripts/.htaccess
 bcc-core .htaccess
 bcc-core src/Crypto/EthSignatureVerifier.php
 bcc-core src/Http/SafeHttpClient.php
+bcc-core src/Log/Logger.php
 bcc-core src/Mail/BccMailer.php
 bcc-core src/Security/Throttle.php
 bcc-core src/Admin/ApiKeysPage.php
@@ -399,15 +432,22 @@ bcc-core src/Support/FrontendOriginConfig.php
 bcc-core src/Support/HeadlessOrigin.php
 bcc-core src/PeepSo/PeepSoGroupWriter.php
 bcc-core src/Repositories/PeepSoGroupMembershipWriteRepository.php
+bcc-core src/Repositories/PeepSoActivityRepository.php
 bcc-search .github/workflows/deploy.yml
 bcc-search app/Services/UserSearchService.php
 bcc-search app/DTO/UserDTO.php
+bcc-search app/Repositories/GroupSearchRepository.php
+bcc-search app/DTO/GroupDTO.php
 Blue-collar-crypto .github/workflows/site-url-guard.yml
 Blue-collar-crypto .claude/agents/qa-engineer.md
 Blue-collar-crypto .claude/hooks/bash-guard.mjs
 Blue-collar-crypto .claude/settings.json
 Blue-collar-crypto .mcp.json
 Blue-collar-crypto .gitignore
+Blue-collar-crypto .claude/skills/merge-gate/SKILL.md
+Blue-collar-crypto .claude/skills/pr-review/SKILL.md
+Blue-collar-crypto docs/ai/HANDOFF.md
+Blue-collar-crypto docs/ai/SECURITY.md
 Blue-collar-crypto scripts/review-record-check.php
 Blue-collar-crypto scripts/auth-cache-isolation-probe.sh
 Blue-collar-crypto scripts/dependency-audit.sh
@@ -421,10 +461,10 @@ done <<'PATHS'
 bcc-trust bcc-trust.php composer.json .github/workflows/ci.yml .github/dependabot.yml docs/wallets.md tests/Unit/WalletLinkTest.php
 bcc-trust app/Domain/Core/Services/TrustScoreService.php app/Domain/Core/Security/TrustGraph.php app/Domain/Core/Security/TransactionManager.php app/Domain/Core/Services/ContributionRecoveryEvaluator.php
 bcc-trust app/Domain/Core/Services/AuthorBadgeResolver.php app/Domain/Core/Support/AuthoredPostKinds.php app/Domain/Core/Repositories/AdjudicationClaimRepository.php app/Domain/Core/Repositories/OptionClaimRepository.php
-bcc-trust app/Domain/Onchain/Services/SolanaCollectionAuthority.php app/Domain/Core/ValueObjects/GroupVerification.php app/Domain/Core/Services/Feed/BlogStatusTransitionHandler.php app/Domain/Onchain/Admin/ChainsPage.php app/Domain/Core/REST/FeedEndpoint.php app/Domain/Core/Services/DesignInspector.php app/Domain/Core/Support/UnclaimedValidators.php
+bcc-trust app/Domain/Onchain/Services/SolanaCollectionAuthority.php app/Domain/Core/ValueObjects/GroupVerification.php app/Domain/Core/Services/Feed/BlogStatusTransitionHandler.php app/Domain/Onchain/Admin/ChainsPage.php app/Domain/Core/REST/FeedEndpoint.php app/Domain/Core/Services/DesignInspector.php app/Domain/Core/Support/UnclaimedValidators.php app/Domain/Disputes/Services/DisputeNotificationService.php app/Domain/Core/Announcements/AnnouncementModerationPolicy.php app/Domain/Onchain/Services/HallProvisioningService.php
 bcc-core bcc-core.php .github/dependabot.yml .github/workflows/ci.yml src/Feed/ActivityFeedService.php src/PeepSo/PeepSoStatusWriter.php src/Support/AuthorLine.php tests/Crypto/Bech32Test.php
-bcc-search .github/dependabot.yml .github/workflows/ci.yml app/Services/GroupSearchService.php app/Support/QueryQualityGate.php tests/Unit/UserSearchServiceTest.php
-Blue-collar-crypto docs/api-contract-v1.md docs/ai/SECURITY.md .github/dependabot.yml .github/workflows/ci.yml scripts/contract-parity-guard.php .claude/skills/merge-gate/SKILL.md
+bcc-search .github/dependabot.yml .github/workflows/ci.yml app/Controllers/SearchController.php app/Support/QueryQualityGate.php tests/Unit/UserSearchServiceTest.php
+Blue-collar-crypto docs/api-contract-v1.md docs/ai/CURRENT_STATE.md .github/dependabot.yml .github/workflows/ci.yml scripts/contract-parity-guard.php .claude/skills/ux-review/SKILL.md
 PATHS
 OPEN norepo some-other-repo "$OKA"
 [[ $(run norepo) -eq 1 ]] && grep -q 'no path list for this repo' "$tmp/norepo.out" && ok || bad "a repo without a path list passed with one review"
