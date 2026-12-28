@@ -23,14 +23,15 @@ A='Claude subagent (Anthropic)'
 B='Codex code-review session (OpenAI)'
 T1=2026-12-01T01:00:00Z; T2=2026-12-01T02:00:00Z; T3=2026-12-01T03:00:00Z
 
-# snap <name> <repo> <draft> <state> <body> <comment-json-objects...>
+# snap <name> <repo> <draft> <state> <body> <comment-json-objects...>   (one harmless changed file; see withfiles)
 snap() {
   local name="$1" repo="$2" draft="$3" state="$4" body="$5"; shift 5
   local list; list="$(IFS=,; echo "$*")"
   php -r '
     $c = json_decode("[" . $argv[6] . "]", true);
     echo json_encode(["repo" => $argv[1], "number" => 7, "head" => $argv[2],
-      "isDraft" => $argv[3] === "true", "state" => $argv[4], "body" => $argv[5], "comments" => $c]);
+      "isDraft" => $argv[3] === "true", "state" => $argv[4], "body" => $argv[5], "comments" => $c,
+      "files" => ["README.md"]]);
   ' "$repo" "$HEAD" "$draft" "$state" "$body" "$list" > "$tmp/$name.json"
 }
 # entry <created_at> <body> [association] [updated_at] [source] [last_edited_at|null|ABSENT] [minimized]
@@ -248,10 +249,185 @@ for path in 'src/app/(auth)/login/page.tsx' src/lib/auth/safe-callback.ts src/co
   src/hooks/useConversations.ts src/lib/api/validator-team-endpoints.ts 'src/app/(main)/(app)/me/team-invites/page.tsx' \
   'src/app/(main)/(app)/u/[handle]/about/edit/page.tsx' src/lib/profile/load-member-subpage.ts \
   src/lib/api/profile-prefs-endpoints.ts src/components/blog/markdown/url-allowlist.ts src/lib/format/stored-text.ts \
-  src/lib/onboarding/return-to.ts src/app/providers.tsx src/lib/push/revoke.ts; do
+  src/lib/onboarding/return-to.ts src/app/providers.tsx src/lib/push/revoke.ts \
+  src/components/profile/panels/ProfileEditPanel.tsx src/components/profile/useBlockMember.tsx \
+  src/hooks/useViewerScope.ts src/hooks/undoForThisViewer.ts src/components/system/SeedUserQuery.tsx \
+  src/lib/api/anon-seed.ts src/hooks/useSignInPrompt.ts src/components/blog/markdown/plugins/remarkBccMentions.ts; do
   OPEN risky BCC-Frontend "$OKA"; withfiles risky src/lib/format.ts "$path"
   [[ $(run risky) -eq 1 ]] && ok || bad "a risky frontend PR passed with one review: $path"
 done
+# The other repos: each path is caught by one word of its repo's list and by nothing else in it.
+last=''
+while read -r repo path; do
+  [[ "$repo" == "$last" ]] || OPEN risky "$repo" "$OKA"
+  last="$repo"; withfiles risky README.md "$path"
+  [[ $(run risky) -eq 1 ]] && grep -qF "risky paths: $path" "$tmp/risky.out" && ok || bad "a risky $repo PR passed with one review: $path"
+done <<'PATHS'
+bcc-trust .github/workflows/deploy.yml
+bcc-trust .github/workflows/notify-root.yml
+bcc-trust scripts/.htaccess
+bcc-trust .htaccess
+bcc-trust includes/database/schema-login-days.php
+bcc-trust includes/database/schema-wallets.php
+bcc-trust includes/database/schema-user-info.php
+bcc-trust scripts/endpoint-exposure-guard.php
+bcc-trust app/Domain/Core/Services/Capability/CapabilityCatalog.php
+bcc-trust app/Domain/Core/Security/IpResolver.php
+bcc-trust includes/admin/moderation-ip.php
+bcc-trust includes/admin/tabs/tab-activity.php
+bcc-trust includes/admin/tabs/tab-devices.php
+bcc-trust includes/admin/tabs/tab-fraud.php
+bcc-trust includes/admin/tabs/tab-rings.php
+bcc-trust includes/admin/tabs/tab-users.php
+bcc-trust app/Domain/Core/Admin/UsersScreen.php
+bcc-trust app/Domain/Core/REST/MyAccountEndpoint.php
+bcc-trust app/Domain/Core/REST/AuthEndpoint.php
+bcc-trust app/Domain/Core/Support/AuthorizationCheck.php
+bcc-trust app/Domain/Onchain/Support/AlchemyCredential.php
+bcc-trust app/Domain/Core/Support/JwtToken.php
+bcc-trust app/Domain/Rank/Services/RankLoginListener.php
+bcc-trust app/Domain/Core/Services/BreachedPasswordCheck.php
+bcc-trust app/Domain/Core/Services/PendingEmailService.php
+bcc-trust app/Domain/Core/Support/Permission.php
+bcc-trust app/Domain/Core/REST/RecoveryEmailEndpoint.php
+bcc-trust app/Domain/Onchain/ValueObjects/CosmosSecurityContact.php
+bcc-trust app/Domain/Core/Admin/SessionsPage.php
+bcc-trust app/Domain/Core/Services/SignInNotice.php
+bcc-trust app/Domain/Core/Services/SignupLimits.php
+bcc-trust app/Domain/Core/Services/SignOutEverywhere.php
+bcc-trust app/Domain/Onchain/Services/ValidatorStepUpService.php
+bcc-trust app/Domain/Core/Services/TwoFactorCodes.php
+bcc-trust app/Domain/Core/Controllers/GitHubController.php
+bcc-trust app/Domain/Core/Controllers/XController.php
+bcc-trust app/Domain/Core/DTO/XConnectionDTO.php
+bcc-trust app/Domain/Core/Repositories/XRepository.php
+bcc-trust app/Domain/Core/Services/x/XApiService.php
+bcc-trust app/Domain/Core/Services/x/XScoreService.php
+bcc-trust app/Domain/Onchain/Controllers/WalletController.php
+bcc-trust app/Domain/Onchain/Services/ClaimService.php
+bcc-trust app/Domain/Onchain/Services/ValidatorPageOperatorAuthority.php
+bcc-trust app/Domain/Onchain/Services/PageOwnershipAligner.php
+bcc-trust app/Domain/Core/Services/CommunityCustodyService.php
+bcc-trust app/Domain/Onchain/Services/RelationshipLogWriter.php
+bcc-trust app/Domain/Onchain/Services/ValidatorTeamService.php
+bcc-trust app/Domain/Onchain/Repositories/ValidatorMsgQueueRepository.php
+bcc-trust app/Domain/Onchain/Services/PageTeamSettings.php
+bcc-trust app/Domain/Onchain/Services/ValidatorLinkTargetCheck.php
+bcc-trust app/Domain/Onchain/Services/CosmosTxInclusionFetcher.php
+bcc-trust app/Domain/Core/REST/MessagesEndpoint.php
+bcc-trust app/Domain/Core/Services/MyBlocksService.php
+bcc-trust app/Domain/Core/Services/BlockFollowBackfill.php
+bcc-trust app/Domain/Core/Services/HandleService.php
+bcc-trust app/Domain/Core/REST/MyProfileFieldsEndpoint.php
+bcc-trust app/Domain/Core/REST/MyPrivacyEndpoint.php
+bcc-trust app/Domain/Core/Support/ProfileSectionVisibility.php
+bcc-trust app/Domain/Core/REST/MyReportsEndpoint.php
+bcc-trust app/Domain/Disputes/Repositories/UserReportRepository.php
+bcc-trust app/Domain/Core/Repositories/ContentReportRepository.php
+bcc-trust app/Domain/Core/Repositories/PushSubscriptionRepository.php
+bcc-trust app/Domain/Core/Repositories/DeviceFingerprintRepository.php
+bcc-trust app/Domain/Core/Repositories/VerificationRepository.php
+bcc-trust app/Domain/Core/Repositories/UserInfoRepository.php
+bcc-trust app/Domain/Core/Services/UserLifecycleService.php
+bcc-trust app/Domain/Core/Repositories/UserMetaSwapRepository.php
+bcc-trust app/Domain/Core/Controllers/UserStatusController.php
+bcc-trust app/Domain/Core/Services/UserSyncService.php
+bcc-trust app/Domain/Core/Services/MemberErasureService.php
+bcc-trust app/Domain/Core/Repositories/MemberBanRepository.php
+bcc-trust app/Domain/Core/Repositories/SuspensionRepository.php
+bcc-trust app/Domain/Core/Repositories/AuditLogRepository.php
+bcc-trust app/Domain/Core/Support/MemberTargetAccess.php
+bcc-trust app/Domain/Core/Support/PublicIdentity.php
+bcc-trust app/Domain/Core/Repositories/PublicIndexRepository.php
+bcc-trust app/Domain/Core/Services/PublicProfileIndex.php
+bcc-trust app/Domain/Core/Repositories/PublicExclusionRepository.php
+bcc-trust app/Domain/Core/Support/PeepSoNameParts.php
+bcc-trust app/Domain/Core/Repositories/UserMiniRepository.php
+bcc-trust app/Domain/Core/Support/PeepSoFriendGate.php
+bcc-trust app/Domain/Core/Support/RestrictedGroups.php
+bcc-trust app/Domain/Core/Services/Feed/ViewerExclusions.php
+bcc-trust app/Domain/Core/Support/MemberSearchCandidates.php
+bcc-trust app/Domain/Core/Services/Mentions/MentionSearchService.php
+bcc-trust app/Domain/Core/Announcements/AnnouncementCapabilityResolver.php
+bcc-trust app/Domain/Core/Support/SiteRequestSignature.php
+bcc-trust app/Domain/Onchain/REST/HeliusWebhookEndpoint.php
+bcc-trust app/Domain/Onchain/REST/IndexerTickEndpoint.php
+bcc-trust app/Domain/Core/REST/DigestUnsubscribeEndpoint.php
+bcc-trust app/Domain/Core/Support/CorsPolicy.php
+bcc-trust includes/early-preflight.php
+bcc-trust app/Domain/Core/Support/FrontendOrigin.php
+bcc-trust app/Domain/Core/Support/FrontendRedirect.php
+bcc-trust app/Domain/Core/Support/InternalPath.php
+bcc-trust app/Domain/Core/Support/Encryption.php
+bcc-trust app/Domain/Onchain/Support/AlchemyEndpoint.php
+bcc-trust app/Domain/Onchain/Support/HeliusEndpoint.php
+bcc-trust app/Domain/Onchain/Support/ProviderConfigStatus.php
+bcc-trust app/Domain/Onchain/Support/EndpointDescriptor.php
+bcc-trust app/Domain/Core/Repositories/RateLimitRepository.php
+bcc-trust includes/config/limits.php
+bcc-trust app/Domain/Onchain/Admin/AdminActionSupport.php
+bcc-trust app/Infrastructure/EdgeCache.php
+bcc-core .github/workflows/deploy.yml
+bcc-core scripts/.htaccess
+bcc-core .htaccess
+bcc-core src/Crypto/EthSignatureVerifier.php
+bcc-core src/Http/SafeHttpClient.php
+bcc-core src/Mail/BccMailer.php
+bcc-core src/Security/Throttle.php
+bcc-core src/Admin/ApiKeysPage.php
+bcc-core src/Admin/DeveloperPage.php
+bcc-core src/Support/AuthHeader.php
+bcc-core src/Support/AuthorizationHeader.php
+bcc-core src/Wallet/ChallengeRepository.php
+bcc-core src/Permissions/Permissions.php
+bcc-core src/Contracts/SuspensionUnknownException.php
+bcc-core src/Rest/IdentityEndpoint.php
+bcc-core src/Contracts/PageOwnerResolverInterface.php
+bcc-core src/PeepSo/PeepSoMessageWriter.php
+bcc-core src/PeepSo/PeepSoBlockWriter.php
+bcc-core src/PeepSo/PeepSoMemberEraser.php
+bcc-core src/Repositories/PeepSoMemberErasureRepository.php
+bcc-core src/Repositories/PeepSoGroupPrivacy.php
+bcc-core src/PeepSo/DefaultPostAudience.php
+bcc-core src/Feed/PostVisibilityLevel.php
+bcc-core src/Feed/GroupSyndicationGate.php
+bcc-core src/Repositories/UserMetaRepository.php
+bcc-core src/PeepSo/PeepSoStoredAddress.php
+bcc-core src/Media/MemberFileRemover.php
+bcc-core src/Media/MemberFolders.php
+bcc-core src/Support/FrontendOriginConfig.php
+bcc-core src/Support/HeadlessOrigin.php
+bcc-core src/PeepSo/PeepSoGroupWriter.php
+bcc-core src/Repositories/PeepSoGroupMembershipWriteRepository.php
+bcc-search .github/workflows/deploy.yml
+bcc-search app/Services/UserSearchService.php
+bcc-search app/DTO/UserDTO.php
+Blue-collar-crypto .github/workflows/site-url-guard.yml
+Blue-collar-crypto .claude/agents/qa-engineer.md
+Blue-collar-crypto .claude/hooks/bash-guard.mjs
+Blue-collar-crypto .claude/settings.json
+Blue-collar-crypto .mcp.json
+Blue-collar-crypto .gitignore
+Blue-collar-crypto scripts/review-record-check.php
+Blue-collar-crypto scripts/auth-cache-isolation-probe.sh
+Blue-collar-crypto scripts/dependency-audit.sh
+Blue-collar-crypto scripts/phpcs/bcc-security.xml
+PATHS
+# Ordinary files, near misses, scores, and a plugin's own tests and docs: one review.
+while read -r repo paths; do
+  OPEN plain "$repo" "$OKA"; read -ra list <<<"$paths"; withfiles plain "${list[@]}"
+  [[ $(run plain) -eq 0 ]] && ok || bad "an ordinary $repo PR needed two reviews: $(grep 'reviewers needed' "$tmp/plain.out")"
+done <<'PATHS'
+bcc-trust bcc-trust.php composer.json .github/workflows/ci.yml .github/dependabot.yml docs/wallets.md tests/Unit/WalletLinkTest.php
+bcc-trust app/Domain/Core/Services/TrustScoreService.php app/Domain/Core/Security/TrustGraph.php app/Domain/Core/Security/TransactionManager.php app/Domain/Core/Services/ContributionRecoveryEvaluator.php
+bcc-trust app/Domain/Core/Services/AuthorBadgeResolver.php app/Domain/Core/Support/AuthoredPostKinds.php app/Domain/Core/Repositories/AdjudicationClaimRepository.php app/Domain/Core/Repositories/OptionClaimRepository.php
+bcc-trust app/Domain/Onchain/Services/SolanaCollectionAuthority.php app/Domain/Core/ValueObjects/GroupVerification.php app/Domain/Core/Services/Feed/BlogStatusTransitionHandler.php app/Domain/Onchain/Admin/ChainsPage.php app/Domain/Core/REST/FeedEndpoint.php app/Domain/Core/Services/DesignInspector.php app/Domain/Core/Support/UnclaimedValidators.php
+bcc-core bcc-core.php .github/dependabot.yml .github/workflows/ci.yml src/Feed/ActivityFeedService.php src/PeepSo/PeepSoStatusWriter.php src/Support/AuthorLine.php tests/Crypto/Bech32Test.php
+bcc-search .github/dependabot.yml .github/workflows/ci.yml app/Services/GroupSearchService.php app/Support/QueryQualityGate.php tests/Unit/UserSearchServiceTest.php
+Blue-collar-crypto docs/api-contract-v1.md docs/ai/SECURITY.md .github/dependabot.yml .github/workflows/ci.yml scripts/contract-parity-guard.php .claude/skills/merge-gate/SKILL.md
+PATHS
+OPEN norepo some-other-repo "$OKA"
+[[ $(run norepo) -eq 1 ]] && grep -q 'no path list for this repo' "$tmp/norepo.out" && ok || bad "a repo without a path list passed with one review"
 OPEN fe2 bcc-frontend "$OKA" "$SECOND"; withfiles fe2 src/lib/auth.ts
 [[ $(run fe2) -eq 0 ]] && ok || bad "a risky frontend PR with two independent reviewers rejected"
 OPEN fesec bcc-frontend "$OKA" "$(rev $T2 security "$B" APPROVE "$HEAD")"; withfiles fesec src/lib/auth.ts
@@ -262,9 +438,11 @@ OPEN feimpl bcc-frontend "$OKA" "$(rev $T2 security 'Codex email (OpenAI)' APPRO
 [[ $(run feimpl) -eq 1 ]] && ok || bad "the implementer's security review counted"
 OPEN seconly bcc-trust "$(rev $T2 security "$B" APPROVE "$HEAD")"
 [[ $(run seconly) -eq 1 ]] && ok || bad "a security review alone passed"
-OPEN nofiles bcc-frontend "$OKA"
-[[ $(run nofiles) -eq 1 ]] && ok || bad "a frontend PR with no readable file list passed with one review"
-grep -q 'file list could not be read' "$tmp/nofiles.out" && ok || bad "the unreadable file list is not named"
+for repo in bcc-frontend bcc-trust bcc-core bcc-search Blue-collar-crypto; do
+  OPEN nofiles "$repo" "$OKA"; withfiles nofiles
+  [[ $(run nofiles) -eq 1 ]] && ok || bad "a $repo PR with no readable file list passed with one review"
+  grep -q 'file list could not be read' "$tmp/nofiles.out" && ok || bad "the unreadable file list is not named ($repo)"
+done
 OPEN flag bcc-trust "$OKA"
 [[ $(two flag) -eq 1 ]] && ok || bad "--two-reviews passed with one review"
 OPEN flag2 bcc-trust "$OKA" "$SECOND"
@@ -280,7 +458,8 @@ php "$CHECK" bcc-trust notanumber >/dev/null 2>&1; [[ $? -eq 2 ]] && ok || bad "
 
 # --- live path through a fake gh that serves RAW GraphQL pages and applies the script's own jq filter
 fake="$tmp/fake"; mkdir -p "$fake"
-php -r 'echo json_encode(["number" => 7, "headRefOid" => $argv[1], "isDraft" => false, "state" => "OPEN", "body" => $argv[2]]);' "$HEAD" "$BOM$HANDOFF" > "$fake/view.json"
+php -r 'echo json_encode(["number" => 7, "headRefOid" => $argv[1], "isDraft" => false, "state" => "OPEN", "body" => $argv[2], "changedFiles" => 1]);' "$HEAD" "$BOM$HANDOFF" > "$fake/view.json"
+echo '[{"filename":"README.md"}]' > "$fake/files.json"
 # gqlc <createdAt> <body> [association] [lastEditedAt|null] [isMinimized]: one GraphQL comment node
 gqlc() { php -r 'echo json_encode(["createdAt" => $argv[1], "lastEditedAt" => ($argv[4] ?? "null") === "null" ? null : $argv[4],
   "isMinimized" => ($argv[5] ?? "false") === "true", "body" => $argv[2], "authorAssociation" => $argv[3] ?? "OWNER",
@@ -311,13 +490,16 @@ out="$(live)"; rc=$?
 out="$(BCC_GH_CMD="$GH" FAKE_GH_DIR="$fake" FAKE_GH_FAIL=1 php "$CHECK" bcc-trust 7 2>&1)"; rc=$?
 [[ $rc -eq 2 ]] && ok || bad "gh failure did not exit 2 (rc=$rc)"
 
-# --- live path, bcc-frontend: the file list decides how many reviews
+# --- live path, every repo: the file list decides how many reviews
 page comments "$LIVEOK"; page reviews
 view() { php -r 'echo json_encode(["number" => 7, "headRefOid" => $argv[1], "isDraft" => false, "state" => "OPEN", "body" => $argv[2], "changedFiles" => (int) $argv[3]]);' "$HEAD" "$HANDOFF" "$1" > "$fake/view.json"; }
 fe() { BCC_GH_CMD="$GH" FAKE_GH_DIR="$fake" php "$CHECK" bcc-frontend 7 2>&1; }
 view 1; echo '[{"filename":"src/components/feed/FeedTabs.tsx"}]' > "$fake/files.json"
 out="$(fe)"; rc=$?
 [[ $rc -eq 0 ]] && ok || bad "live: an ordinary frontend PR did not pass with one review (rc=$rc): $out"
+echo '[{"filename":"app/Domain/Core/REST/AccountCredentialCheck.php"}]' > "$fake/files.json"
+out="$(live)"; rc=$?
+[[ $rc -eq 1 ]] && grep -q 'risky paths: app/Domain/Core/REST/AccountCredentialCheck.php' <<<"$out" && ok || bad "live: a risky backend PR passed with one review (rc=$rc): $out"
 echo '[{"filename":"src/lib/format.ts","previous_filename":"src/lib/auth/safe-callback.ts"}]' > "$fake/files.json"
 out="$(fe)"; rc=$?
 [[ $rc -eq 1 ]] && grep -q 'risky paths: src/lib/auth/safe-callback.ts' <<<"$out" && ok || bad "live: a file renamed out of a risky path passed with one review (rc=$rc): $out"

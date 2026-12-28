@@ -23,9 +23,9 @@
  * Rules, as the script applies them (fail closed wherever a rule can't decide):
  *   - One approving "independent" review by someone other than the implementer
  *     is required. Two reviewers are required when the coordinator passes
- *     --two-reviews, when a bcc-frontend PR touches a risky path
- *     (FRONTEND_RISKY_PATHS, the old name of a renamed file included), or
- *     when a bcc-frontend PR's file list cannot be read in full. The second
+ *     --two-reviews, when the PR touches a risky path of its repo
+ *     (RISKY_PATHS, the old name of a renamed file included), when its file
+ *     list cannot be read in full, or when the repo has no list. The second
  *     reviewer may post an "independent" or a "security" review, under a
  *     different name from the first.
  *   - A review is a PR COMMENT whose first non-empty line is the standard
@@ -52,9 +52,8 @@
  *     under the same name count as one reviewer.
  *
  * What it cannot see (the coordinator still checks these by hand):
- *   - whether a backend, core, search or umbrella change is risky enough for a
- *     second review, or a frontend change outside the listed paths is: pass
- *     --two-reviews;
+ *   - whether a change outside the listed paths is risky enough for a second
+ *     review: pass --two-reviews;
  *   - whether the change is high-risk and needs the owner's approval
  *     (docs/ai/HANDOFF.md "Approval gates");
  *   - whether two differently-named reviewers are really different agents,
@@ -66,7 +65,7 @@
  *    "body": "<PR body>", "comments": [{"created_at": "...", "last_edited_at": null, "minimized": false,
  *    "body": "...", "login": "...", "association": "OWNER", "source": "comment" | "review", "id": 123}],
  *    "files": ["src/…", …]}
- *   "files" lists the changed paths (old names of renames too); only bcc-frontend needs it.
+ *   "files" lists the changed paths (old names of renames too).
  *   Without "last_edited_at", "updated_at" more than 60 s after "created_at" counts as an edit.
  *
  * BCC_GH_CMD overrides the gh command (tests use a fake gh); default "gh".
@@ -75,10 +74,12 @@
 declare(strict_types=1);
 
 const OWNER = 'simontx1983';
-const FRONTEND_REPO = 'bcc-frontend';
-// bcc-frontend paths whose change needs a second review: sign-in, wallets,
-// money, private member data and security. Err on the side of listing.
-const FRONTEND_RISKY_PATHS = [
+// Paths whose change needs a second review, per repo: sign-in, wallets, money,
+// private member data and security (docs/ai/DECISIONS.md R18). Err on the side
+// of listing. Scores are not on that rule, so they are not listed. A plugin's
+// tests/ and docs/ are not listed either: they change nothing on the site.
+const RISKY_PATHS = [
+'bcc-frontend' => [
     // Server routes, the sign-in pages, and the signed-in private areas.
     '#^src/app/api/#',
     '#^src/app/\(auth\)/#',
@@ -98,11 +99,58 @@ const FRONTEND_RISKY_PATHS = [
     '#validator-?team|team-?invites|validator-pages/\[pageId\]/team/#i',
     // Private messages and private profile data.
     '#conversation|profile-?(fields|prefs)|about-?edit|/about/edit/|load-member-subpage|update-?handle#i',
+    '#ProfileEditPanel|block-?member#i',
+    // Keeps one viewer's data apart from the next one's, and from the shared copy.
+    '#viewer-?scope|ForThisViewer|SeedUserQuery|anon-seed#i',
     // What keeps member text and redirects safe.
-    '#url-allowlist|BlogMarkdownRenderer|StructuredData|stored-text|return-?to#i',
+    '#url-allowlist|BlogMarkdownRenderer|blog/markdown/plugins/|StructuredData|stored-text|return-?to#i',
     // By name, anywhere, so a new file is caught without editing this list.
-    // "author" is not "auth"; "authorise"/"authorization" is.
-    '#(admin|auth(?!or(?![i][sz]))|account|blocktoggle|blocks-endpoints|useblocks|(?<!un)claim|consent|fingerprint|login|messag|ownership|password|permission|privacy|recovery|security|session|settings|sign-?(in|up|out)(?![a-z])|step-?up|two-?factor|wallet)#i',
+    // "author" is not "auth"; "authorise"/"authorization" is. "SignInForm" is
+    // sign-in; "DesignInspector" is not.
+    '#(admin|auth(?!or(?![i][sz]))|account|blocktoggle|blocks-endpoints|useblocks|(?<!un)claim|consent|fingerprint|login|messag|ownership|password|permission|privacy|recovery|security|session|settings|sign-?(in|up|out)(?-i:(?![a-z]))|step-?up|two-?factor|wallet)#i',
+],
+// The workflows that hold a key are listed, ci.yml and Dependabot's file are not (R14).
+'bcc-trust' => [
+    '#^\.github/(?!workflows/ci\.yml|dependabot)|(^|/)\.htaccess$|^scripts/endpoint-exposure-guard#',
+    // Security controls. TrustGraph belongs to the scores, the Transaction
+    // classes to the database.
+    '#^app/Domain/Core/(Services/Capability|Security/(?!TrustGraph|Transaction))#',
+    // Staff screens that show a member's sign-ins, devices, addresses or account.
+    '#^includes/admin/(moderation|tabs/tab-(activity|devices|fraud|rings|users))|/UsersScreen#',
+    // Sign-in and account, by name, so a new file is caught without editing this list.
+    '#^(app|includes)/.*(account|auth(?!or(?!i[sz]))|credential|jwt|login|password|pending-?email|permission|(?<!Contribution)recovery|security(?!/)|session|sign-?(in|up|out)(?-i:(?![a-z]))|step-?up|two-?factor|github|/x(Controller|Connection|Repository|Api|Score))#i',
+    // Wallets, claims and who runs a page or a community. "Adjudication" and
+    // "Option" claims are job locks.
+    '#^(app|includes)/.*(wallet|(?<!un)(?<!Adjudication)(?<!Option)claim|(?<!Collection)authority|owner|custody|relationship|validator-?(team|msg)|team-?settings|link-?target|CosmosTx)#i',
+    // Private member data: messages, blocks, handles, profile, settings, reports, devices.
+    '#^(app|includes)/.*(messag|my-?blocks|block-?follow|handles?(?!r)|my-?profile|privacy|profile\w*visibility|my-?reports|(user|content)-?report|push-?subscription|fingerprint|(?<!Group)verification|user-?(info|lifecycle|meta|status|sync)|erasure|member-?ban|suspension|audit)#i',
+    // Who may see whom, and under which name.
+    '#^app/.*(Access|Public(Identity|Index|ProfileIndex|Exclusion)|NameParts|UserMini|FriendGate|RestrictedGroups|ViewerExclusions|MemberSearch|MentionSearch|CapabilityResolver)#',
+    // Signed requests, origins, redirects, provider keys, limits, shared copies.
+    '#^(app|includes)/.*(signature|webhook|IndexerTick|DigestUnsubscribe|cors|preflight|FrontendOrigin|FrontendRedirect|InternalPath|encrypt|(Alchemy|Helius)Endpoint|ProviderConfig|EndpointDescriptor|rate-?limit|config/limits|AdminActionSupport|EdgeCache)#i',
+],
+'bcc-core' => [
+    '#^\.github/(?!workflows/ci\.yml|dependabot)|(^|/)\.htaccess$#',
+    '#^src/(Crypto|Http|Mail|Security)/#',
+    // The pages that hold provider keys and developer switches.
+    '#^src/Admin/(ApiKeys|Developer)#',
+    // By name, anywhere in src.
+    '#^src/.*(auth(?!or(?!i[sz]))|wallet|permission|suspension|identity|owner|messag|PeepSoBlock|eras(er|ure)|privacy|audience|visibility|SyndicationGate|UserMeta|StoredAddress|Member(File|Folder)|FrontendOrigin|HeadlessOrigin)#i',
+    // Writes that put a member into a community past PeepSo's own check.
+    '#^src/.*PeepSoGroup(Writer|MembershipWrite)#',
+],
+'bcc-search' => [
+    '#^\.github/(?!workflows/ci\.yml|dependabot)#',
+    // Which members a search finds, and what it says about them.
+    '#^app/.*User(Search|DTO)#',
+],
+'blue-collar-crypto' => [
+    '#^\.github/(?!workflows/ci\.yml|dependabot)#',
+    // What agents may do, and which files stay out of the public repo.
+    '#^\.claude/(agents/|hooks/|settings)|^\.mcp\.json$|^\.gitignore$#',
+    // Checks that guard a merge or look for a security fault.
+    '#^scripts/(review-record-check|auth-|dependency-audit|phpcs/)#',
+],
 ];
 const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 const EDIT_GRACE_SECONDS = 60;
@@ -218,8 +266,9 @@ function second_review_reason(array $pr, bool $flag): ?string
     if ($flag) {
         return '--two-reviews was passed';
     }
-    if (strtolower((string) ($pr['repo'] ?? '')) !== FRONTEND_REPO) {
-        return null;
+    $patterns = RISKY_PATHS[strtolower((string) ($pr['repo'] ?? ''))] ?? null;
+    if ($patterns === null) {
+        return 'this check has no path list for this repo';
     }
     $files = $pr['files'] ?? null;
     if (!is_array($files) || $files === []) {
@@ -230,7 +279,7 @@ function second_review_reason(array $pr, bool $flag): ?string
         if (!is_string($file) || $file === '') {
             return "the PR's file list could not be read";
         }
-        foreach (FRONTEND_RISKY_PATHS as $pattern) {
+        foreach ($patterns as $pattern) {
             if (preg_match($pattern, $file) === 1) {
                 $risky[$file] = true;
                 break;
@@ -303,10 +352,7 @@ function fetch_live(string $repoArg, int $number): array
         'state' => (string) ($view['state'] ?? 'OPEN'),
         'body' => (string) ($view['body'] ?? ''),
         'comments' => $comments,
-        // Read only where a path rule applies.
-        'files' => strtolower($name) === FRONTEND_REPO
-            ? fetch_files($full, (int) $view['number'], $view['changedFiles'] ?? null)
-            : null,
+        'files' => fetch_files($full, (int) $view['number'], $view['changedFiles'] ?? null),
     ];
 }
 
