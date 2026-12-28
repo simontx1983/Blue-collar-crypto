@@ -258,27 +258,30 @@ ops does each step on the owner's yes. Production and staging are separate: do t
      - `CosmosEndpointReview` keeps a fingerprint of a chain's present endpoint with it, while an admin confirms a switch (`Onchain/Services/CosmosEndpointReview.php:122`). A review open during the rotation is refused, and the admin starts it again. It would have expired after ten minutes anyway.
    - **`SECRET_SALT`** can be left alone. WordPress uses it only in place of a missing `AUTH_SALT`, which BCC never accepts.
 5. **The shared secrets and the other secrets in wp-config.php:** the table below.
-6. **API keys,** per §9a. Delete the old key at the provider last, once the new one is proven. Some providers end the old one at once.
+6. **API keys,** per §9a. Delete the old key at the provider last, once the new one is proven. Some providers end the old one at once. An address can carry a key as well, so check these too:
+   - in wp-config.php: `BCC_ETH_RPC_URL`, `BCC_SOL_RPC_URL`, `BCC_SOLANA_RPC_URL` and `BCC_HELIUS_RPC_URL`;
+   - in the database: the chain addresses (`rpc_url` and `rest_url` in the chains table). ops changes them there; apart from the reviewed switch for Cosmos chains, no screen does.
 7. **`BCC_ENCRYPTION_KEY`,** only with a migration plan (§10). Every encrypted blob depends on it, and so does the hash chain of the validator relationship log.
 
 **Step 5: what to change, and where.** What each one is for is in [environment.md](environment.md) (B). A secret that a site doesn't define needs nothing.
 
 | Secret | Change it in | Until every place has the new value |
 |---|---|---|
-| `BCC_OAUTH_BRIDGE_SECRET` | Vercel and wp-config | sign-in with Google, X and GitHub fails, and so does saving on the page "Do not contact me again" |
+| `BCC_OAUTH_BRIDGE_SECRET` | Vercel and wp-config | sign-in with Google, X and GitHub fails, and so does saving on the page "Do not contact me again", once that page is live |
 | `BCC_INTERNAL_CRON_SECRET` | Vercel, wp-config and this repo's Actions secret (`PROD_BCC_INTERNAL_SECRET` or `STAGE_BCC_INTERNAL_SECRET`) | the indexer's run every minute is refused; without the Actions secret, the daily site-url guard fails |
 | `BCC_INTERNAL_VERIFY_SECRET` | Vercel and wp-config | Polkadot wallet signatures can't be checked |
-| `BCC_HELIUS_WEBHOOK_SECRET` | wp-config and the webhook's auth header in the Helius dashboard | Solana deliveries are refused |
+| `BCC_HELIUS_WEBHOOK_SECRET` | wp-config and the webhook's auth header in the Helius dashboard | Solana deliveries are refused, and not sent again: make the two changes quickly |
 | `BCC_NO_MORE_MESSAGES_LIST_KEY` | wp-config and the owner's program that fetches the list | that program gets no list |
 | `BCC_X_CLIENT_SECRET`, `BCC_GITHUB_CLIENT_SECRET` | X or GitHub, and wp-config. If the website's sign-in uses the same app, also `TWITTER_CLIENT_SECRET` or `GITHUB_CLIENT_SECRET` in Vercel | linking an X or GitHub account fails |
 | `BCC_TURNSTILE_SECRET_KEY` | Cloudflare and wp-config | the extra check on sign-in doesn't work |
 | `BCC_PUSH_VAPID_PRIVATE_KEY`, with its public key | wp-config; `wp bcc-trust push generate-vapid` makes a new pair | see below |
+| `BCC_DEGRADATION_ALERT_WEBHOOK` | the service that receives the alerts (it gives out a new address), and wp-config | no alert arrives there |
 | The mail password | the mail provider, and wherever the mailer keeps it: a constant or its own settings in the database | no email goes out |
 
 - **Vercel and wp-config:** save the new value in Vercel, make a new production deployment, wait until it is live, then change wp-config at once. Vercel uses a new value only from its next deployment on.
 - **Helius:** change wp-config first, then type the same value into the webhook's auth header in the Helius dashboard, straight after. **No button in wp-admin does this:** "Resync addresses" sends only addresses, and "Re-register" does nothing while the address is unchanged (`Onchain/Services/HeliusSubscriptionManager.php:654,857`). It is done when a new delivery is accepted and **BCC System → Webhooks** shows no new `auth_failed` row.
 - **Push keys:** a new pair ends every push subscription. A browser keeps its old subscription and doesn't renew it by itself, so members turn push off and on again in their settings, as after revoke-all.
-- **Only in Vercel:** `NEXTAUTH_SECRET` and `CRON_SECRET`. A leak of wp-config doesn't touch them. If Vercel's settings may be out, change every secret kept there, these two included.
+- **Only in Vercel:** `NEXTAUTH_SECRET`, `CRON_SECRET`, `GOOGLE_CLIENT_SECRET` and, when set, `ANALYTICS_ID_SECRET`. A leak of wp-config doesn't touch them. If Vercel's settings may be out, change every secret kept there, these included.
 
 **The Turnstile secret** is read from `BCC_TURNSTILE_SECRET_KEY` only. If a `bcc_turnstile_secret_key` option row is still in a site's database from before, ops deletes it on the owner's yes for that item, and the secret is rotated if one was ever stored there.
 
