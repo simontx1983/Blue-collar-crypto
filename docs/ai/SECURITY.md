@@ -55,7 +55,7 @@ The BCC bearer JWT expires after 7 days and may be refreshed during a 24-hour gr
 
 - **Admin is `manage_options`.** REST admin routes use `BearerAuth::requireAdmin()`. The frontend's `can_moderate` and the `/admin/*` middleware are **display and convenience only**: the server always enforces access.
 - **REST route allowlist.** Non-admins may call only BCC's own REST namespaces (`RestRouteAllowlist`).
-- **Suspended members are read-only** (`SuspendedWriteGate`). Suspension state is tri-state, and "unknown" is never cached or acted on.
+- **Suspended members are read-only** (`SuspendedWriteGate`). Suspension state is tri-state: "unknown" is never cached, and a write then answers 503 "try again".
 - **Staff actions on validator ownership** need a step-up code. A wallet- or key-proven owner cannot be overridden by staff.
 - **PeepSo writes** that bypass PeepSo's own checks (e.g. group join) must run after a BCC gate.
 
