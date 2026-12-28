@@ -229,8 +229,7 @@ should point at exactly one source-of-truth class or method per concept.
   not see, and leaves those out of BOTH the count and the page
   (`page_id NOT IN (…)`), so the totals agree; a failed read or more than
   `PageAccess::HIDDEN_LIST_CAP` secret pages fails closed. A page-OWNERSHIP
-  count or owner list (rows of `peepso_page_members` /
-  `peepso_page_categories`) puts
+  count or owner list (rows of `peepso_page_members`) puts
   `PeepSoPageRepository::listablePageSql('pm.pm_page_id')` in its WHERE:
   published and not secret, for every viewer. Never hand-roll a
   `LEFT JOIN … peepso_page_privacy … <> 2`: that form lets a two-row page
@@ -326,6 +325,10 @@ contract, regardless of how many backends back it.
 ## Maps & lookups
 
 - **Card-kind ↔ peepso-page type** → `BCC\Trust\Core\Support\PageTypeMap`
+- **How many pages of a kind a member owns, and who owns one** →
+  `BCC\Core\Repositories\PeepSoPageRepository` (`getOwnedPageTypeCountsForUsers()`,
+  `getUserIdsOwningPagesOfType()`): by the stored `_bcc_page_type`, never by a
+  PeepSo page category
 - **Card-kind → URL prefix** → `BCC\Trust\Core\Support\CardUrlMap`
 - **Rank slug → display label** → `BCC\Trust\Core\Support\RankCatalog`
   (label/description strings live in `bcc-trust/includes/config/ranks.php`;
@@ -1373,7 +1376,7 @@ work).
 | Short name | FQCN A | FQCN B | Relationship |
 |---|---|---|---|
 | ~~`LockRepository`~~ | ~~`BCC\Trust\Onchain\Repositories\LockRepository`~~ (was a no-op extension-point alias; deleted) | `BCC\PeepSo\Repositories\LockRepository` (advisory-lock primary, `wp_options` UNIQUE-KEY fallback when AdvisoryLock unavailable) | **RESOLVED.** V-02 of the Constitutional Violation Scan. The Onchain alias was deleted; its 7 callers now call `BCC\Core\DB\AdvisoryLock::` (which they were always ultimately calling through the alias). The short name `LockRepository` now belongs solely to peepso-integration. |
-| ~~`PeepSoPageRepository`~~ | `BCC\Core\Repositories\PeepSoPageRepository` (page ownership + categorization; reads `peepso_page_members` + `peepso_page_categories`) | `BCC\PeepSo\Repositories\PeepSoCategoryRepository` (shadow-CPT category-relation reads on `peepso_page_categories` only — *renamed from PeepSoPageRepository*) | **RESOLVED.** V-03 of the Constitutional Violation Scan. peepso-integration's class was renamed to `PeepSoCategoryRepository` to match its single-table responsibility. The short name `PeepSoPageRepository` now belongs solely to bcc-core. No autocomplete collision remains. |
+| ~~`PeepSoPageRepository`~~ | `BCC\Core\Repositories\PeepSoPageRepository` (page ownership per kind of page; reads `peepso_page_members` and the page's stored `_bcc_page_type`) | `BCC\PeepSo\Repositories\PeepSoCategoryRepository` (shadow-CPT category-relation reads on `peepso_page_categories` only — *renamed from PeepSoPageRepository*) | **RESOLVED.** V-03 of the Constitutional Violation Scan. peepso-integration's class was renamed to `PeepSoCategoryRepository` to match its single-table responsibility. The short name `PeepSoPageRepository` now belongs solely to bcc-core. No autocomplete collision remains. |
 | ~~`CircuitBreaker`~~ | `BCC\Trust\Core\Support\CircuitBreaker` (transient-backed, named-key, generic external dependencies — keeps the short name) | `BCC\Trust\Onchain\Support\OnchainCircuitBreaker` (`wp_cache`-backed with transient fallback, per-chain int-keyed, 6h TTL, HALF-OPEN probe-lock state machine, atomic DB counter, stale-chain detection, rate-limited corruption logging — *renamed from CircuitBreaker*) | **RESOLVED.** V-04 of the Constitutional Violation Scan. The Onchain class was renamed to `OnchainCircuitBreaker` to remove the autocomplete trap. The two breakers stay separate by design — they are NOT API-compatible (Core: string-keyed `allow/recordSuccess/recordFailure`; Onchain: int-keyed `isOpen/recordSuccess/recordFailure/releaseProbe/getAllStatus/getStaleChains`) and Onchain's hardening must NOT be ported into Core's HTTP-endpoint path. |
 
 ## REST namespace file-pattern rule
