@@ -1,6 +1,6 @@
 # Testnet Deploy Checklist
 
-Last updated: 2026-07-19 (§1.6 caching content current through the 2026-07-13/15/19 fixes)
+Last updated: 2026-12-24 (§1.6)
 
 One pass through this document takes a fresh server + Vercel project to a
 testnet-ready BCC deployment. It consolidates requirements that were
@@ -139,39 +139,18 @@ seeing that more than once per deploy = stale cache).
       `object-cache.php` drop-in is renamed `object-cache.php.disabled`. Do not
       go live with an active drop-in and an unreachable Redis.
 
-### 1.6 Edge cache for anonymous public reads (LiteSpeed / CDN)
+### 1.6 LiteSpeed cache (LSCWP)
 
-**Optional scaling step — apply when traffic warrants, not required for a
-correct deploy.** This is "F2 Tier 3": the real origin-offload that pairs
-with the frontend's anon Data-Cache seam (the frontend caches the Vercel→WP
-round-trip for anon views; this caches the WP→DB view-model rebuild).
+**No `/bcc/v1` or `/bcc-trust/v1` answer is edge-cached.** The plugin keeps every
+BCC route, and every signed-in request on any route, out of the LiteSpeed cache
+(bcc-trust `app/Infrastructure/EdgeCache.php`). Don't add an edge or CDN rule that
+caches them.
 
-The frontend is already built for this. The API client sends anonymous reads
-**cookie-less and Bearer-only** *specifically* so an edge cache can key on
-them (`bcc-frontend/src/lib/api/client.ts` — `credentials: 'omit'`;
-Authorization is deliberately kept out of the cache key). So a public GET
-from a logged-out viewer is byte-identical and safe to serve from cache.
-
-Configure LiteSpeed (LSCWP) — or a CDN/edge in front of the WP origin — to
-cache **anonymous** GETs of the public read endpoints:
-
-- [ ] Cache `GET /wp-json/bcc/v1/users/*`, `/cards/*`, `/groups/*` (the
-      public profile / entity / group view-models) for **30–60s** (match the
-      backend's per-viewer view-model cache; see `user-endpoints.ts`).
-- [ ] **Hard exclusions (correctness-critical — a leak here serves one
-      viewer's personalized data to another):**
-  - Bypass cache whenever the `Authorization` header is present (authed =
-    personalized, must always hit origin).
-
-    **This is not automatic — LSCWP only varies on login cookies, and JWT
-    auth sets none.** The 2026-07 staging/prod environments shipped LSCache
-    without this exclusion and served cached anonymous payloads to logged-in
-    API calls for the full TTL (found + fixed 2026-07-13, see the closed bug
-    in [TODO.md](TODO.md)). Concrete implementation — add this marked block
-    to the environment's `.htaccess`, ABOVE the plugin-managed
-    `# BEGIN LSCACHE` section (the plugin rewrites only its own marker
-    blocks, so a custom block placed outside survives settings saves —
-    verified against two live plugin rewrites):
+- [ ] **Keep the server rule for signed-in requests as a second safeguard.** LSCWP
+      recognises a signed-in visitor by cookies, and BCC signs in with an
+      `Authorization` header. This block belongs in the environment's `.htaccess`,
+      ABOVE the plugin-managed `# BEGIN LSCACHE` section, so that LSCWP's own
+      saves leave it alone:
 
     ```apache
     # BEGIN BCC AUTH CACHE BYPASS
@@ -183,55 +162,20 @@ cache **anonymous** GETs of the public read endpoints:
     </IfModule>
     # END BCC AUTH CACHE BYPASS
     ```
-  - Bypass whenever any `wordpress_logged_in_*` / session cookie is present.
-  - Never cache non-GET methods, `/auth/*`, `/me/*`, `/admin/*`, or any
-    write/mutation route.
-- [ ] **REQUIRED PRE-PRODUCTION GATE — run
-      [`scripts/auth-cache-isolation-probe.sh`](../scripts/auth-cache-isolation-probe.sh)
-      against staging and require exit 0.** It codifies the manual check:
-      a fresh anon REST URL twice (second must be an edge HIT), then the
-      same primed URL twice with a dummy `Authorization: Bearer` header
-      (neither may be a HIT). Exit 2 = a Bearer request was served the
-      cached anonymous variant — a **P0 isolation regression**: restore the
-      AUTH CACHE BYPASS block from the timestamped `.htaccess` backup before
-      anything else. Exit 1 = inconclusive (cache not exercised, or
-      client-IP ban) — re-run from the server over SSH before trusting a
-      pass. Exit 4 = SKIPPED (F-418): neither anon response carried
-      `x-litespeed-cache`, so the environment serves REST uncached (staging
-      has since ~2026-10-19) and there is nothing to isolate; no Bearer
-      request is sent. **SKIPPED is not a pass** — this gate still needs
-      exit 0 once caching is on. The weekly workflow shows it green with a
-      notice instead of failing red. Manual fallback (same protocol): bare `GET …/cards` twice →
-      second call HIT; same URL **with** `Authorization: Bearer <any value>`
-      → must never HIT and must return the viewer-aware body.
-      **Production freeze (2026-07-19): do not access, modify, deploy to,
-      purge, test, or configure production until Phillip explicitly
-      authorizes the production phase. The probe refuses the production
-      hostname by design; probing prod belongs to that later phase.**
-- [ ] **Public TTL trap (P1 — silent staleness).** LSCWP's default
-      `cache-ttl_pub` is **604800 (1 week)**, and it overrides the endpoints'
-      own `Cache-Control: max-age` (15–60s), so anon feed/profile/cards can be
-      served up to a week stale. Set it to **60s** — still ~99% hit at any real
-      traffic (origin regenerates each URL ≤once/min; load-tested), staleness
-      bounded. `wp litespeed-option set cache-ttl_pub 60`. Both staging + prod
-      were found at the 604800 default and fixed to 60 on 2026-07-15.
-- [ ] **Headless hygiene:** WP serves only REST + wp-admin here, so turn OFF
-      the entire **Page Optimization** menu — especially CSS/JS **Minify**
-      (`optm-css_min`/`optm-js_min`), the top cause of wp-admin breakage and
-      pure overhead for pages no human loads. `wp litespeed-option set
-      optm-css_min 0; wp litespeed-option set optm-js_min 0`. After any option
-      change: `wp litespeed-purge all`.
-- [ ] **Object cache:** Redis is NOT offered on Hostinger shared plans (VPS/
-      Agency only — see `capacity-model.md`); the shared-tier substitute is
-      **LSMCD** (LiteSpeed Memcached) via LSCWP → Cache → Object → Test. If
-      enabled, turn on **Purge All on Upgrade** (or purge in the deploy step),
-      else a stale cached `bcc_trust_schema_version` re-runs the ~200-query
-      schema installer every request (see §1.5 + boot-floor fix).
-
-Bundle this with the Redis/object-cache upgrade — both are the same
-"persistent cache shows up when traffic does" milestone (see
-`project_hosting_redis_strategy` in memory). Without LiteSpeed/CDN this step
-is a no-op; the frontend seam still works on its own.
+- [ ] **Check it with [`scripts/auth-cache-isolation-probe.sh`](../scripts/auth-cache-isolation-probe.sh)**
+      (staging only; it also runs weekly). While REST answers are not cached it
+      reports SKIPPED (exit 4), which is expected and is not a pass. Exit 2 means a
+      signed-in request got a cached answer: restore the block first. Should REST
+      answers ever be cached again, require exit 0 before that goes live.
+- [ ] **Page cache lifetime:** `wp litespeed-option set cache-ttl_pub 60`. The
+      default is a week.
+- [ ] **Page Optimization off:** WordPress serves only REST and wp-admin here, and
+      minified CSS or JS can break wp-admin. `wp litespeed-option set optm-css_min 0;
+      wp litespeed-option set optm-js_min 0`, then `wp litespeed-purge all`.
+- [ ] **Object cache:** on a plan without Redis, use LSMCD (LiteSpeed Memcached)
+      via LSCWP → Cache → Object → Test, with **Purge All on Upgrade** on. A stale
+      `bcc_trust_schema_version` re-runs the schema installer on every request
+      (§1.5).
 
 ---
 

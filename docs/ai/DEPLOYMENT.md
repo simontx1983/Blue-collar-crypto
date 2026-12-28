@@ -43,7 +43,7 @@ What each repo runs [VERIFIED, workflow files, 2026-11-25]:
 | umbrella | "Cross-repo guards: contract · subsystem · cadence · dead-file". It checks out all four sibling repos at their default-branch tip and runs the five guards plus their regression tests | scheduled `site-url-guard` (daily) and `staging-cache-probe` (weekly) |
 | bcc-core | "PHP — PHPStan L8 · PHPUnit", plus a classmap guard (the committed `vendor/` is the deploy artifact) | — |
 | bcc-search | "PHP — syntax · PHPStan L8 · PHPUnit" (checks out bcc-core) | deploy health-base guard |
-| bcc-trust | "PHP — PHPStan L8 · PHPUnit · guardrails" (unit tests, arch-guardrails, endpoint-exposure guard, mutation controls, golden-staleness, intent-guard harness) and "PHP integration (MySQL)" | MariaDB 11.8 integration, DB mutation controls |
+| bcc-trust | "PHP — PHPStan L8 · PHPUnit · guardrails" (green only when its two halves are: "PHP unit tests", and "PHP static checks and controls" with class map parity, PHPStan, arch-guardrails, endpoint-exposure guard, mutation controls, golden-staleness and the intent-guard harness) and "PHP integration (MySQL)" | MariaDB 11.8 integration, DB mutation controls |
 | bcc-frontend | "Frontend — tsc · lint · vitest" (plus knip for dead files) | the Vercel build status (not required, but read it: `next build` runs only there) |
 
 **How the repos interact:**

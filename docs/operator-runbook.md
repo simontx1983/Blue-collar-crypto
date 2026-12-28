@@ -1,13 +1,17 @@
 # Operator Runbook
 
-**Audience:** Phillip + Tialuxe. Both full superuser. Two-engineer team.
+**Audience:** the owner and the second engineer.
 **Format:** Lookup table — "I see X, what do I do?" Each row points at the admin surface that owns the signal and the next concrete action.
 **This is NOT:** A verification doctrine. For "prove the platform works end-to-end," use [GOLDEN_PATHS.md](GOLDEN_PATHS.md) — it walks every load-bearing seam systematically. This runbook is for incident triage at 2am, not periodic verification.
-**Last updated:** 2026-12-19:
+**Last updated:** 2026-12-28:
+- §9c names every secret to change after a suspected leak, where each one is kept, and the order.
+- §9b: after revoke-all, a member turns push off and on again; a device doesn't register by itself.
+
+Before that: 2026-12-19:
 - §9 is now the breach runbook. It covers signing every member out with `wp bcc-trust sessions revoke-all`, who runs it and on whose yes, what it does not cover, the order to rotate keys in, and how a wrong cut-off is corrected.
 - §1 treats a `BCC_ENCRYPTION_KEY` shorter than 32 characters like a missing one.
 
-Before that: 2026-12-08:
+And before that: 2026-12-08:
 - First-look item 1 and the Escalation note describe the Sentry uptime monitor now live on production's `/system/ping`. The Better Stack monitor named before was a phantom, per the 2026-07-21 readiness audit, Gate 2.
 - §1 step 2 now lists all five checks behind a 503.
 
@@ -179,13 +183,13 @@ To run a repair on prod:
 
 | Step | Action |
 |---|---|
-| 1 | Document WHY in writing (Slack / shared doc / commit message). Two engineers means a paper trail — Tialuxe wakes up next morning, has to know what Phillip did at 2am. |
+| 1 | Document WHY in writing (Slack / shared doc / commit message). Two engineers means a paper trail — whoever wakes up next has to know what was done at 2am. |
 | 2 | SSH into prod, edit wp-config.php, add `define('BCC_REPAIR_ENABLED', true);`. |
 | 3 | Open BCC System → Repair. Confirm the page renders the action buttons (gate notice gone). |
 | 4 | Run the specific repair. Logger::info captures the operator + action + counts to the activity log. |
 | 5 | **Remove the constant** from prod wp-config.php immediately. Don't leave the prod gate open. |
 
-If Tialuxe sees `BCC_REPAIR_ENABLED` accidentally left on prod overnight, treat as a P1 — remove and confirm with Phillip what was run.
+If you see `BCC_REPAIR_ENABLED` accidentally left on prod overnight, treat as a P1 — remove and confirm with the other engineer what was run.
 
 ---
 
@@ -206,21 +210,21 @@ If Tialuxe sees `BCC_REPAIR_ENABLED` accidentally left on prod overnight, treat 
 
 **When:** a copy of the database, or a signing key, may be out of our hands, or every session must end now. It changes no key, so it can run first, while the keys are rotated (§9c).
 
-**Who runs it, and on whose yes:** Only on Phillip's yes. ops runs it, in its own tab, only after Phillip's own yes there. No agent runs it on a peer's word.
+**Who runs it, and on whose yes:** Only on the owner's yes. ops runs it, in its own tab, only after the owner's own yes there. No agent runs it on a peer's word.
 
 | Step | Action |
 |---|---|
-| 1 | Phillip says yes in ops' own tab. A yes relayed by another session or agent does not count. |
+| 1 | The owner says yes in ops' own tab. A yes relayed by another session or agent does not count. |
 | 2 | On the server, run the dry run: `wp bcc-trust sessions revoke-all`. It writes nothing. It prints counts only (the cut-off in force, members with WordPress sessions, members with application passwords, push subscriptions) and a confirmation token. |
 | 3 | Apply: `wp bcc-trust sessions revoke-all --apply --confirm=<token> --user-id=<an administrator's user id>`. The token is bound to the environment (`BCC_ENV`) and to the cut-off in force, so a token printed on another environment, or before an earlier run, is refused. |
-| 4 | Exit 0 with "Every member is signed out." means it is done. Exit 2 means a missing or wrong flag, a token that does not match, or a user id that is not an administrator: nothing was written. Exit 3 means one of these: a read failed before anything was written; the cut-off was not recorded (then nothing else was done); a step left something behind; or the second raise of the cut-off did not land (then the first one stands). The output names the step. An admin signing in, or a device registering, while the run is going also gives exit 3: their new session or subscription counts as left behind. Any other ending (a PHP error) after the cut-off: the cut-off stands, and the audit row still records the steps reached. In every case, read the output, run the dry run to see what is left, and apply again only on Phillip's yes. A second run is safe. |
-| 5 | Check, right after the run: a new dry run shows the cut-off in force, and 0 members with WordPress sessions, 0 with application passwords, 0 push subscriptions. These counts climb again as members and admins sign back in and devices register: that is expected. The audit log has a `sessions_cut_off_all` row naming the operator. |
+| 4 | Exit 0 with "Every member is signed out." means it is done. Exit 2 means a missing or wrong flag, a token that does not match, or a user id that is not an administrator: nothing was written. Exit 3 means one of these: a read failed before anything was written; the cut-off was not recorded (then nothing else was done); a step left something behind; or the second raise of the cut-off did not land (then the first one stands). The output names the step. An admin signing in, or a device registering, while the run is going also gives exit 3: their new session or subscription counts as left behind. Any other ending (a PHP error) after the cut-off: the cut-off stands, and the audit row still records the steps reached. In every case, read the output, run the dry run to see what is left, and apply again only on the owner's yes. A second run is safe. |
+| 5 | Check, right after the run: a new dry run shows the cut-off in force, and 0 members with WordPress sessions, 0 with application passwords, 0 push subscriptions. The counts of sessions and application passwords climb again as members and admins sign back in, and the push count as members turn push on again: that is expected. The audit log has a `sessions_cut_off_all` row naming the operator. |
 
 **What it does, in order:**
 1. Raises the site-wide session cut-off to the server's current time, then reads it back. From then on, every BCC sign-in token issued at or before it is refused, refresh included. If it does not land, nothing else runs.
 2. Ends every WordPress cookie session.
 3. Deletes every member's application passwords.
-4. Deletes every push subscription. Each device registers again at its next sign-in.
+4. Deletes every push subscription. A device doesn't register again when its member signs in: the member turns push off and on again in the settings.
 5. Raises the cut-off again, to the time the deletes finish. A request that was already past its sign-in check when step 1 landed could otherwise renew its session during the run; this refuses that session too. If this raise does not land, the first one stands and the run exits 3.
 6. Writes the audit row: the cut-offs, the counts and any step that failed. It is written even when a step fails part-way.
 
@@ -233,26 +237,59 @@ Members sign in again, and so do admins: the operator's own sessions end too.
 
 ### §9c — Rotating keys after a suspected leak
 
-In this order:
-1. **revoke-all** (§9b). It needs no key change and works at once.
-2. **WordPress's keys and salts** in wp-config.php: `AUTH_KEY`, `AUTH_SALT`, `SECURE_AUTH_KEY`, `SECURE_AUTH_SALT`, `LOGGED_IN_KEY`, `LOGGED_IN_SALT`, `NONCE_KEY` and `NONCE_SALT`. Give each a new long random value, all different, never the placeholder (rules: [environment.md](environment.md#wordpress-keys-and-salts)).
-   - This ends every WordPress cookie and every BCC sign-in token, because those tokens are signed with `AUTH_KEY` and `AUTH_SALT`. Everyone signs in again.
-   - Emailed sign-in codes, two-factor codes and email-verification links still pending stop working: they are checked against keyed hashes made with the same keys (bcc-trust `Core/REST/Auth/AuthSupport.php:767,921,1360`).
-   - Shared-device detection starts fresh, because device fingerprints are hashed with these keys (`Core/Controllers/UserStatusController.php:90`). So are the IP fingerprints in the logs (bcc-core `src/Log/Logger.php:610`).
-   - A wallet sign-up that failed part-way and is retried after the rotation can leave one stray account with no wallet. This is harmless and is explained above `AuthSupport::placeholderEmailForWallet()` (`AuthSupport.php:1325`).
-   - While the values break those rules, every sign-in fails with a server error and no token is trusted. That is deliberate.
-   - **`SECRET_KEY`, if wp-config defines it,** is rotated too when wp-config itself may be out. BCC uses it in one place: the key `EndpointDescriptor` hashes stored on-chain endpoint identities with (`wp_salt('bcc_onchain_endpoint_identity')`, `Onchain/Support/EndpointDescriptor.php:259`). After rotation those stored identities no longer match. That fails safe: an endpoint marked unsupported is tried again and marks itself again if it really is unsupported (`EndpointDescriptor.php:69-71`). Nothing needs repairing.
-   - **`SECRET_SALT`** can be left alone. WordPress uses it only in place of a missing `AUTH_SALT`, which BCC never accepts.
-3. **API keys,** per §9a.
-4. **`BCC_ENCRYPTION_KEY`,** only with a migration plan (§10). Every encrypted blob depends on it.
+Two cases:
+- **Only a copy of the database** may be out: steps 1, 3, 4 and 6, and from step 5 the mail password, if the mailer keeps it in the database.
+- **wp-config itself** may be out: every step.
 
-**The Turnstile secret** is read from `BCC_TURNSTILE_SECRET_KEY` only. If a `bcc_turnstile_secret_key` option row is still in a site's database from before, ops deletes it on Phillip's yes for that item, and the secret is rotated if one was ever stored there.
+ops does each step on the owner's yes. Production and staging are separate: do the steps for each one that may be affected. In this order:
+
+1. **Close the leak itself.** Otherwise the new values are out as well.
+2. **The database password** (`DB_PASSWORD`). Change it in the hosting panel and in wp-config.php right after each other. In between, the site shows a database error.
+3. **revoke-all** (§9b). It needs no key change and works at once.
+4. **WordPress's keys and salts** in wp-config.php: `AUTH_KEY`, `AUTH_SALT`, `SECURE_AUTH_KEY`, `SECURE_AUTH_SALT`, `LOGGED_IN_KEY`, `LOGGED_IN_SALT`, `NONCE_KEY` and `NONCE_SALT`. Give each a new long random value, all different, never the placeholder (rules: [environment.md](environment.md#wordpress-keys-and-salts)).
+   - This ends every WordPress cookie and every BCC sign-in token, because those tokens are signed with `AUTH_KEY` and `AUTH_SALT`. Everyone signs in again.
+   - Emailed sign-in codes, two-factor codes, codes for a new email address and email-verification links still pending stop working: they are checked against keyed hashes made with the same keys (bcc-trust `Core/REST/Auth/AuthSupport.php:772,926,1407`, `Core/Services/PendingEmailService.php:329`).
+   - **Unsubscribe links in digest emails already sent stop working.** They are signed with the same keys (`Core/Services/DigestService.php:584,609`) and would otherwise work for 90 days. The member sees a page saying that the link couldn't be processed and that the digest can be turned off in the settings. The next digest carries a working link.
+   - Shared-device detection starts fresh, because device fingerprints are hashed with these keys (`Core/Controllers/UserStatusController.php:90`). So are the IP fingerprints in the logs (bcc-core `src/Log/Logger.php:610`).
+   - A wallet sign-up that failed part-way and is retried after the rotation can leave one stray account with no wallet. This is harmless and is explained above `AuthSupport::placeholderEmailForWallet()` (`AuthSupport.php:1370`).
+   - While the values break those rules, every sign-in fails with a server error and no token is trusted. That is deliberate.
+   - **`SECRET_KEY`, if wp-config defines it,** is rotated too when wp-config itself may be out. BCC uses it in two places, and neither needs repairing afterwards:
+     - `EndpointDescriptor` hashes stored on-chain endpoint identities with it (`Onchain/Support/EndpointDescriptor.php:259`). After rotation they no longer match. That fails safe: an endpoint marked unsupported is tried again and marks itself again if it really is unsupported (`EndpointDescriptor.php:69-71`).
+     - `CosmosEndpointReview` keeps a fingerprint of a chain's present endpoint with it, while an admin confirms a switch (`Onchain/Services/CosmosEndpointReview.php:122`). A review open during the rotation is refused, and the admin starts it again. It would have expired after ten minutes anyway.
+   - **`SECRET_SALT`** can be left alone. WordPress uses it only in place of a missing `AUTH_SALT`, which BCC never accepts.
+5. **The shared secrets and the other secrets in wp-config.php:** the table below.
+6. **API keys,** per §9a. Delete the old key at the provider last, once the new one is proven. Some providers end the old one at once. An address can carry a key as well, so check these too:
+   - in wp-config.php: `BCC_ETH_RPC_URL`, `BCC_SOL_RPC_URL`, `BCC_SOLANA_RPC_URL` and `BCC_HELIUS_RPC_URL`;
+   - in the database: the chain addresses (`rpc_url` and `rest_url` in the chains table). ops changes them there; apart from the reviewed switch for Cosmos chains, no screen does.
+7. **`BCC_ENCRYPTION_KEY`,** only with a migration plan (§10). Every encrypted blob depends on it, and so does the hash chain of the validator relationship log.
+
+**Step 5: what to change, and where.** What each one is for is in [environment.md](environment.md) (B). A secret that a site doesn't define needs nothing.
+
+| Secret | Change it in | Until every place has the new value |
+|---|---|---|
+| `BCC_OAUTH_BRIDGE_SECRET` | Vercel and wp-config | sign-in with Google, X and GitHub fails, and so does saving on the page "Do not contact me again", once that page is live |
+| `BCC_INTERNAL_CRON_SECRET` | Vercel, wp-config and this repo's Actions secret (`PROD_BCC_INTERNAL_SECRET` or `STAGE_BCC_INTERNAL_SECRET`) | the indexer's run every minute is refused; without the Actions secret, the daily site-url guard fails |
+| `BCC_INTERNAL_VERIFY_SECRET` | Vercel and wp-config | Polkadot wallet signatures can't be checked |
+| `BCC_HELIUS_WEBHOOK_SECRET` | wp-config and the webhook's auth header in the Helius dashboard | Solana deliveries are refused, and not sent again: make the two changes quickly |
+| `BCC_NO_MORE_MESSAGES_LIST_KEY` | wp-config and the owner's program that fetches the list | that program gets no list |
+| `BCC_X_CLIENT_SECRET`, `BCC_GITHUB_CLIENT_SECRET` | X or GitHub, and wp-config. If the website's sign-in uses the same app, also `TWITTER_CLIENT_SECRET` or `GITHUB_CLIENT_SECRET` in Vercel | linking an X or GitHub account fails |
+| `BCC_TURNSTILE_SECRET_KEY` | Cloudflare and wp-config | the extra check on sign-in doesn't work |
+| `BCC_PUSH_VAPID_PRIVATE_KEY`, with its public key | wp-config; `wp bcc-trust push generate-vapid` makes a new pair | see below |
+| `BCC_DEGRADATION_ALERT_WEBHOOK` | the service that receives the alerts (it gives out a new address), and wp-config | no alert arrives there |
+| The mail password | the mail provider, and wherever the mailer keeps it: a constant or its own settings in the database | no email goes out |
+
+- **Vercel and wp-config:** save the new value in Vercel, make a new production deployment, wait until it is live, then change wp-config at once. Vercel uses a new value only from its next deployment on.
+- **Helius:** change wp-config first, then type the same value into the webhook's auth header in the Helius dashboard, straight after. **No button in wp-admin does this:** "Resync addresses" sends only addresses, and "Re-register" does nothing while the address is unchanged (`Onchain/Services/HeliusSubscriptionManager.php:654,857`). It is done when a new delivery is accepted and **BCC System → Webhooks** shows no new `auth_failed` row.
+- **Push keys:** a new pair ends every push subscription. A browser keeps its old subscription and doesn't renew it by itself, so members turn push off and on again in their settings, as after revoke-all.
+- **Only in Vercel:** `NEXTAUTH_SECRET`, `CRON_SECRET`, `GOOGLE_CLIENT_SECRET` and, when set, `ANALYTICS_ID_SECRET`. A leak of wp-config doesn't touch them. If Vercel's settings may be out, change every secret kept there, these included.
+
+**The Turnstile secret** is read from `BCC_TURNSTILE_SECRET_KEY` only. If a `bcc_turnstile_secret_key` option row is still in a site's database from before, ops deletes it on the owner's yes for that item, and the secret is rotated if one was ever stored there.
 
 ### §9d — A wrong cut-off
 
 The cut-off only ever rises. If one was recorded wrongly, for example from a server clock far ahead, every token issued before that time stays refused until then, new sign-ins included.
 
-Correcting it is a manual database step, done by ops on Phillip's yes:
+Correcting it is a manual database step, done by ops on the owner's yes:
 - Set the option to the right Unix time: `wp option update bcc_session_cut_off <unix-time> --autoload=off`. The value must be digits only; anything else counts as no cut-off.
 - Check the result with the dry run (`wp bcc-trust sessions revoke-all`, which writes nothing). It reads the table directly, as the plugin does. Don't use `wp option get`: it can answer from the object cache.
 - Deleting the option (`wp option delete bcc_session_cut_off`) removes the cut-off entirely and re-admits every token it refused. Do that only when no revoke-all should stand.
@@ -266,7 +303,7 @@ Correcting it is a manual database step, done by ops on Phillip's yes:
 - **Do not deactivate bcc-trust on prod casually.** All non-admin users get locked out as soon as it deactivates (NullTrustReadService::isSuspended returns true). If reactivating is the goal, do it directly via the plugins page, not deactivate+reactivate.
 - **Do not change `BCC_ENCRYPTION_KEY` without a migration plan.** Existing encrypted blobs become unrecoverable.
 - **Do not commit + push fixes from the prod box.** Fix locally, test, push. Prod-box edits are how diffs go missing.
-- **Do not run `revoke-all`, or change or delete the session cut-off, without Phillip's own yes** (§9b, §9d).
+- **Do not run `revoke-all`, or change or delete the session cut-off, without the owner's own yes** (§9b, §9d).
 
 ---
 
