@@ -4,7 +4,7 @@
 
 **Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes". Two exceptions (owner): the Articles page ([DECISIONS.md](DECISIONS.md) P26) and the staff tools in the app (A20, P29, P30).
 
-This page replaces [`docs/v2-roadmap.md`](../v2-roadmap.md) (status "as of 2026-07-19") and [`docs/TODO.md`](../TODO.md) (last updated 2026-08-06) as the current view. Both are stale, but they keep their historical detail and are linked below.
+This page replaces [`docs/v2-roadmap.md`](../v2-roadmap.md) (status "as of 2026-07-19") as the current view. That page is stale, but it keeps its historical detail and is linked below. Small open engineering items are in [`docs/TODO.md`](../TODO.md).
 
 The next plugin release and its gates are tracked privately by the maintainers. Security and hardening work is tracked privately too, so it does not appear on this page.
 
@@ -56,10 +56,9 @@ Open rows from `docs/v2-roadmap.md`. They are gated on demand or staffing.
 
 ## Debt and hygiene
 
-From `TODO.md` and `open-findings-handoff.md`, themes only:
+Open themes ([`TODO.md`](../TODO.md) has the small items):
 - leftover dead code and orphan development tables, plus a decision on collapsing the `Infrastructure` directory;
 - a one-shot backfill for the NFT indexer;
-- observability gaps in post-vote async work;
 - log noise: a spurious "missing table" line, and a migration warning that claims work it did not do;
 - the doc drift listed in [CURRENT_STATE.md](CURRENT_STATE.md);
 - a public vulnerability-reporting policy [IDEA] (see [SECURITY.md](SECURITY.md)).
