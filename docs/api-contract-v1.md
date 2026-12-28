@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.354 · 2026-12-28 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.355 · 2026-12-28 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -3218,6 +3218,7 @@ Per-member activity wall — a single-author slice of the same activity stream t
   }
   ```
   Each item is a full member `Card` (§3.2, `card_kind: "member"`) — same shape as `/members`. Rows for deleted users are silently skipped (so `items.length` may momentarily be < page size while `total` reflects the raw follow-edge count).
+- **Hidden number** *(v1.355, written down)*: while the member's `follower_count_hidden` is on, `total` is `0` for everybody but the member. The items and `has_more` are as usual.
 - **Errors:** `bcc_not_found` (slug missing) · `bcc_permission_denied` 403 (`watching_hidden`) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.91)* — the owner's `profile_visibility` does not admit this viewer, **or the account is suspended** *(v1.112)*. ⚠ Two different 403s here: `watching_hidden` is the owner hiding **this list**, `profile_private` is the owner hiding **their whole profile**. The second is checked first, so a private profile never reveals whether its follow lists are also hidden.
 - **Cache:** `Cache-Control: private, max-age=30` + `Vary: Authorization, Cookie` *(Vary since v1.166 — the list is filtered for the viewer, so a browser must not serve one member's copy to the next member who signs in on it)*
 - **Pagination envelope:** offset with `has_more` (§1.5) — `offset`/`limit`/`total`/`has_more`, NOT the `page`/`per_page`/`total_pages` shape.
@@ -8107,6 +8108,7 @@ Watchers-tab data plane — people watching this entity. Offset-paginated to mat
 - **Response 200:** `{ items: Card[], pagination: { offset, limit, total, has_more } }`, each `Card` the **full member Card view-model (§3.2, with `member_dossier`)** (hydrated via `CardViewService::getMemberCardForList`). Unclaimed cards (no resolvable `post_author`) return an empty page.
 - **Target (v1.116):** `target_id` must be a **published** `peepso-page` whose page type matches `target_kind`. Any other id, such as a status post, a draft, or another kind's page, returns the same empty page as a missing one. It previously accepted any post id, which listed that post author's followers.
 - **Owner privacy (v1.116):** the watchers are the owner's followers, so they answer to the owner's profile exactly like `GET /users/:handle/followers`. If the owner's `profile_visibility` does not admit this viewer, or the owner is suspended (§F-182; an *unknown* suspension does not hide), the route answers `bcc_forbidden` **403** with `error.data.reason: "profile_private"`. The owner's `watching_hidden` flag still does not propagate.
+- **Hidden number** *(v1.355)*: the owner's `follower_count_hidden` hides the number here too, by the rule of `GET /users/:slug/followers`: while it is on, or can't be read, `total` is `0` for everybody but the owner, and the items and `has_more` are as usual. So `total: 0` beside items means "not shown", and a client goes on by `has_more`.
 - **SECRET pages** *(since v1.192)*: a page that is secret (`peepso_page_privacy = 2`) and that the viewer may not see (its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`) returns the same empty page as a missing one. This is decided **before** the owner-privacy check, so a private owner's 403 never shows that a hidden page exists.
 - **Errors:** `bcc_invalid_request` 400 · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` (v1.116, see above)
 - **Cache:** anon → `public, max-age=30`; authed → `private, max-age=30`; both carry `Vary: Authorization, Cookie` (anon too since v1.123); invalid and `profile_private` → `private, no-store`.
@@ -10996,6 +10998,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
+### v1.355 — 2026-12-28 — behaviour change — a hidden number stays hidden in the list too
+
+Ships with the bcc-trust PR of the same name. No new route, field or error code.
+
+- **`GET /entities/:target_kind/:target_id/watchers`:** `pagination.total` is `0` when the page's owner hides how many people follow them (`follower_count_hidden`), or when that setting can't be read. The owner still gets the real number.
+- **Unchanged:** who is listed, and `has_more`, which leads to the end of the list. `GET /users/:slug/followers` already works this way.
+- **Clients:** take a page's number of watchers from its card, never from this list, and don't read `total: 0` as "nobody" while there are items.
 ### v1.354 — 2026-12-28 — accepts more, same shape — a Polkadot wallet confirms by its key, in any written form
 
 - **`PATCH /me/account/email`, `PATCH /me/account/password`, `DELETE /me/account`, `POST /me/account/recovery-email`:** `wallet_address` may be any written form (SS58 prefix) of the member's linked Polkadot key, as at sign-in. The signature check, the single-use challenge and the rules for the wallet (own, verified, established) are unchanged.
