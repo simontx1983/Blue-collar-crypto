@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.346 · 2026-12-25 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.350 · 2026-12-27 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1366,7 +1366,7 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
 - `viewer_has_reviewed` / `viewer_has_endorsed` (per §D2 / §V1.5) — drives "WRITE A REVIEW" → "REMOVE YOUR REVIEW" CTA swaps. Always `false` for anonymous viewers. **v1.49:** `viewer_has_reviewed` is REAL on `member` cards too (has the viewer reviewed this member — a vote on their self-page); the old "always false on member cards" rule is retired. `viewer_has_endorsed` stays `false` on member cards (endorsements target page cards only).
 - `viewer_is_watching` / `viewer_watch` (v1.131, F-255; page and member cards, and the `GET /users/:handle` profile) — is the viewer watching this card, and the handle to unwatch it with: `viewer_watch = { follow_id: int, source: "peepso" | "page" } | null`, exactly the `:follow_id` and `?source=` that `DELETE /me/watching/:follow_id` takes. `viewer_is_watching` is **three-state** (v1.146): `true` (watching; `viewer_watch` is the handle), `false` (not watching; `viewer_watch` is `null`), or **`null` — unknown**: the read that answers it failed, so the server cannot say. Render `null` as a neutral / disabled state ("couldn't check"), **never** as a "Watch" button, which would offer to watch something the member may already watch. A failed read never fails the card or the page. **This is the source of truth for every watch button: never derive it from a page of `GET /me/watching`** — there is no cap on how many things a member watches, so any page is a partial list. Resolved the way `POST /me/watching/watch` writes: a member card → the viewer's follow of that member; a page card with an owner → the viewer's follow of the **owner** (watching a claimed page is following its operator, so every page that operator owns reads as watched); a pre-claim placeholder page → the viewer's `bcc_page_follows` row (`source: "page"`). `false` / `null` for anonymous viewers and on the viewer's own card. Batched per card page (two bounded `IN()` reads, whatever the watchlist size). Absent on community cards.
 - `review_target_id` (v1.49, **member cards only** — absent on other kinds) — the member's deterministic self-page id (`MemberSelfPageService::selfPageId(user_id)`), i.e. the page member reviews live on. This is the `:id` the frontend passes to `DELETE /me/reviews/:id` to remove its review of the member; the frontend must never derive `ID_BASE` itself (§L5). The WRITE path is unchanged (`POST /posts kind=review target_kind=user_profile target_user_id`).
-- `endorse_unlock_hint` mirrors `permissions.can_endorse.unlock_hint` so the EndorseButton can render the hover hint without reaching into the permission object.
+- `endorse_unlock_hint` mirrors `permissions.can_endorse.unlock_hint`. *(v1.350)* The website no longer reads it: its Vouch button shows `permissions.can_vouch.unlock_hint`.
 - `watching_size` (on member cards' stats and on `User.counts.watching_size`) **counts member follows alongside entity follows.** Watching another member is a first-class watchlist action, no separate `following_count` field exists.
 
 **Deferred to V1.5:**
@@ -1387,6 +1387,8 @@ V1 emits a single shared stat shape for all entity card kinds. On-chain–derive
   { "key": "endorsements", "label": "Vouches", "value": "12",  "format": "count", "raw": 12 }
 ]
 ```
+
+*(v1.347)* `followers` is how many people watch the page: the people who follow its owner, or, while the page has no owner, the people who watch the page itself. It is **absent** for every viewer when the owner's `follower_count_hidden` is on, or when that setting can't be read; a `0` means that nobody watches. A page with a hidden number counts as 0 in `sort=followers`. The number is stored and counted again shortly after a watch or an unwatch (about a minute). The owner's `profile_visibility` does not change it; the list of watchers does answer to that setting (Watchers tab, v1.116). The page search (`GET /search`, §4.9) answers `followers` from the stored number: there a hidden number reads `0`, a little after the owner hides it.
 
 **3.2.2 Member card stats — V1:**
 
@@ -2583,7 +2585,7 @@ Silent-refresh seam: exchanges a recently-expired (or near-expiry) Bearer JWT fo
   ```
   Unlike `/auth/login`, omits `user_id` / `handle` / `in_good_standing`. `suspended` (v1.136) as on sign-in: a suspended member's refresh **succeeds** (read-only sign-in) and says so.
 - **Errors:** `bcc_unauthorized` 401 (missing/malformed Bearer, decode failed, grace window exceeded, or invalid `user_id` claim — collapsed to one code) · `bcc_forbidden` 403 with `error.data.reason_code: "account_suspended"` (v1.136: the token was revoked **because the account was suspended** — suspension revokes every earlier token; the client shows the suspension notice and sends the member to sign in again, read-only. Before v1.136 this 403 meant "suspended" and fired on every suspended refresh; a suspended member's revoked token got the plain 401.) · `bcc_invalid_state` 409 (no handle) · `bcc_rate_limited` 429 · `bcc_unavailable` 503 (v1.204, F-462: the token's revocation state, or the retired list it would be written to, could not be read, or *since v1.210 (F-495)* that write did not land. **Nothing is minted;** keep the session and retry)
-- **Rate limit:** IP-bucketed, 30 / 60s
+- **Rate limit:** 30 / 60s: per member while the token is live, per network once it has ended
 - **Cache:** `Cache-Control: no-store`
 - **Mapping:** decodes via `JwtToken::decodeForRefresh`, re-reads `bcc_handle` from authoritative storage (a handle change since the original mint is reflected; the JWT payload is not trusted), mints a fresh JWT, emits the `token_refreshed` audit log. No cookie set, no DB mutation beyond the audit row. Handler `AuthEndpoint::refresh` (route `AuthEndpoint.php:292`). Standard envelope per §1.4.
 - **The old token is retired (since v1.138, F-282):** once a refresh succeeds, the token it replaced keeps working for **120 seconds** (`REFRESH_OVERLAP_SECONDS`) — so the session's other tabs and in-flight requests can switch to the new one — and then fails everywhere (authenticated routes, `GET /auth/session`, another `/auth/refresh`) with the usual `bcc_unauthorized` 401. Refreshing the same old token again within those 120 s returns another fresh token but never extends the old one's cutoff. Before, the old token stayed valid until its own expiry plus the 24-h grace, so a copy taken before the refresh — or one a sign-out never reached — outlived it by days. **Clients:** switch to the returned token (the frontend already does); a request still carrying the old one after 120 s gets 401 and takes the normal refresh path with its newer token.
@@ -3382,44 +3384,22 @@ Starts watching a card (= creates a PeepSo follow + `bcc_watch_meta` row).
 - **Body:**
   ```json
   {
-    "card_kind": "validator",
-    "card_id": 1842
+    "target_kind": "validator",
+    "target_id": 1842
   }
   ```
-- **Response 201 (new watch):**
+  `target_kind` is `validator`, `project`, `creator` or `member`; `target_id` is the page's id, or the member's user id.
+- **Response 200** *(corrected in v1.348: this showed a 201 with `watching_size`, `card`, `celebration` and `feed_post`, which the route does not send)*:
   ```json
   {
-    "follow_id": 88123,
-    "watching_size": 39,
-    "already_watching": false,
-    "card": { "...": "summary Card view-model" },
-    "celebration": {
-      "kind": "light",
-      "label": "Now watching Blacksmith Node.",
-      "icon": "watch",
-      "rarity_tint": "legendary"
-    },
-    "feed_post": {
-      "kind": "deferred_batch",
-      "batch_id": "batch_abc456",
-      "estimated_post_at": "2026-04-27T14:38:00Z"
-    }
+    "status": "watched",
+    "item": { "...": "one item as in GET /me/watching, without `card`" }
   }
   ```
-- **Response 200 (already watching — idempotent):**
-  ```json
-  {
-    "follow_id": 88123,
-    "watching_size": 38,
-    "already_watching": true,
-    "card": { "...": "summary Card view-model" },
-    "celebration": null,
-    "feed_post": null
-  }
-  ```
+  `status` is `watched` for a new watch and `already_watching` when the card was in the watchlist already. `item.follow_id` and `item.follow_source` are what `DELETE /me/watching/:follow_id` takes.
 - **Errors:**
-  - `bcc_invalid_request` — bad card kind/id
-  - `bcc_permission_denied` — viewing your own member card and trying to watch yourself
+  - `bcc_invalid_request` (400) — a bad kind, or the caller's own member card or page. A `target_id` that is no positive whole number is refused by WordPress itself: 400 `rest_invalid_param`
+  - `bcc_internal_error` (500) — the watch could not be recorded
   - `bcc_forbidden` (403) — the viewer's account is suspended, **or** a block exists between the viewer and the card's owner, in either direction. The block case's message is the generic "You can't watch this account."; it does not say who blocked whom.
   - `bcc_forbidden` **403** with `error.data.reason: "profile_private"` *(v1.168)* — `target_kind: member` only: the member's `profile_visibility` does not admit this viewer, or the account is suspended. Checked before anything is written. Page kinds watch a page, not a person: the profile gate does not apply to them; the secret-page rule below does.
   - `bcc_not_found` **404** "Target not found." — no such member, or a page kind whose `target_id` is not a published page. *(since v1.192)* Also a SECRET page (`peepso_page_privacy = 2`) the viewer may not see (its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`): exactly the missing-page answer, checked before anything is written, so nothing is followed and the owner is not notified. *(The missing-target 404 predates v1.192; it was undocumented.)*
@@ -3428,9 +3408,9 @@ Starts watching a card (= creates a PeepSo follow + `bcc_watch_meta` row).
 - **Cache:** `Cache-Control: no-store`
 - **Mapping:**
   - Side effects: PeepSo follow created, `bcc_watch_meta` row inserted, `bcc_card_watched` event emitted (§A3 async — request returns before subscribers run). `bcc_card_watched` is the only event emitted — the legacy `bcc_card_pulled` event was removed per §4.5.1.
-  - `feed_post.kind: "deferred_batch"` always (per §C3 — watches go through the rolling-window aggregator before becoming a feed post). The `estimated_post_at` = the current watch's timestamp + **10 minutes** (every watch resets the inactivity window per §C3). The frontend may show a passive "+1 to your watchlist" without waiting for the feed.
+  - A watch reaches the feed later, through the rolling-window aggregator (§C3: 10 minutes after the last watch). The response says nothing about it.
   - *(since v1.192)* The watch item in the response resolves the followee's page by the same rule as `GET /me/watching`: a SECRET page the viewer may not see is never named.
-  - **Idempotency (`already_watching`):** if the card is already in the viewer's watchlist when this endpoint is called (e.g., user double-clicks Watch, or two tabs race), the server returns `200` with `already_watching: true`, the existing `follow_id`, the current `watching_size` (unchanged), `celebration: null`, and `feed_post: null`. No new row is inserted, no event re-emitted, no double-celebration fired. The frontend uses this signal to skip the dopamine animation on the second call.
+  - **Idempotency (`already_watching`):** if the card is already in the viewer's watchlist when this endpoint is called (e.g., user double-clicks Watch, or two tabs race), the server answers `status: "already_watching"` with the existing item. No new row is inserted and no event is emitted again.
 
 #### `DELETE /bcc/v1/me/watching/:follow_id`
 
@@ -3439,14 +3419,14 @@ Stops watching a card (= PeepSo unfollow).
 - **Auth:** Bearer
 - **Path:** `follow_id` (the PeepSo follow row ID, returned by `GET /me/watching`)
 - **Query:** `source` (optional, `peepso` | `page`; default `peepso`) — which table `follow_id` belongs to. Echo the item's `follow_source`, or the card's `viewer_watch.source` (v1.131). Required for a pre-claim page follow (`page`): the two tables' ids overlap. *(Documented v1.131; the parameter predates it.)*
-- **Response 200:**
+- **Response 200** *(corrected in v1.348: this showed `removed` and `watching_size`, which the route does not send)*:
   ```json
   {
-    "removed": true,
-    "watching_size": 38
+    "status": "unwatched",
+    "follow_id": 88123
   }
   ```
-- **Errors:** `bcc_not_found`, `bcc_unauthorized`, `bcc_rate_limited`
+- **Errors:** `bcc_not_found`, `bcc_unauthorized`, `bcc_rate_limited`, `bcc_internal_error` (500, the watch could not be removed)
 - **Rate limit:** 30/min per member, and about 120/min for everyone on the same network together; both must allow *(v1.333)*. 30 is the base: a member's standing can raise or lower their own number. A bucket of its own, not the one watching uses
 - **Cache:** `Cache-Control: no-store`
 - **Mapping:** PeepSo unfollow + cascade `bcc_watch_meta`. **Does not** edit any prior feed post per §C3.
@@ -3669,9 +3649,13 @@ List of available Halls (PeepSo Groups in BCC clothing).
 
 **`validator_count` / `collection_count`** are the indexed on-chain content for the
 Hall's chain. They exist because a Hall with one member reads as dead while the same
-Hall showing "261 validators · 95 collections" reads as somewhere worth opening — and
-that is true on day one, because the on-chain indexers already populated it. A Hall
-with no chain, or a chain with nothing indexed, reports `0` for both.
+Hall showing "261 validators" reads as somewhere worth opening — and that is true on
+day one, because the on-chain indexers already populated it. A Hall with no chain, or
+a chain with nothing indexed, reports `0` for both.
+
+**`collection_count` is not for display.** It counts every collection known on the
+chain, checked or not, also those with no page to open. The number a visitor can open
+is `pagination.total` of `GET /groups?kind=nft&chain=:slug` (§4.7.4).
 
 *(v1.300, stopped networks)* On the Hall of a **stopped network** (`chain_stopped`,
 §3.2) `validator_count` is `null`, not a number, on `GET /halls` items and on
@@ -7061,10 +7045,10 @@ Endorse a PeepSo page. Thin controller → `EndorsementService::endorsePage` (ow
 
 - **Auth:** Bearer **required** (`is_user_logged_in()` AND `Permissions::is_not_suspended()`)
 - **Query/Body:** `page_id` (**required**, int, `absint`) · `context` (optional, string, default `"general"`, **enum `["general"]`**, `sanitize_key`) · `reason` (optional, string, capped) · `fingerprint` (optional, passthrough anti-fraud signal)
-- **Response 200:** `{ "success": true, "data": { "action": "endorse", "page_id": int, "vote": null, "endorsement": { "endorsement_id": int, "page_title": string, "context": string, "weight": number } | null, "score": <PageScore>, "votes_up": int, "votes_down": int, "endorsement_count": int } }`. FE reads `endorsement_count` and ignores server-only fraud fields.
+- **Response 200:** `{ "success": true, "data": { "action": "endorse", "page_id": int, "vote": null, "endorsement": { "endorsement_id": int, "page_title": string, "context": string, "weight": number } | null, "score": <PageScore>, "votes_up": int, "votes_down": int, "endorsement_count": int } }`. *(v1.350)* The website no longer calls this route; it vouches through `POST /bcc/v1/me/attestations` (§J.2).
 - **Errors:** `bcc_invalid_request` (400) · `bcc_unauthorized` (401) · `bcc_endorse_self` (403) · `bcc_conflict` (409, already endorsed) · `bcc_fraud_locked` (403) · `bcc_rate_limited` (429) · `bcc_permission_denied` (403, soft gate — message + `error.data.unlock_hint` per §1.4.5) · `bcc_internal` (500)
 - **Rate limit:** 10/min per member, one bucket shared with `POST /bcc-trust/v1/revoke-endorsement` and `POST /bcc/v1/me/attestations` (§J.2) *(v1.333)*
-- **Mapping:** `TrustRestController::endorse` → `AttestationService::cast` (Slice E cutover, §J.11 — was `EndorsementService::endorsePage`; entity endorse now casts a `vouch` attestation on the `*_card` target, which folds into `attestation_bonus`). The PUBLIC contract (request/response/error vocabulary) is UNCHANGED: the response shape is preserved verbatim by `buildEndorseResponse`, and `TrustRestController::mapEndorseError` maps the attestation eligibility codes back to this endpoint's documented codes. (`bcc_conflict` 409 is now unreachable — re-endorse is idempotent → 200.) FE `endorse-endpoints.ts:endorsePage`. Canonical UX gate is the server-rendered `permissions.can_endorse` + `unlock_hint`; the 4xx codes are the race/direct-call fallback.
+- **Mapping:** `TrustRestController::endorse` → `AttestationService::cast` (Slice E cutover, §J.11 — was `EndorsementService::endorsePage`; entity endorse now casts a `vouch` attestation on the `*_card` target, which folds into `attestation_bonus`). The PUBLIC contract (request/response/error vocabulary) is UNCHANGED: the response shape is preserved verbatim by `buildEndorseResponse`, and `TrustRestController::mapEndorseError` maps the attestation eligibility codes back to this endpoint's documented codes. (`bcc_conflict` 409 is now unreachable — re-endorse is idempotent → 200.) Canonical UX gate is the server-rendered `permissions.can_endorse` + `unlock_hint`; the 4xx codes are the race/direct-call fallback.
 
 #### `POST /bcc-trust/v1/revoke-endorsement`
 
@@ -7075,7 +7059,7 @@ Revoke a previously-given endorsement. Same controller/service split and respons
 - **Response 200:** identical envelope/shape to `/endorse` with `"action": "revoke_endorsement"`; `endorsement` is `null`, `endorsement_count` reflects the post-revoke count.
 - **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429) · `bcc_not_found` (404, endorsement not found) · `bcc_internal` (500)
 - **Rate limit:** 10/min per member, one bucket shared with `POST /bcc-trust/v1/endorse` and `POST /bcc/v1/me/attestations` (§J.2) *(v1.333)*
-- **Mapping:** `TrustRestController::revoke_endorsement` → `AttestationService::revokeByTarget` (Slice E cutover — was `EndorsementService::revokePageEndorsement`; revokes the viewer's active `vouch` attestation on the entity, re-folding the score). Response shape + error vocabulary preserved (idempotent: a missing row is a no-op 200). FE `endorse-endpoints.ts:revokeEndorsement`.
+- **Mapping:** `TrustRestController::revoke_endorsement` → `AttestationService::revokeByTarget` (Slice E cutover — was `EndorsementService::revokePageEndorsement`; revokes the viewer's active `vouch` attestation on the entity, re-folding the score). Response shape + error vocabulary preserved (idempotent: a missing row is a no-op 200). *(v1.350)* The website no longer calls this route; it uses `DELETE /bcc/v1/me/attestations/:id` (§J.3).
 
 #### `POST /bcc-trust/v1/device-fingerprint`
 
@@ -11019,6 +11003,35 @@ Ships with bcc-core (the owned-page kind) and bcc-trust (the filter and the swit
 - **`dao`** stays in both answers, always `0`: no page has that kind.
 - **`?type=` and `type_counts`** list and count only members who show the pages they run (`show_operator_on_profile`, on unless switched off), for every viewer, the member and site admins included. If the switch can't be read, nobody is listed. After a change the list follows at the next request; a chip of a type that isn't being listed can trail by up to 60 seconds, as before.
 - **Clients:** nothing to change.
+
+### v1.350 — 2026-12-27 — clarification, no change of shape — the website no longer uses the endorse routes
+
+- **`POST /bcc-trust/v1/endorse` and `POST /bcc-trust/v1/revoke-endorsement`** stay as they are. The website gives and removes a vouch only through `/bcc/v1/me/attestations` (§J.2, §J.3).
+- **`Card.endorse_unlock_hint`** is still sent. The website shows `permissions.can_vouch.unlock_hint` instead.
+- **Clients:** nothing to change.
+
+### v1.349 — 2026-12-26 — correction, no behaviour change — watch and unwatch errors, what a Hall's `collection_count` counts, and the refresh limit
+
+- §4.5: a `target_id` that is no positive whole number is refused by WordPress itself (400 `rest_invalid_param`), and `DELETE /me/watching/:follow_id` can answer `bcc_internal_error` (500).
+- §4.7: `collection_count` counts every collection known on the chain, checked or not, and is not for display.
+- `POST /auth/refresh`: its limit of 30 / 60s is per member while the token is live, and per network only once it has ended.
+
+### v1.348 — 2026-12-26 — correction, no behaviour change — the answers to watch and unwatch
+
+§4.5 showed answers these two routes do not send. The server and the website already agree on what stands there now.
+
+- **`DELETE /me/watching/:follow_id`** answers `{ status: "unwatched", follow_id }`, not `{ removed, watching_size }`.
+- **`POST /me/watching/watch`** takes `target_kind` and `target_id`, and answers 200 `{ status: "watched" | "already_watching", item }`. Watching yourself is refused with 400 `bcc_invalid_request`.
+- **Clients:** nothing to change.
+
+### v1.347 — 2026-12-26 — behaviour change — a page's number of watchers
+
+Ships with bcc-trust #1180. No new route, field or error code. The rule is in §3.2.1.
+
+- **`stats[]` of a validator, project or creator card:** `followers` counts the people who watch the page. It is absent when the page's owner hides that number (`follower_count_hidden`).
+- **`GET /cards`:** `sort=followers` follows the same number. In the default order, a page with a watcher belongs to the pages with activity, which come first.
+- **`GET /search`:** a hidden `followers` reads `0` there instead of being absent.
+- **Clients:** nothing to change. `stats` is a list; show what is in it, and read a missing `followers` as "not shown", never as 0.
 
 ### v1.346 — 2026-12-25 — behaviour change — a card names its operator to members, by handle
 

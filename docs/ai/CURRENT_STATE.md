@@ -247,9 +247,7 @@ Fix these opportunistically in small, separate PRs. The PR that added this page 
 - `proposal-cohort-overlap-dampener.md`, `proposal-reciprocity-attestation-dampener.md`: they say "unmerged", but they merged on 2026-10-13 at multiplier 1.00.
 - `v2-roadmap.md` (as of 2026-07-19) is stale; see [ROADMAP.md](ROADMAP.md).
 - `rollback-procedure.md` and `testnet-deploy-checklist.md`: "production frozen pre-launch" is historical.
-- `environment.md`:
-  - it says CI runs trust and search on PHP 8.2 (CI pins 8.3);
-  - its staging REST cache claim conflicts with `testnet-deploy-checklist.md` and with the staging cache probe.
+- `environment.md`: its staging REST cache claim conflicts with `testnet-deploy-checklist.md` and with the staging cache probe.
 - `dev-setup.md`: its local PHP version conflicts with `environment.md`.
 - `deploy-runbook.md`: omits the deploy variable that bcc-search's production deploy requires.
 - `domain-cutover-runbook.md`: its historical frontend `staging` branch reference is stale; no current staging branch is known or confirmed.
