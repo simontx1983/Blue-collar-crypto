@@ -139,6 +139,7 @@ This page is a decision log assembled on 2026-11-25. It draws on:
 | W20 | The points for a claimed validator page count once per validator, for its first owner. Other owners get none. When a page has two validators, proven by two people, both are owners | 2026-12-23 | Owner's rationale not recorded. Team's reason: one key gives points to one account | owner rulings (two). [PLANNED] |
 | W21 | A validator's commission is hidden while its status reads Unknown, on every chain, like its stake and rank | 2026-12-23 | Owner's rationale not recorded. Team's reason: a figure we can't confirm shouldn't look current (W17) | owner ruling; bcc-trust#1103 (merged) |
 | W22 | A member's on-chain bonus counts in full on every validator, project or creator page they own, the same on each. It stays off their own member page while they own one of those. **This changes the ruling of 2026-11-18**, under which it counted once, on their oldest page; the part about the member page stands. The formula and the limits don't change. **Open:** what a page with several owners (W19) carries. W20, on the points for a claim, stands | 2026-12-25 | Owner's rationale not recorded. The owner was told that the same proof then lifts several scores | owner ruling; bcc-trust#1199. [PLANNED] |
+| W23 | A validator can't be reviewed before its page is claimed. Existing reviews stay readable, and their authors can remove them | 2026-12-25 | Owner's rationale not recorded. Same rule as vouch, back and report (W6) | owner ruling |
 
 ## Process
 
