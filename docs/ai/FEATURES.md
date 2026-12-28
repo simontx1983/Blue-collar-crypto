@@ -360,6 +360,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) §3.9 for the two-surface rule.
 
 **Moderation tools:**
 - content reports (`/me/reports`, `/report-user`);
+- feedback from members (`/me/feedback`; wp-admin, BCC Moderation → Feedback; mailed to the address set on that page);
 - auto-hide with a notice;
 - "Undo last override";
 - announcement takedowns;
