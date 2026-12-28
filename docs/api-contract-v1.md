@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.355 · 2026-12-28 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.356 · 2026-12-28 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -7201,7 +7201,7 @@ Unblock a target user. Idempotent — `removed: false` when nothing was blocked.
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized 401`.
 - **Path:** `user_id` (**required**, int ≥ 1, `\d+` / `absint`)
 - **Response 200:** `{ "data": { "ok": true, "user_id": 412, "removed": true } }`
-- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429, > 20 unblocks/60s) · `bcc_invalid_request` (400, `user_id` ≤ 0)
+- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429, > 20 unblocks/60s) · `bcc_invalid_request` (400, `user_id` ≤ 0) · `bcc_unavailable` (503, delete failed: the block may still stand) *(v1.356)*
 - **Audit:** `user_unblocked` fires only when a row was actually deleted.
 - **Rate limit:** 20/60s/viewer
 - **Mapping:** `MyBlocksEndpoint::remove` (route `MyBlocksEndpoint.php:90`, DELETABLE) → `PeepSoBlockWriter::unblock`. FE `blocks-endpoints.ts:unblockUser`.
@@ -10998,6 +10998,12 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
+### v1.356 — 2026-12-28 — new error answer — an unblock that failed says so
+
+Ships with bcc-trust and bcc-core (`PeepSoBlockWriter::unblock`).
+
+- **`DELETE /bcc/v1/me/blocks/:user_id`** answers 503 `bcc_unavailable` when the block could not be removed. `removed: false` means only that nothing was blocked.
+- **Clients:** nothing to change. The website shows its line for a failed unblock on any error.
 ### v1.355 — 2026-12-28 — behaviour change — a hidden number stays hidden in the list too
 
 Ships with the bcc-trust PR of the same name. No new route, field or error code.
