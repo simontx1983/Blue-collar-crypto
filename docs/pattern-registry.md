@@ -229,8 +229,7 @@ should point at exactly one source-of-truth class or method per concept.
   not see, and leaves those out of BOTH the count and the page
   (`page_id NOT IN (…)`), so the totals agree; a failed read or more than
   `PageAccess::HIDDEN_LIST_CAP` secret pages fails closed. A page-OWNERSHIP
-  count or owner list (rows of `peepso_page_members` /
-  `peepso_page_categories`) puts
+  count or owner list (rows of `peepso_page_members`) puts
   `PeepSoPageRepository::listablePageSql('pm.pm_page_id')` in its WHERE:
   published and not secret, for every viewer. Never hand-roll a
   `LEFT JOIN … peepso_page_privacy … <> 2`: that form lets a two-row page
@@ -326,6 +325,10 @@ contract, regardless of how many backends back it.
 ## Maps & lookups
 
 - **Card-kind ↔ peepso-page type** → `BCC\Trust\Core\Support\PageTypeMap`
+- **How many pages of a kind a member owns, and who owns one** →
+  `BCC\Core\Repositories\PeepSoPageRepository` (`getOwnedPageTypeCountsForUsers()`,
+  `getUserIdsOwningPagesOfType()`): by the stored `_bcc_page_type`, never by a
+  PeepSo page category
 - **Card-kind → URL prefix** → `BCC\Trust\Core\Support\CardUrlMap`
 - **Rank slug → display label** → `BCC\Trust\Core\Support\RankCatalog`
   (label/description strings live in `bcc-trust/includes/config/ranks.php`;
@@ -1373,7 +1376,7 @@ work).
 | Short name | FQCN A | FQCN B | Relationship |
 |---|---|---|---|
 | ~~`LockRepository`~~ | ~~`BCC\Trust\Onchain\Repositories\LockRepository`~~ (was a no-op extension-point alias; deleted) | `BCC\PeepSo\Repositories\LockRepository` (advisory-lock primary, `wp_options` UNIQUE-KEY fallback when AdvisoryLock unavailable) | **RESOLVED.** V-02 of the Constitutional Violation Scan. The Onchain alias was deleted; its 7 callers now call `BCC\Core\DB\AdvisoryLock::` (which they were always ultimately calling through the alias). The short name `LockRepository` now belongs solely to peepso-integration. |
-| ~~`PeepSoPageRepository`~~ | `BCC\Core\Repositories\PeepSoPageRepository` (page ownership + categorization; reads `peepso_page_members` + `peepso_page_categories`) | `BCC\PeepSo\Repositories\PeepSoCategoryRepository` (shadow-CPT category-relation reads on `peepso_page_categories` only — *renamed from PeepSoPageRepository*) | **RESOLVED.** V-03 of the Constitutional Violation Scan. peepso-integration's class was renamed to `PeepSoCategoryRepository` to match its single-table responsibility. The short name `PeepSoPageRepository` now belongs solely to bcc-core. No autocomplete collision remains. |
+| ~~`PeepSoPageRepository`~~ | `BCC\Core\Repositories\PeepSoPageRepository` (page ownership per kind of page; reads `peepso_page_members` and the page's stored `_bcc_page_type`) | `BCC\PeepSo\Repositories\PeepSoCategoryRepository` (shadow-CPT category-relation reads on `peepso_page_categories` only — *renamed from PeepSoPageRepository*) | **RESOLVED.** V-03 of the Constitutional Violation Scan. peepso-integration's class was renamed to `PeepSoCategoryRepository` to match its single-table responsibility. The short name `PeepSoPageRepository` now belongs solely to bcc-core. No autocomplete collision remains. |
 | ~~`CircuitBreaker`~~ | `BCC\Trust\Core\Support\CircuitBreaker` (transient-backed, named-key, generic external dependencies — keeps the short name) | `BCC\Trust\Onchain\Support\OnchainCircuitBreaker` (`wp_cache`-backed with transient fallback, per-chain int-keyed, 6h TTL, HALF-OPEN probe-lock state machine, atomic DB counter, stale-chain detection, rate-limited corruption logging — *renamed from CircuitBreaker*) | **RESOLVED.** V-04 of the Constitutional Violation Scan. The Onchain class was renamed to `OnchainCircuitBreaker` to remove the autocomplete trap. The two breakers stay separate by design — they are NOT API-compatible (Core: string-keyed `allow/recordSuccess/recordFailure`; Onchain: int-keyed `isOpen/recordSuccess/recordFailure/releaseProbe/getAllStatus/getStaleChains`) and Onchain's hardening must NOT be ported into Core's HTTP-endpoint path. |
 
 ## REST namespace file-pattern rule
@@ -1449,7 +1452,7 @@ isLoading, error}`-compatible (a superset is fine):
 
 1. **`useQuery` wrappers** — return the React Query result unchanged
    (e.g., [useFeed.ts](../bcc-frontend/src/hooks/useFeed.ts) returns
-   `useInfiniteQuery(...)` directly; [useEndorse.ts](../bcc-frontend/src/hooks/useEndorse.ts)
+   `useInfiniteQuery(...)` directly; [useAttestations.ts](../bcc-frontend/src/hooks/useAttestations.ts)
    returns `useMutation(...)` directly). 47 of 50 hooks.
 2. **Composed multi-mutation results** — explicitly typed return
    objects that bundle React Query mutations with browser-API state
@@ -1469,7 +1472,7 @@ isLoading, error}`-compatible (a superset is fine):
 | Feed / Posts | `useFeed`, `useGroupFeed`, `useCreatePost`, `useReactions`, `useComments`, `useHighlights`, `useReportContent`, `useSetPhotoAlt`, `useUserActivity` |
 | Watching | `useWatching`, `useWatch` (legacy `useBinder`, `useBinderPull` retired 2026-05-13) |
 | Communities / Groups | `useGroup`, `useGroupMembers`, `useMyGroups`, `useHolderGroups`, `useHallsPrimary` |
-| Disputes / Endorsements | `useDisputes`, `useEndorse` |
+| Disputes / Attestations | `useDisputes`, `useCastAttestation`, `useRevokeAttestation` |
 | Messaging | `useConversations`, `useConversation`, `useStartConversation`, `useReplyInConversation`, `useMarkConversationRead`, `useUnreadMessageCount` |
 | Notifications / Push | `useNotifications`, `useNotificationPrefs`, `usePushSubscription` |
 | Onboarding / Discovery | `useOnboardingSuggestions`, `useCompleteOnboarding`, `useDirectory`, `useMembers`, `useMentionSearch`, `useGlobalSearch` |
@@ -1495,7 +1498,6 @@ isLoading, error}`-compatible (a superset is fine):
 | Creator / NFT | 4 | `CreatorGallery`, `NftPieceDetail`, `NftPickerModal`, `NftShowcaseSettings`. |
 | Directory | 2 | `DirectoryGrid`, `DirectoryFilters`. |
 | Disputes | 5 | `DisputeCallout`, `DisputeDetail`, `DisputesRoom`, `MyDisputesList`, `OpenDisputeModal`. (`PanelQueue`, `PanelVoteModal` retired with the §D5 panel — Rank Phase 6.) |
-| Endorse | 1 | `EndorseButton`. |
 | Entity | 3 | `EntityProfile`, `ChainTabs`, `LockedStreamPanel`. |
 | Feed | 7 | `FeedView`, `FeedItemCard`, `FeedTabs`, `CommentDrawer`, `HighlightStrip`, `ReactionRail`, `ReportButton`. |
 | Groups | 11 | `GroupActionButton`, `GroupAboutPanel`, `GroupCard`, `GroupDetailShell`, `GroupFeedSection`, `GroupGatedNotice`, `GroupMembersStrip`, `GroupMembershipStrip`, `GroupTabs`, `HeatBadge`, `VerificationBadge`. |
@@ -1505,7 +1507,7 @@ isLoading, error}`-compatible (a superset is fine):
 | Messages | 4 | `ConversationList`, `MessageComposer`, `MessagesBadge`, `ThreadView`. |
 | Notifications | 1 | `NotificationBell`. |
 | Onboarding | 1 | `OnboardingWizard`. |
-| Profile | 12 | `LivingHeader`, `LiveShift`, `ShiftLog`, `MemberHeroCard`, `MemberIdentity`, `MemberBio`, `ProfileTabs`, `RankChip`, `SectionHead`, `StatsStrip`, `BlockToggle`, `GoodStandingRibbon` + 5 panels under `panels/` (`ActivityPanel`, `ComingSoonPanel`, `DisputesPanel`, `GroupsPanel`, `ReviewsPanel`). |
+| Profile | 11 | `LivingHeader`, `LiveShift`, `ShiftLog`, `MemberHeroCard`, `MemberIdentity`, `MemberBio`, `ProfileTabs`, `RankChip`, `SectionHead`, `StatsStrip`, `GoodStandingRibbon` + 5 panels under `panels/` (`ActivityPanel`, `ComingSoonPanel`, `DisputesPanel`, `GroupsPanel`, `ReviewsPanel`). |
 | Review | 1 | `ReviewCallout`. |
 | Search | 1 | `GlobalSearch`. |
 | Settings | 13 | `SettingsNav`, `BlocksList`, `CommunitiesList`, `ConnectionsSection`, `IdentitySettingsForm`, `MessagesPrefsForm`, `NotificationPrefsForm`, `PrivacySettingsForm`, `WalletsSection` + 4 under `settings/profile/` (`AccountSection`, `ProfileFieldsList`, `ProfileHero`, `ProfilePrefsSection`). |
