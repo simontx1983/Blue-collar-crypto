@@ -440,6 +440,7 @@ The single most important shared type. Encodes §N7 (always visible, disabled wi
   - **Info-leak shield:** a mutual block and a recipient with DMs turned off emit the **byte-identical** `{ allowed: false, unlock_hint: null, reason_code: "messaging_unavailable" }`. Clients must not attempt to distinguish them, and the server never does on the wire (this mirrors the §4.19 404 shield on the write path).
 - **`can_claim` (v1.136, F-301; page cards only):** may this viewer claim the page? `{ allowed: true }` for a signed-in member in good standing. Otherwise `reason_code` is `suspended` ("Your account is suspended, so you cannot claim pages."), `signin_required` ("Sign in to claim this page.") or `not_applicable` (no `claim_target`: already claimed, or nothing to claim; no hint, hide). **v1.221 (F-515):** `not_claimable` when `claim_target.claimable` is `false`; its `unlock_hint` is `claim_target.unclaimable_hint`. It is checked FIRST (a fact about the page, whoever is asking), so it wins over `signin_required` and `suspended`. Render the claim callout from this, not from `claim_target` alone. The claim itself (wallet proof, page binding) is still decided by `POST /pages/:id/claim`. Member and community cards do not carry the key.
 - **`can_vouch` · `can_stand_behind` · `can_report` on an UNCLAIMED page card (v1.102):** a validator, project or creator page nobody has claimed (no owner yet) emits `{ allowed: false, unlock_hint: null, reason_code: "unclaimed" }` for all three, for **every** viewer, anonymous included (not "Sign in to …": signing in would not unlock it). Clients **omit** the three slots (§N7 structural carve-out) and may show Message in their place; `can_message` and `can_watch` are unaffected. This mirrors the write path: `POST /me/attestations` already refuses such a target with `bcc_not_found` 404 "Target not found.", unchanged. On a claimed page, and on member cards, the three keep their existing shapes, with `reason_code: null`.
+- **`can_vouch` · `can_stand_behind` name the reason the cast gives** *(v1.NEXT)*, before the press, wherever they are sent (cards, profiles, feed authors, comment authors). In this order: "Your account is suspended.", "Become an Apprentice to do this — post or comment, then keep it up for a day." for a New Member, then "Reach Neutral standing to …". When the suspension state, the rank or the standing could not be read: "Your standing could not be checked right now. Please try again." `can_report` asks for no rank.
 - When `allowed: true`, `unlock_hint` is `null` (not omitted — explicit `null` so client typing is uniform).
 - When a gate is **structurally impossible** for this viewer (e.g., viewing your own card → `can_watch: false`, you can't follow yourself), `unlock_hint` is `null` and the frontend hides the action UI per §N7's "structurally impossible" carve-out (the always-visible rule applies to *gates a viewer could resolve*, not to nonsensical actions).
 
@@ -6202,7 +6203,7 @@ Cast a new attestation. Idempotent on `(attestor_user_id, target_kind, target_id
     - a `user_profile` target must be a member whose profile the attestor may view (the profile-visibility rule, suspension included), with no block in either direction.
     - a SECRET page (`peepso_page_privacy = 2`) must also be one the attestor may see: its author, a site admin, or a member or invitee of the page *(since v1.178)*. An unreadable privacy state refuses too. The same applies to a reaffirm (§J.2.1).
     - Every refusal is this same 404, so the response never reveals which post ids exist or who is private or blocking.
-  - `bcc_unavailable` (503) — the block state between attestor and member could not be read (v1.165). Retryable; a cast is never admitted on an unknown block state. *(v1.224)* Also when the attestor's standing (reputation tier) could not be read: retryable, never the 403 standing refusal, and a cast is never admitted on an unknown standing.
+  - `bcc_unavailable` (503) — the block state between attestor and member could not be read (v1.165). Retryable; a cast is never admitted on an unknown block state. *(v1.224)* Also when the attestor's standing (reputation tier) could not be read: retryable, never the 403 standing refusal, and a cast is never admitted on an unknown standing. *(v1.NEXT)* The same when the attestor's rank or suspension state could not be read.
   - `bcc_attestation_self` (422) — attestor and target identity match
   - `bcc_attestation_ineligible` (403) — tier/standing gate failed; `error.unlock_hint` carries the plain-English path forward
   - `bcc_attestation_bandwidth_exhausted` (409) — only for `kind=stand_behind` when slots are full; body includes a `slot_holders[]` array so the FE can render the "drop one to add one" picker server-supplied
@@ -6243,8 +6244,8 @@ this is the underlying endpoint.
     (§J.2), in the cast's order and with the cast's answers. All of them
     are checked before anything is renewed:
     - `bcc_attestation_ineligible` (403) — the attestor may not attest at
-      all: suspended (an unknown suspension state included, and with no
-      admin exemption), a New Member, or below Neutral standing (the
+      all: suspended (with no admin exemption), a New Member, or below
+      Neutral standing (the
       hint is worded for the attestation's kind: "Reach Neutral standing
       to vouch." / "… to back operators."). It carries the cast's
       `unlock_hint`.
@@ -6256,7 +6257,8 @@ this is the underlying endpoint.
     - `bcc_attestation_self` (422) — the attestor now owns the target, e.g.
       a page they vouched for before they came to own it.
     - `bcc_unavailable` (503) — whether attestor and target block each
-      other could not be read; retry. Since #713.
+      other could not be read; retry. Since #713. *(v1.NEXT)* Also when
+      the attestor's rank or suspension state could not be read.
 - **Audit:** `action=attestation_reaffirmed` (new action type per
   the Destructive Mutation Hardening recipe).
 - **Side effects:** decay-curve reset to age=0; Layer 2
@@ -11026,6 +11028,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — more precise reasons, same shape — Vouch and Back say why before the press
+
+Ships with the bcc-trust PR of the same name. No new route, field or error code.
+
+- **`can_vouch` / `can_stand_behind`** (cards, profiles, feed and comment authors): `allowed: false` for a New Member and for a suspended member, with the `unlock_hint` that `POST /me/attestations` answers. Until now they were `true` and only the cast refused. `can_report` is unchanged.
+- **`permissions.can_endorse` / `endorse_unlock_hint`:** carry that same reason; its `reason_code` is `feature_locked`.
+- **Answers that can now be `bcc_unavailable` 503,** when the member's rank could not be read: `POST /me/attestations`, `POST /me/attestations/:id/reaffirm`, `POST /bcc-trust/v1/endorse` and `POST /posts` with `kind=review`. The first three also when the suspension state could not be read. They answered 403 before. Nothing is written either way.
+- **`can_review`** then reads `reason_code: "unavailable"` with "Your standing could not be checked right now. Please try again.", as it already does for an unreadable standing.
+- **Clients:** nothing to change; show `unlock_hint` as sent.
 
 ### v1.358 — 2026-12-28 — changed meaning, same shape — when the collections panel may say "nothing found"
 
