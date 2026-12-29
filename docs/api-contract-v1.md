@@ -8316,10 +8316,9 @@ Retract the viewer's stance (back to neutral). NOT holder-gated — you can alwa
 - **Rate limit:** shared `collection_stance_set` bucket (10 / 60s / user).
 - **Mapping:** `CollectionStancesEndpoint::deleteStance` → `CollectionStanceService::clearStance`.
 
-### 4.32 Validator announcements — v1.78 (PLANNED, not implemented)
+### 4.32 Validator announcements — v1.78
 
-> **Status: contract-first. No implementation exists.** This section is the lock point agreed
-> before any code is written; it lands ahead of the backend deliberately. Until the
+> **Status: implemented**, behind a switch. Until the
 > `bcc_announcements_enabled` switch is ON, **every route below returns `404`**.
 >
 > This section reinstates *Announcement* and *Pin* as BCC concepts. See
@@ -8606,8 +8605,7 @@ operator gets operator rights through the normal path, never through an override
 
 #### 4.32.4 Endpoints
 
-**Still PLANNED — these ten have no implementation yet, so they stay in table form (see
-the handoff note below).**
+**All of these are implemented.** They stay in table form (see the handoff note below).
 
 | Route | Method | Auth | Notes |
 |---|---|---|---|
@@ -9072,6 +9070,25 @@ operator moderation plus administrator recovery remain available.
 `summary`, `published_at` and `links.self`, and **links to the canonical announcement page — it
 never hosts a discussion** (`peepso_disable_comments` is set on the backing post).
 
+*(since v1.NEXT; before that the feed sent the kind with no body)*
+
+```json
+{
+  "post_kind": "announcement",
+  "body": { "title": "Fees change", "summary": "From Monday", "published_at": "2026-12-01T09:30:00Z" },
+  "links": { "self": "/v/blacksmith-node/a/4471" },
+  "page_context": { "id": 77, "name": "Blacksmith Node", "handle": "blacksmith-node", "url": "/v/blacksmith-node", "label": "Operator of Blacksmith Node" }
+}
+```
+
+- `title` and `summary` are plain text as they were typed: draw them as text, never as HTML.
+  `summary` may be `""`. The announcement's text is never sent here.
+- `links.self` is the announcement's page. Only when its validator page has no address is it a
+  post link like any other kind's.
+- `page_context` names the page the announcement belongs to, under the same rule as for a post
+  (§3.3): `null` once the author no longer runs that page.
+- A card whose announcement is archived, hidden by a moderator or no longer published is left out.
+
 - **Exactly one activity per announcement**, created only once the announcement is due **and
   authorized**. Early projection is refused.
 - **Edits do not bump the feed.** An edit updates hydrated `title`/`summary`/`body` in place and
@@ -9153,8 +9170,9 @@ reasons**; see §4.32.2. Ownership denials are `not_claimer` on the wire, always
 #### 4.32.10 Feature switch
 
 `bcc_announcements_enabled` (option, default **OFF**). While OFF: every route returns **404**;
-no bar, tab or detail surface renders; creation, projection and reconciliation stop; **the feed
-hydrator suppresses existing module-205 activities** so no published card links to a 404 route;
+no bar, tab or detail surface renders; creation, projection and reconciliation stop; **existing
+module-205 activities are left out of every feed and list, and answer `404` by id** *(since v1.NEXT)*,
+so no published card links to a 404 route;
 and stored announcements, comments and activity rows are **untouched**. Re-enabling restores
 visibility **without rebuilding or duplicating** activity rows — suppression is a read-time
 filter, not a delete.
@@ -11026,6 +11044,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-29 — additive, and a behaviour change with the switch off — an announcement's card in the feed has its text
+
+- **`FeedItem` kind `announcement` (§4.32.8):** `body` is now `{ title, summary, published_at }`. Until now the feed sent the kind without a body. `links.self` is the announcement's own page, `/v/{slug}/a/{id}`, instead of a post page. `page_context` is filled like a post's.
+- **The switch (§4.32.10):** with announcements off, their cards leave every feed and list, and `GET /feed/:id`, the comments under it and the other routes by id answer 404 as for a missing post. The stored rows stay and are back when it is switched on. The section promised this; the server did not do it yet.
+- §4.32 no longer says that nothing is implemented.
+- **Clients:** additive. A client that draws the kind today keeps working; the title and summary are new to show. Ships with bcc-trust.
 
 ### v1.359 — 2026-12-29 — behaviour change — a wallet removal always leaves the member a way to sign in
 
