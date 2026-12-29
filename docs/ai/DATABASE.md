@@ -28,7 +28,7 @@ Main BCC tables by domain. Names come from code and the glossary; `database-sche
 - **Wallets and on-chain:** `bcc_wallet_links`, `bcc_onchain_claims`, `bcc_onchain_collections`, `bcc_onchain_validators`, `bcc_onchain_signals`, `bcc_helius_seen_signatures`.
 - **Trust:** `bcc_trust_votes`, `bcc_trust_attestations`, `bcc_page_read_model`, `bcc_trust_rank_state`, `bcc_trust_polls`, `bcc_trust_ballots`.
 - **Disputes:** the `bcc_disputes_*` tables.
-- **Watching:** the `bcc_watch_*` sidecars on top of PeepSo follows.
+- **Watching:** a watched page is a row in `bcc_page_follows`; a watched member is a PeepSo follow with its `bcc_watch_*` sidecars.
 
 ## Access rules (backend §1–§5)
 
