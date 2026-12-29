@@ -189,7 +189,7 @@ State at the snapshot. The work named under "In flight" is not repeated here, an
 | trust#913, #914; FE#440; umbrella#435, #437 | Signup age eligibility | drafts |
 | FE#438, #439; umbrella#433, #436 | Copyright links and privacy disclosures | drafts |
 | FE#441 | Sentry 11 upgrade with telemetry privacy kept | draft |
-| FE#326, #330 | Reposts, My Groups tab | drafts; each waits on a backend |
+| FE#326, #330 | Reposts, My Groups tab | drafts; the backend is live, each waits for the owner's go |
 | FE#304 | Dependency update (Dependabot) | needs review |
 | umbrella#518, #519 | Agent hooks (output logger, session state) | changes requested |
 | umbrella#520, #521 | Agent scripts (`wait-ci.sh`, `show-at-main.sh`) | needs review |

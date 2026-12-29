@@ -125,7 +125,7 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_user_ranks | 0 | Awarded ranks per user — backed the never-built conferred-Foreman role | none (repo + schema deleted 2026-07-09); dropped by `includes/database/drop-user-ranks-table.php` | RETIRED |
 | wp_bcc_page_read_model | 2777 | Denormalized page read model for discovery/search | TableRegistry::pageReadModel / schema-project.php | Active |
 | wp_bcc_rm_dirty_queue | 0 | Dirty-page queue driving read-model recompute | TableRegistry::dirtyQueue | Active |
-| wp_bcc_page_follows | 12 | User→page follow edges | TableRegistry::pageFollows | Active |
+| wp_bcc_page_follows | 12 | Who watches which page, with or without an owner | TableRegistry::pageFollows | Active |
 | wp_bcc_watch_meta | 24 | Per-follow watch bookkeeping | TableRegistry::watchMeta | Active |
 | wp_bcc_watch_batches | 13 | Watch batch emission log | TableRegistry::watchBatches | Active |
 | wp_bcc_gone_handles | 0 | Handles of deleted accounts, as fingerprints, so nobody else can take one; one column, rows only added | TableRegistry::goneHandles / schema-gone-handles.php / GoneHandleRepository | Active |
@@ -311,6 +311,7 @@ Per-(page,category) aggregate score row. Self-page tier is the page row here.
 - page_owner_id · bigint unsigned · NO · K — `0` means the page has no owner. That is an author an admin cleared, or, since bcc-trust #733, a **released page**: revoking a claim hands the page back, and its rows move from the revoked owner to `0`. They keep their score history until the next claim takes them over, and their `onchain_bonus` is cleared. A row is never *created* at `0`: `ScoreRepository::createIfNotExists()` refuses an unresolved owner and returns the existing row instead. Owner-keyed reads skip `0` (vote-integrity voted pages, vouch edges, the trust-edge backfill), since there is nobody to draw an edge to
 - total_score · decimal(5,2) · NO
 - onchain_bonus / attestation_bonus · decimal(10,2) · NO — `attestation_bonus` is the trust-attestation (vouch) synthesis term in `TrustScoreService`. It replaced `endorsement_bonus`, which `includes/database/drop-endorsement-bonus.php` dropped from both score tables (Slice E follow-up, 2026-06-28)
+  - `onchain_bonus` is the page owner's: the same on every entity page they own (`BonusService::recomputeAndApply()` writes them all), and 0 on their self-page while they own one (DECISIONS W22)
 - positive_score / negative_score · decimal(5,2) · NO
 - vote_count / unique_voters · int unsigned · NO
 - confidence_score · decimal(3,2) · NO · K
@@ -971,7 +972,7 @@ Denormalized page read model for discovery/search reads (updated via score/vote/
 - follower_count · int unsigned · NO · K
 - page_type · varchar(50) · NO · K
 - is_verified · tinyint(1) · NO · K
-- has_verified_claim · tinyint(1) · NO · K — 1 when the page has a primary verified on-chain claim (`ClaimRepository::getPrimaryClaimsByPageIds`). Feeds the claim-verified term of the discovery ranking score (`ScoreReadService::computeRankingScore`, filter `bcc_rank_claim_verified_bonus`)
+- has_verified_claim · tinyint(1) · NO · K — 1 while the page's owner, and no other member, holds the verified owner claim on what the page stands for, tied by a wallet link or by the page's own validator id (`PageReadModelRepository::ownerAloneHoldsTheClaim`). Feeds the claim-verified term of the discovery ranking score (`ScoreReadService::computeRankingScore`, filter `bcc_rank_claim_verified_bonus`)
 - positive_score / negative_score / onchain_bonus · decimal(5,2) · NO
 - attestation_bonus · decimal(10,2) · NO — mirror of `wp_bcc_trust_page_scores.attestation_bonus`. The former `endorsement_bonus` was dropped by `includes/database/drop-endorsement-bonus.php`
 - github_username · varchar(100) · YES; github_followers · int unsigned · NO
@@ -988,7 +989,7 @@ Dirty-page queue driving read-model recompute.
 - Indexes: PRIMARY (page_id) [uq]
 
 #### wp_bcc_page_follows
-User→page follow edges.
+Who watches which page: one row per member and page, whether or not the page has an owner. A claim leaves the rows; only the new owner's own row and those of members in a block with them go. Following a member is a PeepSo follow, not a row here.
 - id · bigint unsigned · NO · PK auto
 - user_id · bigint unsigned · NO · K
 - page_id · bigint unsigned · NO · K
@@ -1888,7 +1889,7 @@ Entity claims (incl. page claims via entity_type='page' — absorbed bcc_page_cl
 - created_at · datetime · NO
 - recovery_pending · tinyint(1) · NO · K
 - verification_method · varchar(32) · NO · default `wallet` — how the claim was proven: `wallet` (a linked wallet matched on-chain; every row before this column), `siws` / `solana_identity` (key proofs) or `staff` (approved by staff). Wallet-keyed paths (unlink revoke + purge, the re-verify sweep) act on `wallet` rows only.
-- verified_by · bigint unsigned · YES — the staff user who approved a `staff` claim. A `staff` claim stores no wallet: `wallet_address` '' and `chain_id` 0 (the columns stay NOT NULL).
+- verified_by · bigint unsigned · YES — the staff user who approved a `staff` claim. Two kinds of row store no wallet, `wallet_address` '' and `chain_id` 0 (the columns stay NOT NULL): a `staff` claim, and the ended (`revoked`) owner row of a member whose wallet is removed while they are still the page's author. That row stays until they are not the author any more, or their account goes; it lets the page ownership job free the page, and counts for nothing else.
 - invited_by · bigint unsigned · YES — page team rows: who invited the member
 - invite_expires_at · datetime · YES — page team rows: when a pending invite lapses
 - accepted_at · datetime · YES — page team rows: when the member accepted
