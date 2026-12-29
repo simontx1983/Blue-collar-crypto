@@ -27,8 +27,8 @@ Removed as finished: Topic Halls cards and archive, the Halls admin screen, card
 | Validator teams: management screens and delegated tools | [IN PROGRESS: FE#395, trust#992, both drafts] | Team routes (trust#990, #991) and the read-only and member screens (FE#581, #588) are merged |
 | Validator self-send (memo) claim, end to end | [PLANNED] | Building blocks merged (core#183, #184; trust#874). Rulings in [DECISIONS.md](DECISIONS.md) W3–W5. The design doc lags the rulings, so confirm with the owner first |
 | Explained 72-hour locks for new owners | [PLANNED] | Tied to the self-send claim |
-| Reposts frontend | [IN PROGRESS: FE#326, draft] | The read side is merged (trust#1006, #1015) |
-| My Groups home tab | [IN PROGRESS: FE#330, draft] | Waits on a backend |
+| Reposts frontend | [IN PROGRESS: FE#326, draft] | The backend is live (trust#747, #1006, #1015); waits for the owner's go |
+| My Groups home tab | [IN PROGRESS: FE#330, draft] | The backend is live (`GET /feed?scope=groups`); waits for the owner's go |
 | Mobile wallet connect, later stages | [IDEA] | "Open in wallet app" is merged (FE#401) |
 | Solana validator vote-account use | [PLANNED] | Its prerequisite (trust#832) shipped |
 | Dependency updates | [IN PROGRESS: FE#304] | |
