@@ -14,9 +14,8 @@ Reconciled 2026-06-11 against a live automated pass (harness:
 > **Cutover note (2026-07-02):** the platform's positive-trust primitive is now the
 > **attestation cast (Vouch / Back)** via `AttestationActionCluster`, not the
 > legacy **Endorse** button. Endorse writes are retired and repointed to attestations
-> (§J.11 "endorse collapses into vouch"); the legacy `EndorseButton` still renders on
-> entity profiles during the transitional window but is not the canonical path. Steps
-> below test Vouch/Stand-Behind as canonical.
+> (§J.11 "endorse collapses into vouch"). The legacy `EndorseButton` was removed by
+> bcc-frontend #804: a page has one Vouch button. Steps below test Vouch/Stand-Behind.
 
 Each check has an explicit setup, action, and expected outcome. Mark
 each box as you verify. **Anything you can't make pass is a closed-beta
@@ -79,9 +78,8 @@ session leaks in.
   `AttestationActionCluster`), each with its reason as a **visible line
   under the button** (the server's unlock hint), not a hover tooltip.
   On a **never-claimed** validator the cluster is not offered at all;
-  Watch and the Message CTA stay. (A legacy ENDORSE button may still
-  render alongside during the §J.11 cutover — also disabled anon, with
-  the same visible "Sign in …" line; it is not the canonical path.)
+  Watch and the Message CTA stay. There is **one** Vouch button on the
+  page, and no ENDORSE button.
 - [ ] **1.5** **WRITE A REVIEW button visible-but-disabled**, with a
   visible "**Sign in** to write a review." line under it ("Sign in" is
   a link), not only a tooltip (F-321: a tooltip never shows on touch).
@@ -194,8 +192,8 @@ Logged in as User A.
   30 seconds on different surfaces. Wait 11+ minutes. **Exactly one**
   "@you watched 3 cards" feed item renders, frozen — un-watching one of
   the cards doesn't change the post. (Backed by `bcc_watch_batch_sweep`;
-  the older "pull/binder" vocabulary is retired — legacy `/binder` URLs
-  still 308-redirect per §4.5.1.)
+  the older "pull/binder" vocabulary is retired, and the `/binder`
+  addresses are gone.)
 
 ## 4. Member profile
 
@@ -205,21 +203,24 @@ Logged in as User A. Visit `/u/<userA-handle>`.
   file-style header: JOINED date, FILE no., reputation block, GOOD
   STANDING chip, rank chip. (The earlier Living Header spec —
   streak-flame, today's-impact line, comparison line — was not
-  rendered as of 2026-06-11; flag for Phillip to confirm the drop
+  rendered as of 2026-06-11; flag for the owner to confirm the drop
   is intentional.)
 - [ ] **4.2** **Rank progress strip:** shows current rank + next-rank
   progress bar with "X reviews to go" copy (only on own profile).
-- [ ] **4.3** Tabs: Reviews, Disputes, Activity, Network, Watching,
-  Blog. Click each → content loads.
+- [ ] **4.3** Tabs: Activity, Reputation (Standing and Reliability on
+  your own profile; Reviews and Disputes on every profile), Network
+  (Vouches, Watchers, Watching, Communities), Content (Articles, Photos),
+  and My Profile on your own. Click each → content loads.
 - [ ] **4.4** Visit `/u/<userB-handle>` (someone else) → no rank
   progress strip, no own-profile-only chrome.
-- [ ] **4.5** Privacy: User B sets `watching_hidden=true` (legacy
-  alias `binder_hidden` accepted during the §1.1.1 deprecation window) in
-  `/settings/privacy`. User A visits `/u/<userB-handle>/watching` →
-  sees "Watchlist is private" placeholder.
-- [ ] **4.5.1** Visit the legacy URL `/u/<userB-handle>/binder` →
-  308 redirects to `/u/<userB-handle>/watching`. The legacy route
-  remains alive for one release per `api-contract-v1.md §4.5.1`.
+- [ ] **4.5** Privacy: User B turns on "Hide my watchlist"
+  (`watching_hidden`) in `/u/me?tab=privacy`. User A opens
+  `/u/<userB-handle>?tab=following` (Network → Watching) → sees
+  "<name> keeps their watching list private." On `?tab=watching`
+  (Network → Watchers) → "<name> keeps their watchers private."
+- [ ] **4.5.1** Visit the old address `/u/<userB-handle>/watching` →
+  308 redirects to the profile, `/u/<userB-handle>`. So do `/disputes`,
+  `/network` and `/activity` after the handle.
 - [ ] **4.6** **Reliability self-mirror (§J.5, SELF-ONLY):** as User A
   (who has cast some vouch/backing attestations), visit
   `/me/reliability` (also reachable via the profile Setup tab →
@@ -282,10 +283,12 @@ Logged in as User A. Visit `/v/<userC-claimed-page>`.
 - [ ] **6.6** **VOUCH (`AttestationActionCluster`):** when User A meets
   the vouch gate (Neutral tier or above, fraud score < HIGH), the VOUCH
   button is enabled; otherwise disabled with an unlock hint (rendered
-  verbatim from `endorse_unlock_hint`). Click → the cast lands (one vouch
+  verbatim from `permissions.can_vouch.unlock_hint`). Click → the cast lands (one vouch
   per author, per §J.6 no counter is shown on the button) and the CTA
-  flips to **VOUCHED**. Click again → un-vouch; flips back. (The legacy
-  ENDORSE button, if still rendered, routes to the same attestation write.)
+  flips to **VOUCHED**. Click again → the question "Remove your vouch?"
+  opens. **Keep vouch** closes it and nothing changes; **Remove vouch**
+  takes the vouch back and the CTA flips back. A member can take a vouch
+  back even when their standing no longer lets them give one.
 - [ ] **6.7** **STAND BEHIND (scarce, §J.1):** the STAND BEHIND button
   shows the allocation as **"STAND BEHIND · N OF M"** (M = your tier
   baseline + graduated slots). Cast one → flips to **STANDING BEHIND**
@@ -396,10 +399,10 @@ Settings, Sign Out.
 - [ ] **9.7** Click Unlink on a wallet → confirm step → row removed.
   Idempotent (clicking again on a phantom row returns `removed: false`,
   doesn't error).
-- [ ] **9.8** **/settings/privacy** — toggle a flag (e.g.
-  `watching_hidden`; legacy alias `binder_hidden` accepted during the
-  §1.1.1 deprecation window). Save → server returns the full prefs tree.
-  Verify on `/u/<handle>/watching` from a different account.
+- [ ] **9.8** **Privacy** (`/u/me?tab=privacy`; `/settings/privacy`
+  redirects there) — turn on "Hide my watchlist". There is no Save button:
+  the switch saves by itself and shows SAVED. Verify on
+  `/u/<handle>?tab=following` from a different account (see 4.5).
 - [ ] **9.9** **/settings/notifications** — toggles work; Save fires
   PATCH; "Saved" auto-fades after 3s; PATCH is partial-only (diff'd
   by the form).
@@ -509,7 +512,7 @@ gaps. Mark them OK so future-you doesn't re-litigate.
 - [ ] **14.9** **Member self-dispute FE pending #12.** Backend is live
   (`can_open_dispute` + `negative_signals` on member cards, §7.7); the
   `/u/<handle>` filing affordance + the member `under_review`/`disputed`
-  signal rendering ship with Tia's feed/identity redesign (#12).
+  signal rendering ship with the feed/identity redesign (#12).
 - [ ] **14.10** **`is_claim_verified` per-page "✓ Verified Operator"
   badge pending #12.** Verified-search **ranking** is live (§1.6.1); the
   FE consuming `is_claim_verified` on search rows + cards to render the

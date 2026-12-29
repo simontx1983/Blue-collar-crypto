@@ -175,11 +175,11 @@ The comment then lists the findings (`file:line | severity | problem | fix`), wh
 
       Prose such as `Review: independent reviewer asked …` or `**Review response:**` is not a header. Don't start other comments with a header shape (e.g. `Review: independent · waiting …`): they block like a malformed review.
   - **One `independent` approval is the rule, in every repo** (R18). A change to sign-in, wallets, money, private member data or security needs a second approving reviewer under a different name: an `independent` or a `security` review. Architecture and QA reviews are extra.
-    - The check asks for the second one by itself when a bcc-frontend PR touches a risky path (`FRONTEND_RISKY_PATHS` in the script), or when that PR's file list can't be read.
-    - Everywhere else, including a backend PR, the coordinator passes `--two-reviews`.
+    - The check asks for the second one by itself, in every repo, when the PR touches a risky path (`RISKY_PATHS` in the script), or when its file list can't be read.
+    - For a risky change outside those paths, the coordinator passes `--two-reviews`.
     - A dependency update gets one review; the coordinator passes `--two-reviews` for one that changes sign-in, such as a next-auth update.
   - **The check reads the implementer from the Handoff section's `**Implementer:**` list item.** It must appear once, and not as the template placeholder.
-  - **It can't tell whether a change is high-risk.** The owner's approval for those is still checked by hand ("Approval gates"), and so is the need for a second review outside the listed frontend paths.
+  - **It can't tell whether a change is high-risk.** The owner's approval for those is still checked by hand ("Approval gates"), and so is the need for a second review outside the listed paths.
 
 ## Handing off (either direction)
 
