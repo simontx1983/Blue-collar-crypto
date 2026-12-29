@@ -40,7 +40,7 @@ These are the backend architecture rules. Until this page they were written down
 4. **No queries in templates.** There are no templates anyway: PHP renders no UI.
 5. **Generation-counter cache invalidation.** Write paths bump a generation counter, and read paths key their cache by it. Never "delete the cache key and hope".
 
-`bash scripts/arch-guardrails.sh bcc-trust` enforces these in bcc-trust CI. Use the `new-repository` skill (Claude) or copy an existing repository (Codex) when you add a repository class.
+`bash scripts/arch-guardrails.sh bcc-trust` enforces these in bcc-trust CI. Use the `new-repository` skill, or copy an existing repository, when you add a repository class.
 
 ## Fail-closed reads (the most important rule)
 
@@ -66,7 +66,7 @@ These are the backend architecture rules. Until this page they were written down
 | A moderation or caution list | use the last-known-good list |
 | A suspension check | "unknown", which is never cached or acted on |
 
-**wpdb and WordPress traps behind this doctrine** (full list in [CONVENTIONS.md](CONVENTIONS.md) "Traps"):
+**wpdb and WordPress traps behind this doctrine** (full list in [TRAPS.md](TRAPS.md)):
 - `get_col()` never returns `null`.
 - `get_row(null)` ignores `last_result`.
 - `query()` returns `0` for successful DDL.

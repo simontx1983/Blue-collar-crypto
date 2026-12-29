@@ -5,7 +5,7 @@ description: How to act on review findings on a BCC pull request. Use when a rev
 
 # Acting on review findings
 
-This file is the single source for every agent: Claude Code loads it as a skill, and Codex reads it through `AGENTS.md`.
+This file is the single source for every agent. Claude Code loads it as a skill.
 
 **Rule: check each finding against the code before you change anything.** Reviewers are peers and can be wrong; so can you. Agreeing without checking is as risky as dismissing without checking.
 
