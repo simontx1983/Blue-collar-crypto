@@ -7125,11 +7125,11 @@ Upload a cover photo. Wraps `PeepSoUser::move_cover_file` (resize + write + meta
 
 #### `DELETE /bcc/v1/me/profile/cover`
 
-Remove the cover photo. Idempotent.
+Remove the cover photo. Idempotent: removing a cover that isn't there is a success. *(v1.NEXT)* A removal that did not happen is an error, not a success.
 
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized 401`.
 - **Response 200:** full updated **User view-model** (§3.1, own variant).
-- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429) · `bcc_peepso_unavailable` (503) · `bcc_internal_error` (500, only if the post-delete view-model load fails)
+- **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429) · `bcc_peepso_unavailable` (503) · `bcc_internal_error` (500: *(v1.NEXT)* the cover could not be removed, "Could not remove cover photo. Please try again."; or the post-delete view-model load fails)
 - **Rate limit:** the shared bucket for own writes (§1.4.4) *(v1.333)*
 - **Mapping:** `MyProfileEndpoint::deleteCover` (route `MyProfileEndpoint.php:136`, DELETABLE) → `PeepSoUser::delete_cover_photo()`. FE `profile-endpoints.ts:deleteCover`.
 
@@ -11026,6 +11026,11 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change, no change of shape — a cover photo that could not be removed is an error
+
+- **`DELETE /me/profile/cover`:** answers `bcc_internal_error` (500) when a file of the cover is still there or the removal failed. It used to answer 200. `DELETE /me/profile/avatar` has done the same since v1.353.
+- **Unchanged:** nothing to remove is a success, and the answer is the full User view-model.
 
 ### v1.358 — 2026-12-28 — changed meaning, same shape — when the collections panel may say "nothing found"
 
