@@ -18,7 +18,7 @@ Below, `R` is `simontx1983/<repo>` and `N` is the PR number.
 | High | sign-in, wallets, private data, permissions, scoring, bcc-core, timed jobs | in a group of its own area only |
 | Critical | deletes or changes stored data or tables; secrets; CI and deploy | alone, with the owner's yes and a written way back |
 
-- A path in `RISKY_PATHS` (`scripts/review-record-check.php`) is High or above. The reviewer can raise a class, never lower it. In doubt, the higher one counts.
+- A path in `RISKY_PATHS` (`scripts/review-record-check.php`) is High or above. The implementer writes the class into the Handoff, with a word on why; the reviewer confirms or raises it, never lowers it. The path list doesn't know scoring, timed jobs or most of bcc-core, so those need that look. In doubt, the higher one counts.
 - The class decides how a PR goes in. It never replaces an approval or a review.
 
 ## The gate, for every PR
@@ -42,9 +42,10 @@ Below, `R` is `simontx1983/<repo>` and `N` is the PR number.
    - A PR that changes only documents owes no scan report. There `scan_report=no` may be the one thing missing.
 5. **Reviews:** `php scripts/review-record-check.php <repo> N` must print **PASS**; exit 1 or 2 means don't merge. It prints the merge command.
    - Pass `--two-reviews` for a change to sign-in, wallets, money, private member data or security outside the listed paths. If in doubt, pass it.
-   - Such a change needs a **security** review at the current head as its second one, or the owner's sign-off. The script counts reviewers and doesn't ask for that kind: read the comments yourself.
+   - Such a change needs a **security** review at the current head as its second one, or the owner's explicit sign-off. The script counts reviewers and doesn't ask for that kind: read the comments yourself.
+   - Any other REST, on-chain writer, cron or user-input change has one review, and that review says what it found on input, permissions, throttling and what the answer reveals. Read it, and stop if that is missing.
 6. **CI against current `main`:** `base_is_main=yes` in step 4. If not, close and reopen the PR at once (`gh pr close N -R R`, `gh pr reopen N -R R`).
-   - That is allowed only to refresh CI; closing a PR for real needs the owner's approval (HANDOFF.md gate 4).
+   - That is allowed only to refresh CI (owner ruling, 2026-12-15); closing a PR for real needs the owner's approval (HANDOFF.md gate 4).
    - Re-running a job doesn't help against an old `main`: GitHub tests the old merge again. It is right when the base is current and a job hangs or dies on GitHub's machine: cancel the run and re-run only the failed job.
 
 **A Dependabot PR** has no sections of ours. Add to its body a `## CROSS-CODEBASE SCAN REPORT` (N/A, with the changed files) and a `## Handoff` with `- **Implementer:** Dependabot (GitHub)`. Its rules are in CONVENTIONS.md §5.
@@ -63,7 +64,7 @@ A group branch starts at the newest `main` and merges approved heads **unchanged
    ```bash
    (
      stop() { echo "STOP: $*"; exit 1; }
-     c=$(git rev-parse origin/main); n=0; php=0; tmp=$(mktemp)
+     HEADS=$(echo $HEADS); c=$(git rev-parse origin/main); n=0; php=0; tmp=$(mktemp)
      [ -n "$HEADS" ] && [ "$(git merge-base "$c" "$G")" = "$c" ] || stop "no HEADS, or the group is not on the newest main"
      # 1. merging the approved heads again gives exactly the group's files
      for h in $HEADS; do n=$((n+1))
@@ -87,7 +88,7 @@ A group branch starts at the newest `main` and merges approved heads **unchanged
    )
    ```
 
-4. **One PR for the group:** its members with their heads, a scan report ("only the members' code"), a Handoff, and the way back. It gets **one narrow review, two when the record check asks for two**, by people who didn't build it: step 3 passes, and `git show --remerge-diff <merge>` shows no change for any merge. The record check applies to it as to any PR.
+4. **One PR for the group:** its members with their heads, a scan report ("only the members' code"), a Handoff, and the way back. It gets **one narrow review, or two when any member needed two** (then pass `--two-reviews`, and the second is a security review if a member's was), by people who didn't build it: step 3 passes, and `git show --remerge-diff <merge>` shows no change for any merge. The record check applies to it as to any PR.
 5. **Its full run** on current `main` counts for the group only, not for the members one by one. Red, and the test doesn't point to a member within 15 minutes: halve the group and run both halves.
    - **High risk:** the run also covers every area that uses the changed one. For bcc-core that means the full tests of bcc-trust and bcc-search against the group's bcc-core, before the merge; name those runs in the group's PR.
 6. **Its contract PRs** are numbered and approved beforehand, each with the one before it merged in. Their fresh run starts only after the group's merge: before it, contract parity can be red, because it also fails on an endpoint that isn't on the plugin's `main` yet. They go in one after the other, each with its own run, and nothing else merges into the umbrella until they are in.
@@ -115,9 +116,10 @@ Once a day, when plugin PRs wait, all of them are put on today's `main` as one t
 
 - **Plugins:** `main` CI, then the staging `Deploy` (`gh run list -R R --branch main --limit 4`), then ops watches the staging logs: **15 minutes for bcc-trust, 10 for bcc-core and bcc-search**, never shorter.
   - Every error must belong to one deployed version, so the next PR may **land** on staging only after the watch. bcc-core and bcc-search land 2 to 3 minutes after the merge: merge only after the watch. bcc-trust took 13 to 19 minutes (December 2026): merge at the earliest when 8 minutes of the watch are left. Once a trust landing takes less than 13 minutes, merge only after the watch there too.
+  - Nothing overlaps with a Critical PR: before and after it, the watch runs to its end before the next merge.
   - The watch counts only if the log has at least one line from after the deploy. If not, keep waiting.
   - Never merge before the last one's `Deploy` has finished: a new merge cancels the running CI on `main`, and with it the deploy.
-  - An error in the log stops the line. Take the PR or group back first, then look for the cause.
+  - An error in the log stops the line. If the next one is already merged, cancel its CI run on `main` first: the staging deploy follows only a successful run. Then take the faulty PR or group back; the next one reaches staging together with that. Look for the cause after it.
   - Production is a separate `workflow_dispatch`, and only the owner approves it (HANDOFF.md gate 1).
 - **bcc-frontend:** the merge deploys to production. Hold the next one until the deployment succeeded and the key routes load.
 - **Umbrella:** fast-forward the shared checkout (CONVENTIONS.md §8), only when it is on `main`, clean and without local commits.
