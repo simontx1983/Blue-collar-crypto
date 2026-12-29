@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.356 · 2026-12-28 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.358 · 2026-12-28 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -7367,6 +7367,28 @@ Reports filed during that window still queue for moderators.
 See §4.32.16 for the full reportability rules and §4.32.11 for the `can_report`
 capability that must agree with this route.
 
+#### `POST /bcc/v1/me/feedback`
+
+*(v1.357)* What a signed-in member tells the BCC team from the feedback form. The team reads it in wp-admin (BCC Moderation → Feedback) and gets it by email, without the member's name. No other member ever sees it, and no route reads it back.
+
+- **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401. A suspended or banned member is refused like on every other write: `bcc_forbidden` 403, `error.data.reason_code: "account_suspended"`.
+- **Body (JSON):**
+  - `kind` (**required**, ∈ `good | bad | ugly | idea`)
+  - `message` (**required**, 1 to 2,000 characters)
+  - `follow_up` (optional, ≤ 500 characters or `null`): the answer to the form's second question
+  - `may_message` (optional, default `false`): may the team message the member about it? Only a JSON `true` is a yes
+  - `client_key` (**required**, a UUID): made by the form once per message. A new one as soon as the member changes anything
+  - `context` (optional object): `path`, `device` (`phone | tablet | computer`), `browser` (`chrome | safari | firefox | edge | opera | samsung`), `browser_version`, `window_width`, `window_height` (whole numbers), `theme` (`light | dark`), `site_version` (the website's commit id). Each may be `null` or missing. **A value the server doesn't know is stored as "unknown" and never refuses the message.**
+- **How characters are counted:** Unicode characters, after line ends are made one character each, control characters are taken out and blanks at both ends are cut. An emoji counts as one or more, never more than JavaScript's `length`, so a text a browser finds short enough is short enough here.
+- **What is kept of `path`:** everything after `?` or `#` is cut. The address is stored only for pages that belong to no person: the home page, Explore and its lists, `/v/{name}`, `/p/{name}`, `/c/{name}` (nothing after the name), the guides and the information pages. For profiles, posts, articles, communities, messages, disputes, a member's own pages, members, notifications, search, topics and Watching only the kind of page is stored. Any other address is "other", without the address.
+- **Also stored:** the account, the time, and whether the member ran a validator page then. Window sizes are rounded to 10 pixels and `site_version` is cut to 12 characters. Not stored: IP address, location, wallets, email address, the browser's full name string.
+- **How long:** 12 months, or until the account is deleted.
+- **Response 201:** `{ "data": { "received": true } }`, sent once the message is saved. Whether the email goes out changes nothing in the answer.
+- **Repeats:** the same member and `client_key` again answers the same 201. The first text stays, nothing is sent twice, and it takes nothing from the two limits below.
+- **Errors:** `bcc_unauthorized` 401 · `bcc_forbidden` 403 (above) · `bcc_invalid_request` 400 (kind, message, `follow_up` or `client_key`; the answer never repeats the text) · `bcc_rate_limited` 429 with `error.data.reason_code`: `feedback_too_fast` (3 in 10 minutes; also the limit all own writes share) or `feedback_daily_limit` (10 in 24 hours) · `bcc_unavailable` 503 (not saved; the same `client_key` may be sent again)
+- **Cache:** `Cache-Control: no-store`
+- **Mapping:** `MyFeedbackEndpoint::create` → `FeedbackService::submit` → `FeedbackRepository`; the mail goes through the background job `bcc_feedback_mail` (`FeedbackMailer`).
+
 #### `POST /bcc/v1/report-user`
 
 Report another **member** (distinct from `POST /me/reports`, which reports a `feed_item`). Member-report → wp-admin "User Reports" moderation tab → admin "penalize" applies a trust-score deduction (`bcc.trust.admin_report_penalty`). This is the BCC trust-engine member-report path; it is independent of PeepSo's native flag-only profile report. Registered in `DisputeController` (`bcc/v1` namespace). **Implemented + admin-wired; the headless frontend does not yet surface a "report member" button — V1.5 frontend work.**
@@ -8230,7 +8252,7 @@ Endpoints live in `CollectionStancesEndpoint`. The join action is NOT here — t
 
 #### `GET /bcc/v1/me/collection-stances/panel`
 
-Every collection the viewer's linked wallets hold, with the state that picks the button pair. Sources are the stored holdings index for EVM/Solana and, for Cosmos, a bounded LCD `tokens{owner}` walk over **verified collections only** — no marketplace and no third-party indexer (the undocumented Stargaze marketplace rollup this line used to describe was removed in bcc-trust #257). Collections the operator hid (DENY rule) or the community soft-hid never appear (a viewer who flagged a soft-hidden collection still sees their own row so they can retract).
+The collections found in the viewer's linked wallets, with the state that picks the button pair. Sources are the stored holdings index for EVM and, for Cosmos, a bounded LCD `tokens{owner}` walk over **verified collections only** — no marketplace and no third-party indexer (the undocumented Stargaze marketplace rollup this line used to describe was removed in bcc-trust #257). **Solana is not calculated** (v1.358): a stored Solana row names one NFT and no collection, so no Solana item appears. Collections the operator hid (DENY rule) or the community soft-hid never appear (a viewer who flagged a soft-hidden collection still sees their own row so they can retract).
 
 - **Auth:** required.
 - **Response 200 data shape:**
@@ -8256,10 +8278,17 @@ Every collection the viewer's linked wallets hold, with the state that picks the
   | value | meaning |
   |---|---|
   | `complete` | every required source finished; an empty `items` **is** trustworthy |
-  | `partial` | at least one source did not finish; absence proves nothing |
+  | `partial` | at least one source did not finish or cannot say what is missing; absence proves nothing |
   | `unavailable` | no trustworthy determination was possible at all |
 
-  **Only `complete` + `items: []` may be read as "this member holds no detected verified collections."** `partial` and `unavailable` with an empty `items` must NOT be rendered as zero holdings, and positive `items` are still returned and displayed when the overall result is `partial` (a walk can fail *after* resolving real rows). An unavailable Cosmos lookup never erases EVM/Solana results.
+  What each source can say (v1.358):
+
+  - **EVM index:** it records transfers from the moment it runs, so it proves what a wallet holds and never that a wallet holds nothing. A wallet without a stored row makes the answer `partial`, and `items: []` is never `complete` when an EVM wallet is linked.
+  - **Solana:** a linked Solana wallet makes the answer `partial`.
+  - **Cosmos:** a finished walk is proof, an unfinished one is not.
+  - **The wallet list or a wallet's chain could not be read:** that source failed. `unavailable` when nothing else answered.
+
+  **Only `complete` + `items: []` may be read as "this member holds no detected verified collections."** `partial` and `unavailable` with an empty `items` must NOT be rendered as zero holdings, and positive `items` are still returned and displayed when the overall result is `partial` (a walk can fail *after* resolving real rows). An unavailable Cosmos lookup never erases EVM results.
 
   The field is **optional and never null** — `null` would reintroduce the ambiguity it exists to remove. Its **absence** means only that an older backend is deployed (a deployment fact, not a holdings state), so either deployment order is safe. `items` is unchanged field-for-field.
 - **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429.
@@ -8269,12 +8298,12 @@ Every collection the viewer's linked wallets hold, with the state that picks the
 
 #### `POST /bcc/v1/me/collection-stances`
 
-Set or switch the viewer's stance. Holder-gated: primary evidence is the same sources the panel rendered from; falls back to a live `ownsAny` check for holdings fresher than the caches. Switching stance resets the go-live-notified stamp.
+Set or switch the viewer's stance. Holder-gated: primary evidence is the same sources the panel rendered from; falls back to a live `ownsAny` check for holdings fresher than the caches. On Solana, which the panel does not calculate, the answer is always `bcc_unavailable` (v1.358). Switching stance resets the go-live-notified stamp.
 
 - **Auth:** required.
 - **Body:** `chain_id` (**required**, int) · `contract_address` (**required**) · `stance` (**required**, `waitlist` | `spam`)
 - **Response 200:** `{ "chain_id": 8, "contract_address": "cosmos1…", "stance": "waitlist" }`
-- **Errors:** `bcc_invalid_request` 400 · `bcc_nft_not_owned` 403 (linked wallets don't hold it) · `bcc_unavailable` 503 (holdings unverifiable — retryable) · `bcc_rate_limited` 429 · `bcc_unauthorized` 401.
+- **Errors:** `bcc_invalid_request` 400 · `bcc_nft_not_owned` 403 (linked wallets don't hold it) · `bcc_unavailable` 503 (holdings unverifiable: worth a retry, except on Solana, where the answer is always this one (v1.358)) · `bcc_rate_limited` 429 · `bcc_unauthorized` 401.
 - **Rate limit:** 10 / 60s / user (`collection_stance_set`, shared with DELETE).
 - **Mapping:** `CollectionStancesEndpoint::postStance` → `CollectionStanceService::setStance` → `CollectionSignalRepository::setStance`.
 
@@ -11007,6 +11036,18 @@ Ships with bcc-trust. No new route, field or error code.
 - **`GET /me/profile/fields`** (V2 Phase 2.5) leaves the bio (`description`) out.
 - **`PATCH /me/profile/fields/{key}`** and **`…/{key}/visibility`** answer `bcc_not_found` for it.
 - **Unchanged:** `PATCH /me/profile` edits the bio, `show_about_on_profile` on `PATCH /me/profile-prefs` shows or hides it.
+
+### v1.358 — 2026-12-28 — changed meaning, same shape — when the collections panel may say "nothing found"
+
+- **§4.31 `GET /me/collection-stances/panel`, `holdings_status`:** `complete` with `items: []` is sent only when every linked wallet was really looked at. A wallet on an indexed chain without a stored row, a linked Solana wallet, or an indexed chain whose rows are all hidden makes it `partial`. A wallet list that could not be read makes it `unavailable`. The three values are unchanged.
+- **Solana is not calculated** in the panel: no Solana items are sent, and `POST /me/collection-stances` answers `bcc_unavailable` (503) for Solana. `DELETE` is unchanged.
+- **Clients:** nothing to change. `partial` already has its own texts.
+
+### v1.357 — 2026-12-28 — new route — members tell the team what they think
+
+- **`POST /bcc/v1/me/feedback`** (§4): signed-in members send one of four kinds, a text, an optional second answer, and whether the team may message them about it. Answer `201 { "received": true }`.
+- **`error.data.reason_code`** on its 429 is `feedback_too_fast` or `feedback_daily_limit`.
+- **Clients:** additive. The website's form uses it.
 
 ### v1.356 — 2026-12-28 — new error answer — an unblock that failed says so
 
