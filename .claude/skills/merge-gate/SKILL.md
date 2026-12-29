@@ -5,7 +5,7 @@ description: The procedure for merging a BCC pull request in any of the five rep
 
 # Merging a pull request (coordinator)
 
-This file is the single source for every agent: Claude Code loads it as a skill, and Codex reads it through `AGENTS.md`. **Only ops merges**, or whoever the owner names when no ops session is open ([HANDOFF.md](../../../docs/ai/HANDOFF.md) "Who merges"); steps below that say "the coordinator" are that role's. The rules live in HANDOFF.md ("Approval gates", "Review format") and [CONVENTIONS.md](../../../docs/ai/CONVENTIONS.md) §3, §5 and §6. This file is the procedure. Stop at the first step that fails, and report it.
+This file is the single source for every agent. Claude Code loads it as a skill. **Only ops merges**, or whoever the owner names when no ops session is open ([HANDOFF.md](../../../docs/ai/HANDOFF.md) "Who merges"); steps below that say "the coordinator" are that role's. The rules live in HANDOFF.md ("Approval gates", "Review format") and [CONVENTIONS.md](../../../docs/ai/CONVENTIONS.md) §3, §5 and §6. This file is the procedure. Stop at the first step that fails, and report it.
 
 Below, `R` is `simontx1983/<repo>` and `N` is the PR number.
 

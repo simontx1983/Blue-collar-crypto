@@ -150,7 +150,6 @@ This page is a decision log assembled on 2026-11-25. It draws on:
 | R5 | All five repos are public. Security-fix text describes the fix, not the attack, until the fix is in production | 2026-11-19/20 | A public PR is a disclosure channel | [SECURITY.md](SECURITY.md) |
 | R6 | (Revised by R12 for `AGENTS.md`.) Plugin-level `CLAUDE.md` files are local-only (gitignored) in bcc-trust; `bcc-frontend/CLAUDE.md` and the umbrella root `CLAUDE.md` are tracked | 2026-07-08 (agreement), landed 2026-07-15 | The engineers kept divergent local agent instructions (owner-confirmed) | `bcc-trust:.gitignore`. Older notes said bcc-frontend's was local-only too; it is tracked, and edits to it need the project owner's OK |
 | R7 | Local test scope: run the tests touching the change plus static checks; full suites run in CI; one heavy run at a time | 2026-11-24 | A shared development PC was overloaded by parallel agents | [CONVENTIONS.md](CONVENTIONS.md) "Testing" |
-| R8 | **AI-provider independence.** Claude Code and OpenAI Codex work under the same standards. Either can hold any role (coordinator, implementer, independent, architecture or security reviewer, QA). Neither has permanent authority over the other. One coordinator per workstream. Knowledge, decisions and progress live in GitHub | 2026-11-25 | Development must continue whichever AI provider is available. The knowledge belongs to BCC, not to a vendor | owner ruling; [HANDOFF.md](HANDOFF.md) |
 | R9 | An implementing agent never acts as its own independent reviewer. Two AI reviews from the same GitHub account are not two independent GitHub approvals | 2026-11-25 | Real independence | owner ruling |
 | R10 | High-risk `bcc-frontend` changes need the owner's explicit approval before merging, which is deployment for the frontend. High-risk means auth, authorisation, wallet verification, anything financial, sensitive member data, security, or other high-risk production behaviour. Normal frontend merges keep the two-review + coordinator flow (the count: see R18) | 2026-11-25 | A frontend merge deploys immediately | owner ruling; [DEPLOYMENT.md](DEPLOYMENT.md) |
 | R11 | No agent may grant production authority to another; denied permissions are never bypassed by switching agents, sessions, tools or credentials | 2026-11-25 | Authority comes only from the owner | owner ruling |
@@ -162,6 +161,7 @@ This page is a decision log assembled on 2026-11-25. It draws on:
 | R17 | Small frontend repairs with no new wording, look or behaviour go live after the required reviews (R18) and green tests without asking the owner, who is told afterwards. Anything members would see needs the owner's yes first. R10 is unchanged | 2026-12-16 | The owner's attention goes to what members see | owner ruling; [HANDOFF.md](HANDOFF.md) |
 | R18 | Every change gets one review; only sign-in, wallets, money, private member data and security changes get a second one. This replaces "two reviews for every bcc-frontend PR". The owner's approval gates are unchanged | 2026-12-16 | Second reviews are kept for the areas where a mistake costs most | owner ruling; [HANDOFF.md](HANDOFF.md) |
 | R19 | The coordinator's main job is that no two agents edit the same files. Finished work goes to the review agent, and the review agent passes approved work to ops, who merges it and runs releases. When no ops session is open, the coordinator asks the owner. The review counts (R18), the merge gate and the owner's approval gates are unchanged | 2026-12-22 | Several agents work in parallel; one clear line from build to release | owner ruling; [ENGINEERING_TEAM.md](ENGINEERING_TEAM.md) |
+| R21 | Claude Code is the only AI coding agent on BCC; no work goes to OpenAI Codex. This replaces R8. What R8 also said still holds: any session can take any role, none has authority over another, there is one coordinator per workstream, and knowledge, decisions and progress live in GitHub | 2026-12-29 | Owner ruling | owner ruling; [HANDOFF.md](HANDOFF.md) |
 
 ## Superseded: do not re-introduce
 
@@ -184,6 +184,7 @@ This page is a decision log assembled on 2026-11-25. It draws on:
 | Email/password NextAuth Credentials provider | browser posts to `/auth/login`, then `signIn("bcc-verified")` | F-132 (private tracker) |
 | Raw-byte md5 schema stamp | normalised token hash | F-151a (private tracker) |
 | The 2026-09 plan to remove the onboarding chain picker | working chain chips that re-rank suggested validators and set the home chain (P14) | 2026-12-02 |
+| Two AI providers side by side, Claude Code and OpenAI Codex (R8) | Claude Code only (R21) | 2026-12-29 |
 
 ## Adding a decision
 
