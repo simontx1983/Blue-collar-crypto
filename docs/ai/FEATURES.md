@@ -152,7 +152,7 @@ Formulas live in code and docs; point to them, don't re-derive them.
 **Votes.**
 - Only Trusted and Elite members can downvote.
 - Contribution alone cannot reach Trusted.
-- Vote weight matures with account age.
+- Vote weight matures with account age, and so does what a vouch or a back adds (90 days, the same curve).
 
 **Attestations** [VERIFIED; contract §4.20]:
 
@@ -164,6 +164,7 @@ Formulas live in code and docs; point to them, don't re-derive them.
 
 - `endorse` is legacy wire naming for vouch [HISTORICAL table dropped].
 - Caution and Risky members cannot attest.
+- While a giver is suspended or banned, their vouches and backs don't count for the score or for Elite. Their reviews do.
 - [DISCREPANCY] §4.20's "not yet shipped" banner is stale: `MeAttestationsEndpoint` and `EntityAttestationsEndpoint` exist.
 
 **Anti-inflation** (constitution §J.4):

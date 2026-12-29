@@ -89,6 +89,7 @@ This page is a decision log assembled on 2026-11-25. It draws on:
 | T9 | Do not tune trust and rank constants until real distributions exist | 2026-07-31 | Cold start | owner ruling |
 | T10 | A downvote needs at least 3 points earned on BCC; points from wallets don't count towards them. The number can change without a release. This adds to T4 | 2026-12-23 | Owner's rationale not recorded. Team's reason: a downvote should come from somebody other members already trust | owner ruling. [PLANNED] |
 | T11 | Members vote on disputes from the start, and voters need the same 3 points. Staff confirm or change every result before it takes effect, and decide when too few members voted. This changes T7, where the vote alone decides. Nobody on the staff decides a dispute they are part of | 2026-12-23 | Owner's rationale not recorded | owner ruling, except the last sentence, which is the coordinator's decision, told to the owner. [PLANNED] |
+| T12 | A vouch or a back from a new account starts small and grows over 90 days, on the curve reviews use. While its giver is suspended or banned it counts neither for the score nor for Elite; afterwards it counts again. An exception to T5 and T9, which stay as they are for everything else | 2026-12-28 | Owner's rationale not recorded. Team's reason: a vouch and a review from the same account now weigh in the same way | owner ruling; contract §4.20 |
 
 ## Privacy and safety
 

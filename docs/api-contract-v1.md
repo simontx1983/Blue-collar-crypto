@@ -6336,7 +6336,7 @@ Read the attestation roster for an entity.
   Self-only views (e.g. an operator querying their own
   attestation surface) MAY include the weights — that's a future
   endpoint, not in V1 scope.
-- **Attestor visibility (v1.150, F-356):** an item is **omitted** when the viewer may not see its attestor's profile — the profile gate (`ProfileAccess::canViewProfile`: the attestor's profile privacy level for this viewer, and suspension; the attestor and admins always pass). So an anonymous visitor never gets the handle, name, avatar or score of an attestor whose profile is private to signed-out viewers. **Display only:** `summary` counts and every score still include every attestation. `hide_from_search` does **not** hide an attestor here (it hides a member from search and the directory). No shape change; a page may hold fewer items than `per_page`. The profile vouch line's `top_vouchers` (§4.4) applies the same rule.
+- **Attestor visibility (v1.150, F-356):** an item is **omitted** when the viewer may not see its attestor's profile — the profile gate (`ProfileAccess::canViewProfile`: the attestor's profile privacy level for this viewer, and suspension; the attestor and admins always pass). So an anonymous visitor never gets the handle, name, avatar or score of an attestor whose profile is private to signed-out viewers. **Display only:** being left out here changes neither the `summary` counts nor a score. *(v1.NEXT)* One group of attestors is different: while an attestor's account is suspended or banned, their vouches and backs count neither in `summary` nor for the score or Elite, and they count again afterwards. `pagination` still goes by every active attestation. `hide_from_search` does **not** hide an attestor here (it hides a member from search and the directory). No shape change; a page may hold fewer items than `per_page`. The profile vouch line's `top_vouchers` (§4.4) applies the same rule.
 - **Member target privacy (v1.168):** for `target_kind=user_profile` (where `target_id` is the user id) the roster is a read about that member, so it answers to the member's profile like every `/users/:handle/*` route. If their `profile_visibility` does not admit this viewer, or the account is suspended, the route answers `bcc_forbidden` **403** with `error.data.reason: "profile_private"` and no roster. The member and admins always pass. Card kinds are pages, not members, so this profile gate does not apply to them; the secret-page rule below does. The attestor rule above still applies to each row.
 - **SECRET pages** *(since v1.178)*: for the three card kinds, a page that is secret (`peepso_page_privacy = 2`) and that the viewer may not see (author, site admins, members and invitees may; see `GET /cards/:type/:id`) answers the roster of a target nobody has vouched for: `items: []`, zero `summary` counts, `total_pages: 0`, `has_more: false`, with the requested `page` and `per_page`. That is exactly what a page that does not exist answers, so the response never shows the page is there.
 - **Errors:** `bcc_invalid_request` 400 (bad `target_kind`, `target_id`, `kind` or `sort`) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` (v1.168, `user_profile` only; see above)
@@ -10997,6 +10997,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change, no change of shape — a vouch grows with its giver's account
+
+Ships with bcc-trust. No new route, field or error code.
+
+- **Growth:** what a vouch or a back adds to a score follows the age of its giver's account: a small part on the first day, all of it from day 90, on the same curve as a review. It grows by itself, with the nightly recalculation. A giver whose joining day is unknown counts as new.
+- **Suspended or banned givers:** while it lasts, their vouches and backs count neither for the score nor for Elite. The score is worked out again soon after the start and the end. Their reviews stay visible and count as before.
+- **`vouch_count` and `stand_behind_count` in `summary` (§4.20), `endorsement_count` with `sort=endorsements`, and `endorsements_received`** count the same vouches as the score, so they leave out those givers too. `pagination` in §4.20 and `divergence_state` still go by every active attestation.
+- **Clients:** nothing to change.
 
 ### v1.356 — 2026-12-28 — new error answer — an unblock that failed says so
 
