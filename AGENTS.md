@@ -1,6 +1,6 @@
 # AGENTS.md: Blue Collar Crypto
 
-These instructions are for any AI coding agent working here (OpenAI Codex, Claude Code, or others). Claude Code reads [`CLAUDE.md`](CLAUDE.md), which points at the same rules. Keep this file short: the detail lives in [`docs/ai/`](docs/ai/README.md), so load it only when it is relevant.
+These instructions are for any AI coding agent working here (today Claude Code). Claude Code reads [`CLAUDE.md`](CLAUDE.md), which points at the same rules. Keep this file short: the detail lives in [`docs/ai/`](docs/ai/README.md), so load it only when it is relevant.
 
 ## What this is
 
@@ -24,7 +24,7 @@ These docs are canonical on GitHub at <https://github.com/simontx1983/Blue-colla
 
 1. [`docs/ai/README.md`](docs/ai/README.md): the index and reading order.
 2. [`docs/ai/HANDOFF.md`](docs/ai/HANDOFF.md): roles, approval gates, and how to start, hand off and pick up work.
-3. [`docs/ai/CONVENTIONS.md`](docs/ai/CONVENTIONS.md): coding rules, git/PR rules, tests, traps.
+3. [`docs/ai/CONVENTIONS.md`](docs/ai/CONVENTIONS.md): coding rules, git/PR rules, tests. Known pitfalls: [`docs/ai/TRAPS.md`](docs/ai/TRAPS.md).
 4. [`docs/ai/CURRENT_STATE.md`](docs/ai/CURRENT_STATE.md): what's in flight. Don't collide with it.
 5. [`.claude/skills/ast-grep/SKILL.md`](.claude/skills/ast-grep/SKILL.md): structural code search (hooks, REST routes, `$wpdb` and `fetch` call shapes) with `ast-grep`, for any agent. It also says when to use the LSP (Claude Code only) or plain `rg` instead.
 6. When you hit a failing test, red CI or unexpected behaviour: [`.claude/skills/systematic-debugging/SKILL.md`](.claude/skills/systematic-debugging/SKILL.md), root cause before fix.
@@ -60,7 +60,7 @@ These docs are canonical on GitHub at <https://github.com/simontx1983/Blue-colla
 7. **Contract changes.**
    - A REST response change updates the PHP builder, the contract (as `v1.NEXT`) and `bcc-frontend/src/lib/api/types.ts` together.
    - A PR that adds a route merges immediately before its contract PR.
-8. **Git.** Never force-push a pushed branch; never skip hooks; never `gh pr merge --admin` or change branch protection; no closing keywords in commit messages (write "Relates to #N"); never delete `*/dev-*` branches; quote SHAs only from printed output. Claude Code enforces the bypass rules with a hook; Codex follows them by convention.
+8. **Git.** Never force-push a pushed branch; never skip hooks; never `gh pr merge --admin` or change branch protection; no closing keywords in commit messages (write "Relates to #N"); never delete `*/dev-*` branches; quote SHAs only from printed output. Claude Code enforces the bypass rules with a hook; an agent without hooks follows them by convention.
 9. **Product principles.** Never about price. No streak or nudge copy. No public verification, claim or join dates. Never show wallet addresses to other users. See [PROJECT.md](docs/ai/PROJECT.md) and [DECISIONS.md](docs/ai/DECISIONS.md), and don't reverse a decision without the owner.
 
 ## Checks to run before pushing
@@ -79,7 +79,7 @@ The development PC is shared, so run only the checks that touch your change, **o
 
 The plugins commit `vendor/` built without dev tools, so a local `composer install` for tests dirties tracked `vendor/composer/*` files. Restore them before committing with `git checkout -- vendor && git clean -fd vendor`, and never run `composer dump-autoload` ([CONVENTIONS.md §7](docs/ai/CONVENTIONS.md#7-testing)).
 
-Codex gets no automatic hooks, so also check that you have not edited `vendor/`, `node_modules/`, lock files or `.env*`.
+An agent without hooks also checks that it has not edited `vendor/`, `node_modules/`, lock files or `.env*`.
 
 ## Handing off
 
