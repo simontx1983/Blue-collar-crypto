@@ -5589,6 +5589,8 @@ All self-edit endpoints under `/bcc/v1/me/*` operate on `get_current_user_id()` 
 
 Schema + values + per-field visibility for the admin-configured PeepSo profile-fields catalogue.
 
+*(v1.NEXT)* The bio (PeepSo's `description` field) is not in the list, and neither `PATCH` route below takes it (`bcc_not_found`). It is edited by `PATCH /me/profile`, and one switch decides who sees it: `show_about_on_profile` on `PATCH /me/profile-prefs`. `stats` are PeepSo's own and still count it.
+
 - **Auth:** Bearer (required, self-only)
 - **Response 200 data shape:**
   ```json
@@ -10997,6 +10999,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-28 — one field less in a list — the bio has one switch for who sees it
+
+Ships with bcc-trust. No new route, field or error code.
+
+- **`GET /me/profile/fields`** (V2 Phase 2.5) leaves the bio (`description`) out.
+- **`PATCH /me/profile/fields/{key}`** and **`…/{key}/visibility`** answer `bcc_not_found` for it.
+- **Unchanged:** `PATCH /me/profile` edits the bio, `show_about_on_profile` on `PATCH /me/profile-prefs` shows or hides it.
 
 ### v1.356 — 2026-12-28 — new error answer — an unblock that failed says so
 
