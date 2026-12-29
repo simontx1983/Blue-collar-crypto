@@ -5308,6 +5308,8 @@ Push deliveries fan out via `PushDispatcher::enqueue` (5-minute debounce + count
 
 **Anti-noise rules (P1.E):** debounce + count aggregation at the queue boundary mean rapid-fire events on the same (recipient, event_type) become exactly one push ("3 new reviews on Blacksmith Node") rather than three buzzes. Tombstoned subscriptions (404/410 from the push service) are deleted on the next flush — no retry storms.
 
+**`url` *(v1.NEXT)*:** a path on the website. The push for `review` carries the same one as its bell's `link` (§4.10).
+
 **`notification_ids` (since v1.223, F-516).** A push body (`title`, `body`, `url`, …) may also carry `notification_ids`: the ids of the bell rows the push stands for, for the page it opens to mark read with `POST /me/notifications/mark-read` `{ "ids": [...] }`. The service worker holds no credentials, so it hands them to the page.
 - Every event a push aggregates adds the id of the bell row that same event wrote. It adds none when it wrote no bell row: the bell is off for this recipient, PeepSo suppressed it, the bell write failed, a later mention folded into an existing mention bell (v1.203's window), or the event has no bell at all (`dispute_outcome`).
 - An event whose actor is removed at send time takes its id with it. That happens when a block is made in either direction inside the 5-minute window, or when the block state can't be read.
@@ -11038,7 +11040,8 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
   - `bcc_divergence_state_warning`: `/me/reliability`, as §J.7 says for its push.
   - `bcc_claim_badge_removed`: the page the claim was for.
 - **Stored rows are covered too:** the link is made when the bell is read. A community or claimed page that is no longer published isn't linked.
-- **Unchanged:** the messages, every other type, and the push payloads.
+- **Push:** the `url` of a `review` push is now the path its bell has. It was the WordPress permalink of the page.
+- **Unchanged:** the messages, every other bell type, and the `url` of every other push.
 
 ### v1.358 — 2026-12-28 — changed meaning, same shape — when the collections panel may say "nothing found"
 
