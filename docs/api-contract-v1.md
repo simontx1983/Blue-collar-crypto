@@ -7486,6 +7486,18 @@ the gate.
   reverses the post's Rank contribution evidence
   (`bcc_post_deleted` → `RankEvidenceIngestor::reverse('post', post_id)`);
   an admin delete of another member's post is audit-logged.
+- **A review's card** *(v1.NEXT)*: stands for the whole review.
+  - The writer deletes it: the review is removed as with
+    `DELETE /me/reviews/:id` (score, text, feed post, comments, owner's
+    answer). When that fails, nothing is removed and the answer is
+    `bcc_unavailable`. Asking again answers `bcc_not_found`.
+  - A site admin deletes somebody else's: the review is hidden everywhere and
+    stops counting, exactly as with Hide in the reports list, and Restore
+    there brings it back. Open reports on it are closed as upheld. When
+    nobody reported it, a resolved report in the admin's name is added, so
+    that it stands in that list. Only admins see it.
+  - A review that a dispute or staff removed before: only the card goes, like
+    any other post.
 - **Kill switch:** option `bcc_post_delete_enabled` (default true) —
   false degrades every call to `bcc_feature_disabled` 403.
 - **Response 200:** `{ "data": { "ok": true, "feed_id": "feed_2210184" } }`
@@ -7495,7 +7507,9 @@ the gate.
   **or (v1.99) not owner, not
   admin, and the caller cannot see the post at all**; same "Post not
   found." body) · `bcc_forbidden` 403 (not owner, not admin, on a post
-  the caller can see) · `bcc_internal_error` 500 (trash failure)
+  the caller can see) · `bcc_internal_error` 500 (trash failure) ·
+  *(v1.NEXT)* `bcc_unavailable` 503 (a review that could not be read,
+  removed or hidden)
 - **Cache:** `Cache-Control: no-store`
 - **Mapping:** `PostsEndpoint::deleteFeedPost` → `PostsService::deletePost`.
 
@@ -10995,6 +11009,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change, no change of shape — deleting a review's feed card deletes the review
+
+- **`DELETE /feed/:feed_id` (§4) on a review's card:** its writer removes the whole review, as with `DELETE /me/reviews/:id`. A site admin who deletes somebody else's hides it everywhere, as with Hide in the reports list, and can restore it there.
+- **New error on this route, for a review's card only:** `bcc_unavailable` 503, when the review could not be read, removed or hidden. The review stands unchanged then.
+- **A hidden review stays hidden**, also when its card was deleted.
+- **Report credit:** a report that its own reporter upheld (only site admins can) gives no Rank evidence and doesn't count as a contribution.
+- **Unchanged:** the path, the answer, every other kind of post, and who may delete what.
 
 ### v1.NEXT — behaviour change, no change of shape — a removed review takes its comments and the owner's answer along
 
