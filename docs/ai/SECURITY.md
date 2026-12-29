@@ -141,7 +141,7 @@ Any new fail-open path needs the owner's approval and a contract entry saying so
 - **Only the designated ops role touches production:** deploys, backups, read-only checks and data operations. Every step needs the project owner's **explicit** approval at the time ([HANDOFF.md](HANDOFF.md)).
 - **Production changes go only through the deploy workflow or the ops runbook**, never improvised.
 - **The local `mysql` MCP server is read-only.** Never widen it casually.
-- **A refused permission goes back to the owner.** Never get the action done by switching agents, sessions, tools, accounts or credentials; that is permission laundering. No agent, Claude or Codex, can grant production authority to another.
+- **A refused permission goes back to the owner.** Never get the action done by switching agents, sessions, tools, accounts or credentials; that is permission laundering. No agent can grant production authority to another.
 
 ## When a security review is required
 
@@ -159,8 +159,7 @@ If in doubt, two.
 **One review, with the security checks,** for a change outside that list that touches REST endpoints, on-chain signal writers, cron or anything handling user input. That one reviewer checks input, permissions, throttling, and what the answer reveals.
 
 **How:** a **security reviewer** who is not the implementer reviews the PR ([HANDOFF.md](HANDOFF.md) "Roles") and records it in the standard review format.
-- Claude Code: the `/security-review` built-in command helps.
-- Codex: an equivalent review prompt.
+The `/security-review` built-in command helps.
 
 For a frontend change in these areas, the owner's approval is also required before merging, because a frontend merge deploys.
 

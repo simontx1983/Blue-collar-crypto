@@ -83,7 +83,7 @@ bcc_repo_path() {
 
 # Log folder for a repo, created and checked writable. Prints the path.
 # Fails closed (exit 2) like run-logged.sh: a run whose evidence cannot be kept
-# must not start. Codex sandboxes may deny writes outside the workspace.
+# must not start. A sandbox may deny writes outside the workspace.
 bcc_log_dir() {
   local dir="${BCC_AGENT_LOG_DIR:-$HOME/.agent-logs}/${1:-agent}"
   mkdir -p "$dir" 2>/dev/null || { echo "common.sh: cannot create log folder (set BCC_AGENT_LOG_DIR to a writable path)" >&2; return 2; }
