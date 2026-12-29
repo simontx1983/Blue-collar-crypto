@@ -89,10 +89,13 @@ A group branch starts at the newest `main` and merges approved heads **unchanged
 
 4. **One PR for the group:** its members with their heads, a scan report ("only the members' code"), a Handoff, and the way back. It gets **one narrow review, two when the record check asks for two**, by people who didn't build it: step 3 passes, and `git show --remerge-diff <merge>` shows no change for any merge. The record check applies to it as to any PR.
 5. **Its full run** on current `main` counts for the group only, not for the members one by one. Red, and the test doesn't point to a member within 15 minutes: halve the group and run both halves.
+   - **High risk:** the run also covers every area that uses the changed one. For bcc-core that means the full tests of bcc-trust and bcc-search against the group's bcc-core, before the merge; name those runs in the group's PR.
 6. **Its contract PRs** are numbered and approved beforehand, each with the one before it merged in. Their fresh run starts only after the group's merge: before it, contract parity can be red, because it also fails on an endpoint that isn't on the plugin's `main` yet. They go in one after the other, each with its own run, and nothing else merges into the umbrella until they are in.
 7. **After the merge** GitHub marks the members as merged. Check that it shows all of them.
 
 **Way back:** `git revert -m 1 <the group's merge on main>` takes back the whole group; `git revert -m 1 <a member's merge inside it>` takes back that member alone, if no later one builds on it. Either is a PR with its own run. Neither brings back data. GitHub keeps showing the PR as merged, and merging its branch again brings nothing: it comes back through a new PR that first reverts the revert.
+
+**When groups stop:** one fault on staging or in production that a skipped or delayed test would have caught, or two groups taken back within a week. From then on PRs of that class go in one by one, each with its own full run, until the cause is known.
 
 ## The daily trial
 
