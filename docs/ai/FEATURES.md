@@ -134,7 +134,7 @@ A **member's** self-send proves access only: groups, badges and quests. Trust we
 - The operator profile (`/me/operator-profile`).
 - Validator messaging: a pre-claim queue plus operator DMs, behind the `bcc_validator_messaging_enabled` option (default off; see [`validator-messaging-rollout.md`](../validator-messaging-rollout.md)).
 - Announcements (below).
-- No vouch, back or report actions on **unclaimed** pages.
+- No vouch, back or report actions on **unclaimed** pages, and no review of a validator before its page is claimed.
 
 ## Trust and reputation
 
@@ -242,7 +242,7 @@ Formulas live in code and docs; point to them, don't re-derive them.
 - No cadence-pressure copy ([PROJECT.md](PROJECT.md)).
 - `@mention` fans out through the same dispatcher.
 
-**Watching.** `/me/watching*` is a rename of PeepSo follow. The old Pull/Binder vocabulary is removed [HISTORICAL].
+**Watching.** Watching a member is a PeepSo follow; watching a page is only the page (`bcc_page_follows`) and follows nobody. Both are in `/me/watching*`. The old Pull/Binder vocabulary is removed [HISTORICAL].
 
 ## Communities, groups and Halls [VERIFIED; contract §4.7, §4.34]
 
