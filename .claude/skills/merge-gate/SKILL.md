@@ -98,6 +98,8 @@ A group branch starts at the newest `main` and merges approved heads **unchanged
 
 **When groups stop:** one fault on staging or in production that a skipped or delayed test would have caught, or two groups taken back within a week. From then on PRs of that class go in one by one, each with its own full run, until the cause is known.
 
+**Seven bundles planned before this text** (December 2026) may still go in the earlier way: only the last PR of the stack is merged, because its branch contains the others. All conditions and the proof of that time apply: section "A bundle" of [the skill as it stood](https://github.com/simontx1983/Blue-collar-crypto/blob/d35ec8d3642e1feaa03579511113d06fd35af21e/.claude/skills/merge-gate/SKILL.md), or `git show d35ec8d3642e1feaa03579511113d06fd35af21e:.claude/skills/merge-gate/SKILL.md`. They are, by their last bcc-trust PR: #1096 (step 5), #1217 (8), #1153 (10), #1215 (11), #1207 (13), #1212 (14) and #1224 (15). When they are in, this paragraph goes.
+
 ## The daily trial
 
 Once a day, when plugin PRs wait, all of them are put on today's `main` as one tree, in their planned order, for one full run. It shows clashes between green PRs while there is still time. Not on a release night, and not when nothing changed since the last one.
