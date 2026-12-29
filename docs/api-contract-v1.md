@@ -11036,6 +11036,7 @@ Ships with the bcc-trust PR of the same name. No new route, field or error code.
 - **`can_vouch` / `can_stand_behind`** (cards, profiles, feed and comment authors): `allowed: false` for a New Member and for a suspended member, with the `unlock_hint` that `POST /me/attestations` answers. Until now they were `true` and only the cast refused. `can_report` is unchanged.
 - **`permissions.can_endorse` / `endorse_unlock_hint`:** carry that same reason; its `reason_code` is `feature_locked`.
 - **Answers that can now be `bcc_unavailable` 503,** when the member's rank could not be read: `POST /me/attestations`, `POST /me/attestations/:id/reaffirm`, `POST /bcc-trust/v1/endorse` and `POST /posts` with `kind=review`. The first three also when the suspension state could not be read. They answered 403 before. Nothing is written either way.
+- **The first three carry the sentence** in `error.data.unlock_hint` (and as the message): "Your standing could not be checked right now. Please try again." The same now goes for their 503 when the reputation tier could not be read.
 - **`can_review`** then reads `reason_code: "unavailable"` with "Your standing could not be checked right now. Please try again.", as it already does for an unreadable standing.
 - **Clients:** nothing to change; show `unlock_hint` as sent.
 
