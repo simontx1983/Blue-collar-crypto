@@ -11015,7 +11015,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 - **`DELETE /feed/:feed_id` (§4) on a review's card:** its writer removes the whole review, as with `DELETE /me/reviews/:id`. A site admin who deletes somebody else's hides it everywhere, as with Hide in the reports list, and can restore it there.
 - **New error on this route, for a review's card only:** `bcc_unavailable` 503, when the review could not be read, removed or hidden. The review stands unchanged then.
 - **A hidden review stays hidden**, also when its card was deleted.
-- **Report credit:** a report that its own reporter upheld (only site admins can) gives no Rank evidence and doesn't count as a contribution.
+- **Report credit:** the report that this step adds in an admin's name gives no Rank evidence and doesn't count as a contribution. Every other report counts as before.
 - **Unchanged:** the path, the answer, every other kind of post, and who may delete what.
 
 ### v1.NEXT — behaviour change, no change of shape — a removed review takes its comments and the owner's answer along
