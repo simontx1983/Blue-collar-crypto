@@ -5000,7 +5000,10 @@ PeepSo's `peepso_notifications` table is the storage layer (§I1 "extend, don't 
 - `actor.handle` may be empty when the originating user has been deleted; the frontend renders the message verbatim regardless.
 - `link` is a server-built relative path. Per type:
   - `bcc_reaction` → `/post/<act_id>` (the permalink of the post that was reacted to) *(v1.140 — was `/?focus=<act_id>`, which no client route reads)*
-  - `bcc_review` → `/v/<page-handle>` etc. (the reviewed page, route prefix per kind)
+  - `bcc_review` → `/v/<page-handle>` etc. (the reviewed page, route prefix per kind); *(v1.NEXT)* for a review of the recipient's own profile, `/u/<recipient-handle>/reviews`
+  - `bcc_holder_community_live` *(v1.NEXT)* → `/communities/<slug>`, or `/communities` when the group is no longer published
+  - `bcc_divergence_state_warning` *(v1.NEXT)* → `/me/reliability`
+  - `bcc_claim_badge_removed` *(v1.NEXT)* → the page the claim was for, as with `bcc_review`, or `/` when no published page belongs to it
   - `bcc_card_watched` → `/u/<actor-handle>` (the watcher's profile) — legacy `bcc_card_watched` resolves identically during deprecation
   - `bcc_rank_up` → `/me/progression` *(v1.64 — was `/u/<recipient-handle>`; the standing page is where promotion detail lives)*
   - the other rank/finding self-notices *(v1.64)* — `bcc_rank_demoted`, `bcc_rank_recovery_started`, `bcc_rank_recovery_reminder`, `bcc_rank_decay_warning`, `bcc_rank_finding_issued`, `bcc_rank_appeal_outcome`, `bcc_rank_finding_reversed` → `/me/progression` (previously fell to the `/` default)
@@ -5171,7 +5174,7 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
 - `bell.*` keys mirror the bell `type` taxonomy (matches §4.10's notification-shape `type` field). Defaults are all-on per §I1 baseline. The full key set is `NotificationPrefs::BELL_TYPES`, which is pinned equal to `NotificationType::ALL` by a generic registration test (v1.63) — the sample above shows the §I2 base taxonomy plus the v1.63 Rank keys; the §J.7 attestation keys and `bcc_divergence_state_warning` (documented where those events are specified) appear in the map too.
 - **v1.63 (Rank Phase 8):** eight bell keys are new in the map. Six are new bell-only notice types (`bcc_rank_recovery_started`, `bcc_rank_recovery_reminder`, `bcc_rank_decay_warning`, `bcc_rank_finding_issued`, `bcc_rank_appeal_outcome`, `bcc_rank_finding_reversed` — deliberately no push variants; none are urgent). Two are **repairs** of registration drift: `bcc_rank_demoted` (dispatched since v1.59 but absent from the type whitelist — its bell rows were silently rejected read-side and its pref key never appeared here) and `bcc_holder_community_live` (rows rendered fine but the pref key was missing from this surface, so the toggle documented at v1.32 was not actually exposed).
 - **v1.93:** new bell key `bcc_content_auto_hidden` (default on). It is the author's notice that their post was hidden **automatically** by the credible-report threshold. A self-notification: `actor` is the author, and it names no reporter, count or threshold. Message, verbatim: *"One of your posts was hidden automatically after several members reported it. A moderator will review it, and if it breaks no rule it will be restored."* `link` is `/`, because the post itself is hidden from every feed. **In-app only:** no push variant, and it is excluded from the email digest, like `bcc_delegator_group_removed`.
-- **v1.125 (F-14):** new bell key `bcc_claim_badge_removed` (default on). It is the member's notice that the weekly claim re-verify revoked a verified claim because it could no longer confirm the ownership behind it. A self-notification: `actor` is the member; `external_id` is the claim. `link` is `/`. Message, verbatim, `{name}` being the validator's or collection's name:
+- **v1.125 (F-14):** new bell key `bcc_claim_badge_removed` (default on). It is the member's notice that the weekly claim re-verify revoked a verified claim because it could no longer confirm the ownership behind it. A self-notification: `actor` is the member; `external_id` is the claim. `link` is the page the claim was for *(v1.NEXT; was `/`)*, see §4.10. Message, verbatim, `{name}` being the validator's or collection's name:
   - wallet reason (`wallet_link_gone`; *v1.279, F-648:* also `operator_address_mismatch`): *"We couldn't confirm you still control the wallet behind your {name} claim, so the verified badge was removed. Reconnect the wallet and claim again to restore it."*
   - validator gone (`validator_row_gone`): *"We can no longer find the validator behind your {name} claim, so the verified badge was removed. If it's still running, claim it again to restore the badge."*
   - holder reason (`no_longer_holder`): *"We couldn't confirm your linked wallets still hold {name}, so the holder badge was removed. Claim again once a linked wallet holds it."*
@@ -11026,6 +11029,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change, no change of shape — four bells open what they are about
+
+- **`GET /me/notifications` (§4.10), `link`:** these four were `/`.
+  - `bcc_review` for a review of the recipient's own profile: their reviews, `/u/<recipient-handle>/reviews`.
+  - `bcc_holder_community_live`: the community.
+  - `bcc_divergence_state_warning`: `/me/reliability`, as §J.7 says for its push.
+  - `bcc_claim_badge_removed`: the page the claim was for.
+- **Stored rows are covered too:** the link is made when the bell is read. A community or claimed page that is no longer published isn't linked.
+- **Unchanged:** the messages, every other type, and the push payloads.
 
 ### v1.358 — 2026-12-28 — changed meaning, same shape — when the collections panel may say "nothing found"
 
