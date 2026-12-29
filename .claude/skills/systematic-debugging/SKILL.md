@@ -5,7 +5,7 @@ description: Root-cause-first debugging for the BCC repos. Use when a test fails
 
 # Systematic debugging
 
-This file is the single source for every agent: Claude Code loads it as a skill, and Codex reads it through `AGENTS.md`.
+This file is the single source for every agent. Claude Code loads it as a skill.
 
 **Rule: find the cause before you change code.** A fix you can't explain is a guess, and a guess that passes a test is the worst kind.
 
@@ -17,7 +17,7 @@ This file is the single source for every agent: Claude Code loads it as a skill,
    - Ask what changed: `git log -p` and `git diff origin/main...` on the files involved.
    - For a failure that only happens in CI, compare the environment before suspecting the code: PHP extensions, `PHPRC`, the sibling `bcc-core` checkout, Node version.
 2. **Trace to the origin.** Follow the bad value backwards to where it first goes wrong, and fix it there, not where it surfaces.
-   - Callers: the language server's references (Claude Code). Codex has no language server, so use ast-grep or `rg`.
+   - Callers: the language server's references. Without a language server, use ast-grep or `rg`.
    - Hook wiring and REST routes: `.claude/skills/ast-grep/SKILL.md`.
    - Across repos the cause may be a stale sibling plugin, the contract, or a server emitter that a frontend fixture doesn't match.
 3. **Compare with something that works.** Find a working sibling (a similar endpoint, test or repository) and list every difference, however small.
@@ -36,7 +36,7 @@ This file is the single source for every agent: Claude Code loads it as a skill,
 - **A test passes alone but fails in the suite**, or the other way round. Suspect test pollution; in BCC it is often a stub file defining functions or classes for every file loaded after it.
   - Run the file alone, then together with the one or two files that run before it.
   - If that doesn't reproduce it, stop: report what you found and let CI's full run be the search. Full suites stay in CI ([CONVENTIONS.md](../../../docs/ai/CONVENTIONS.md) §7, local test scope).
-- **The same symptom keeps coming back.** Check the known traps first: [CONVENTIONS.md](../../../docs/ai/CONVENTIONS.md) §7, §8 and §10. Several known BCC failures look like code bugs but aren't (a stale `bcc-core` sibling, `PHPRC` for integration tests, regenerated `vendor/` autoloads).
+- **The same symptom keeps coming back.** Check the known traps first: [TRAPS.md](../../../docs/ai/TRAPS.md), and [CONVENTIONS.md](../../../docs/ai/CONVENTIONS.md) §7 and §8. Several known BCC failures look like code bugs but aren't (a stale `bcc-core` sibling, `PHPRC` for integration tests, regenerated `vendor/` autoloads).
 
 ## Report
 

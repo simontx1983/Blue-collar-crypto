@@ -45,7 +45,7 @@ All five repos are **public**. Every commit, PR, comment, docblock, test name, f
 | Providers | Google (verified email only), X, a backend-minted JWT after email/OTP/2FA, and a wallet signature. There is deliberately **no** email/password NextAuth Credentials provider: it could be reached server-side and would have bypassed per-client throttles | `auth.ts` |
 | Wallet sign-in | single-use, purpose-bound nonces that expire after 5 minutes; anonymous and signed-in nonces use separate keyspaces | `bcc-core:src/Wallet/WalletIdentityService.php` |
 
-The BCC bearer JWT expires after 7 days and may be refreshed during a 24-hour grace period after expiry. There is no separate 30-day refresh token; see [api-contract-v1.md](../api-contract-v1.md) §1.2 and §4 `POST /auth/refresh`.
+The BCC bearer JWT expires after 7 days and may be refreshed during a 24-hour grace period after expiry. One sign-in lasts at most 90 days from the real sign-in, renewals included (`JwtToken::MAX_SESSION_SECONDS`). There is no separate 30-day refresh token; see [api-contract-v1.md](../api-contract-v1.md) §1.2 and §4 `POST /auth/refresh`.
 
 **Session signing keys.** The bearer JWT is signed with WordPress's `AUTH_KEY` and `AUTH_SALT`. When a WordPress key or salt is missing, empty, the placeholder, or shared with another, WordPress silently uses a key kept in the database instead. So tokens are issued and trusted only while `AUTH_KEY` and `AUTH_SALT` are proper wp-config constants (`bcc-trust:app/Domain/Core/Security/SessionKeys.php`; the rules are in [`docs/environment.md`](../environment.md#wordpress-keys-and-salts)).
 
@@ -141,7 +141,7 @@ Any new fail-open path needs the owner's approval and a contract entry saying so
 - **Only the designated ops role touches production:** deploys, backups, read-only checks and data operations. Every step needs the project owner's **explicit** approval at the time ([HANDOFF.md](HANDOFF.md)).
 - **Production changes go only through the deploy workflow or the ops runbook**, never improvised.
 - **The local `mysql` MCP server is read-only.** Never widen it casually.
-- **A refused permission goes back to the owner.** Never get the action done by switching agents, sessions, tools, accounts or credentials; that is permission laundering. No agent, Claude or Codex, can grant production authority to another.
+- **A refused permission goes back to the owner.** Never get the action done by switching agents, sessions, tools, accounts or credentials; that is permission laundering. No agent can grant production authority to another.
 
 ## When a security review is required
 
@@ -159,8 +159,7 @@ If in doubt, two.
 **One review, with the security checks,** for a change outside that list that touches REST endpoints, on-chain signal writers, cron or anything handling user input. That one reviewer checks input, permissions, throttling, and what the answer reveals.
 
 **How:** a **security reviewer** who is not the implementer reviews the PR ([HANDOFF.md](HANDOFF.md) "Roles") and records it in the standard review format.
-- Claude Code: the `/security-review` built-in command helps.
-- Codex: an equivalent review prompt.
+The `/security-review` built-in command helps.
 
 For a frontend change in these areas, the owner's approval is also required before merging, because a frontend merge deploys.
 
