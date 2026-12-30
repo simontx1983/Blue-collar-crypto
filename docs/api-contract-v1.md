@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.362 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.364 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -6813,7 +6813,8 @@ Returns the current user's linked wallets.
       "label": "",
       "is_primary": false,
       "verified": true,
-      "created_at": "2026-04-27 14:24:00"
+      "created_at": "2026-04-27 14:24:00",
+      "ends_pages": [{ "name": "Fixture & Sons", "team_ends": true }]
     }],
     "recovery": {
       "has_recovery_email": false,
@@ -6825,6 +6826,10 @@ Returns the current user's linked wallets.
     }
   }
   ```
+- **`items[].ends_pages`** *(v1.364)*: the validator pages the member would no longer own without this wallet, for the box that confirms the unlink. One entry per page: `name` (plain text, as it was typed) and `team_ends` (`true` when the page has active team members or open invitations, which end with its last owner).
+  - **`[]`** for nearly every wallet. A page is listed only when the member runs it, every verified claim of theirs that holds it was proven by this wallet on this chain, and nobody else holds it. So a page another wallet, a staff link or a node key also holds is not listed, and neither is a contested page.
+  - **`null`** only when it could not be read: it is not known whether a page ends. The rest of the list is unaffected. A client never treats `null` as `[]`: it reads the list again before the member confirms, and if it is still `null`, it says that this could not be checked. The member can still unlink.
+  - It can change without this member doing anything (a team member joins, staff end a link), so read the list again before showing it. Clients never work it out themselves.
 - **`recovery`** (account-recovery posture for the settings UI): `has_recovery_email` is `true` when a real, non-placeholder email is set **and not pending its verification code** *(since v1.139, F-332: an email typed at wallet sign-up counts only after `POST /auth/verify-email` confirms it; a legacy account with no verification flag still counts)* (a `@noreply.bcc.local` wallet-signup placeholder reads as `false`); `verified_wallet_count` is the number of the user's verified wallets (wallets usable for wallet login). Together they drive the "set up a recovery method" banner and mirror the `DELETE /wallets/{id}` self-lockout guard (`bcc_last_recovery_method`): the account is at lockout risk when `has_recovery_email` is `false` and `verified_wallet_count <= 1`.
 - **`recovery.email_confirmed`** *(v1.305)*: has the member proved the address on their own account? `true` when the address is proven; `false` when it is a real address that is not proven yet: it is waiting for its code, or the account is from before the verification flag existed (it still signs in and counts as a recovery email, but no sign-in notices are mailed to it); **`null`** when there is nothing to confirm: the account has no usable address, or only a wallet sign-up placeholder (`@noreply.bcc.local`, no inbox). It always answers for the signed-in member's own account, carries no address, and is read fresh on every request (the response is `no-store`), so it turns `true` as soon as `POST /auth/verify-email` accepts a code, or `POST /me/account/email/verify` or `POST /me/account/recovery-email/verify` confirms an address. A client shows its "Confirm my email" row only on `false`, and never derives the state itself. Additive: no other field changes.
 - **`recovery.available_at`** / **`recovery.available_reason`** *(since v1.139, F-332)*: when **this session** can attach the account's first recovery email through `POST /me/account/recovery-email` — the same rules that route enforces. `available_at` is ISO-8601 UTC or `null`; `available_reason` is:
@@ -10621,7 +10626,7 @@ type TeamPagination = { next_cursor: string | null; has_more: boolean };
 #### `GET /bcc/v1/me/validator-pages/:pageId/team`
 
 - **Response 200:** `TeamResponse`.
-- **Authority:** an eligible, resolved owner or an active administrator/representative. A nonmember or pending-only invitee receives `403`; unreadable authority, settings, roster or required references fail the whole read, never grant a role or fabricate an empty roster. The internal owner role is projected as `viewer.role: "owner"`, with `membership_id` and `show_publicly` both `null`; active team viewers receive their membership values.
+- **Authority:** an eligible, resolved owner or an active administrator/representative. *(v1.363)* **A team belongs to its page's owner:** when the page's last owner goes, every active membership and every invitation that can still be accepted ends with them, and a new owner starts with an empty team. On a page nobody owns there are no team roles. A nonmember or pending-only invitee receives `403`; unreadable authority, settings, roster or required references fail the whole read, never grant a role or fabricate an empty roster. The internal owner role is projected as `viewer.role: "owner"`, with `membership_id` and `show_publicly` both `null`; active team viewers receive their membership values.
 - **Roster:** owner and administrator readers receive active members and nonexpired pending invites; representatives receive active members only. Internal `invited` status becomes `pending`. The canonical team limit is 50; unexpected read saturation fails rather than publishing a partial roster. `needs_reconfirm` is server policy output, not something the client infers from dates or role.
 - **Capabilities:** all eleven power booleans and all action permission triples in `TeamCan` are required. Power booleans come from the canonical live role/settings policy. Actions are read through `.allowed`, never object truthiness; allowed actions have null hint/reason, and role-denied actions have `reason_code: "role_not_allowed"` and null hint. The client must not invent an owner lock or calculate permissions. Both `requires_password_to_invite` booleans are required: administrator invites require the actor's password; representative invites follow the current server policy. A later `422` on `current_password` means the client must ask for it and retry with the supplied credential.
 - **Recovery is required:** an owner receives `available` with the list of currently reversible changes, or `unavailable` with `items: null`. Only an explicit recovery-service unavailable/busy `503` is isolated, after fresh owner authority and eligibility are proven. Recovery authority/conflict refusals and other required-read failures still fail the whole GET. Nonowners receive `not_applicable` with `items: null`, without a recovery-log read. `available` with `items: []` means no eligible changes; `unavailable` never means empty history. Hide Undo controls while unavailable and offer Retry through this same GET; there is no GET preview route or top-level `revertable` field.
@@ -10692,7 +10697,7 @@ For **remove and reconfirm**, action scope is checked before target lookup or pa
 #### `POST /bcc/v1/me/team-invites/:membershipId/accept`
 
 - **Response 200:** `{ membership: TeamMembership }`, now active.
-- Only the invitation's recipient, with live invitation, page and canonical eligibility checks. Another viewer's invitation is `404`; expired or no-longer-pending invitations are conflicts.
+- Only the invitation's recipient, with live invitation, page and canonical eligibility checks. Another viewer's invitation is `404`; expired or no-longer-pending invitations are conflicts. *(v1.363)* So is an invitation to a page nobody owns now: `409` with `reason: "ownership_unresolved"`, and nothing is written. Declining and leaving always work.
 
 #### `POST /bcc/v1/me/team-invites/:membershipId/decline`
 
@@ -11035,6 +11040,22 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.364 — 2026-12-29 — additive — the member's wallet list names the pages that end with a wallet
+
+Ships with the bcc-trust PR of the same name. No new route or error code. The rule is in §4.24.
+
+- **`GET /wallets` → `items[].ends_pages`:** `[{ name, team_ends }]`, `[]` for nearly every wallet, or `null` when it could not be read. Only the member sees it, for their own wallets.
+- **Clients:** `null` means not known, never "no page ends". A missing field is handled like `null`.
+
+### v1.363 — 2026-12-29 — behaviour change — a page's team ends with its last owner
+
+Ships with the bcc-trust PR of the same name. No new route, field or error code.
+
+- **When a validator page's last owner goes**, however that happens, its administrators, representatives and open invitations end in the same step. While somebody still owns the page, its team stays.
+- **A new owner starts with an empty team**, also when staff link them.
+- **A page nobody owns has no team roles:** the team routes answer `403`, the member's own visibility choice included, and accepting an invitation answers `409` `ownership_unresolved`. Declining and leaving always work.
+- **Clients:** nothing to change; `ownership_unresolved` is already in the list of reasons.
 
 ### v1.362 — 2026-12-29 — behaviour change — an owner linked by staff can prove the page with their wallet
 
