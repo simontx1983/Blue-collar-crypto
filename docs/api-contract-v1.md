@@ -8210,7 +8210,7 @@ Watchers-tab data plane — people watching this entity. Offset-paginated to mat
 Paginated NFT collection gallery for a creator page (`/c/[slug]`). **Supersedes the §8 "deferred" note** — this endpoint is fully wired in V1, registered, and consumed by `useCreatorGallery`. Read-only: it returns the stored rows and never starts a refresh; the four-hourly `bcc_refresh_collections` cron refreshes them *(corrected in v1.313)*.
 
 - **Auth:** Anonymous OR Bearer (response currently viewer-agnostic).
-- **Path:** `slug` — `[A-Za-z0-9][A-Za-z0-9_-]{0,99}`, resolves to a published `peepso-page` with `_bcc_page_type = nft` that a signed-out visitor may see (numeric slug → ID lookup, same check) *(v1.313)*.
+- **Path:** `slug`, required: the page's stored address, in the same form as on `GET /groups/:slug` *(v1.NEXT)*. It resolves to a published `peepso-page` with `_bcc_page_type = nft` that a signed-out visitor may see (numeric slug → ID lookup, same check) *(v1.313)*.
 - **Query:** `page` (default 1, **max 20** — over → 400) · `per_page` (default 12, max 50, over clamps) · `sort` ∈ `total_volume`(default)`|floor_price|unique_holders|total_supply|collection_name`
 - **Response 200:**
   ```json
@@ -11107,6 +11107,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-29 — accepts more, same shape — a creator's gallery opens by every address its page has
+
+Ships with bcc-trust. No new route, field or error code.
+
+- **`GET /creators/:slug/gallery`** (§4.29) takes every stored address, as `GET /cards/:type/:id` does: with `_` first, with percent-encoded characters, and up to 200 characters long; as stored, or encoded once more.
+- **Unchanged:** the numeric form, who may see a page, the errors and the cache header.
+- **Clients:** nothing to change.
 
 ### v1.387 — 2026-12-29 — more precise reasons, same shape — Vouch and Back say why before the press
 
