@@ -2793,7 +2793,7 @@ recorded here because **nothing else records them**: the master inventory above 
 post types, post meta or comment types at all. **This section is the only durable record — a
 change here is a manual review item, not a guarded one.**
 
-### Validator announcements — PLANNED, not implemented (2026-09-30)
+### Validator announcements (2026-09-30)
 
 Contract: [api-contract-v1.md](api-contract-v1.md) §4.32. Ships behind
 `bcc_announcements_enabled` (option, default **OFF**). **No `wp_bcc_*` table is added**, so the

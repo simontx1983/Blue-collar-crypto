@@ -8605,7 +8605,7 @@ operator gets operator rights through the normal path, never through an override
 
 #### 4.32.4 Endpoints
 
-**All of these are implemented.** They stay in table form (see the handoff note below).
+**All of these are implemented**, each with its own section; this table is the overview.
 
 | Route | Method | Auth | Notes |
 |---|---|---|---|
@@ -8830,22 +8830,6 @@ draft/scheduled announcement to a non-owner.
 **Ordering for every collection above is specified in §4.32.12**, and the client re-sorts
 none of it. **The capability objects these routes carry are specified in §4.32.11**, and the
 `status` field's two vocabularies — a verb on write, a state on read — in §4.32.13.
-
-> ⚠ **Handoff note — why this is a table and not `#### \`METHOD /path\`` headers.**
-> `scripts/contract-parity-guard.php` parses §4 for `` #### `METHOD /path` `` headers and
-> **FAILs on any endpoint the contract declares but PHP does not register**. Since none of
-> these routes exists yet, declaring them in the guard's header format would turn umbrella CI
-> red for every commit until A2 lands. The table keeps the contract honest and CI green while
-> the section is PLANNED.
->
-> **Four routes were converted when A2.4 registered them** — see "Implemented read endpoints"
-> above. The remaining ten stay in table form until their implementation exists, because a
-> `METHOD /path` section for an unregistered route is itself a guard failure. **When each
-> lands, convert its row into an individual
-> `` #### `METHOD /path` `` subsections** so the guard starts policing them. That conversion is
-> part of A2's definition of done, not an optional follow-up — until it happens, these routes
-> are invisible to the parity guard in *both* directions, and the 2026-07-24 ratchet means a
-> registered-but-undocumented route is itself a CI failure.
 
 ##### Implemented comment endpoints
 
