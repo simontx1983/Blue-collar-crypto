@@ -11,7 +11,7 @@ Before writing or modifying code anywhere, do the **cross-codebase duplicate sca
 - **Prefer:** REUSE or EXTEND. Parallel implementations are a guardrail violation.
 - **Report:** produce the CROSS-CODEBASE SCAN REPORT in the shape given in [`docs/prompts/duplicate-scan.md`](../prompts/duplicate-scan.md). It must include at least one real search and concrete file paths.
 - **Claude Code:** the `/duplicate-scan` skill does this.
-- **Codex and others:** do it by hand with `rg`, and put the report in your PR description.
+- **Without the skill:** do it by hand with `rg`, and put the report in your PR description.
 
 ## 1. Backend rules §1–§9 (all bcc-* plugins)
 
@@ -137,12 +137,10 @@ Nothing checks `types.ts` automatically.
 | Cite an `F-NNN` tracker number only if the coordinator or tracker keeper gave it to you | A wrong number in a commit can't be fixed without a force-push |
 | Quote SHAs, PR numbers and branch names only from **printed command output**, never from memory | Misremembered SHAs caused wrong merges |
 | Never delete long-lived `*/dev-*` personal branches; merge their PRs without `--delete-branch` | They belong to another engineer |
-| Stacked PRs: retarget the child to `main` **before** merging its base. `--delete-branch` on the base closes the child | Lost PRs |
 | Always pass `--repo`/`-R` to `gh pr …` | Five repos are on disk; the wrong one gets edited |
-| Merge with `gh pr merge <N> --merge --match-head-commit <reviewed-sha>`, after `php scripts/review-record-check.php <repo> <N>` passes ([HANDOFF.md](HANDOFF.md) "Review format") | Never merge a head that wasn't reviewed on the PR |
 | Stage explicit paths; never `git add -A` in shared checkouts. bcc-trust tracks `vendor/`, so don't stage regenerated autoloads by accident | Accidental commits |
 
-For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell tools) blocks the bypasses above mechanically: `--no-verify`, `commit -n`, `core.hooksPath` overrides (including `git config core.hooksPath`), `--no-gpg-sign`, force pushes (`--force`, `-f`, `--force-with-lease`, `--mirror`, `+refspec`, and their abbreviations), `gh pr merge --admin`, and `gh api` writes to branch protection or rulesets. It matches shell-parsed flags, so a commit message that only *mentions* them is allowed. It also checks the commands the shell runs on the way: command substitutions, `bash -c`, `eval`, `cmd /c`, and PowerShell `-Command` and `Invoke-Expression`. Nesting deeper than 8 levels is blocked. Codex has no hook system: it follows the same rules by convention, and CI branch protection is the shared backstop. If the hook blocks something you believe is needed, stop and ask the owner; never work around it.
+For Claude Code, the hook `.claude/hooks/bash-guard.mjs` (Bash and PowerShell tools) blocks the bypasses above mechanically: `--no-verify`, `commit -n`, `core.hooksPath` overrides (including `git config core.hooksPath`), `--no-gpg-sign`, force pushes (`--force`, `-f`, `--force-with-lease`, `--mirror`, `+refspec`, and their abbreviations), `gh pr merge --admin`, and `gh api` writes to branch protection or rulesets. It matches shell-parsed flags, so a commit message that only *mentions* them is allowed. It also checks the commands the shell runs on the way: command substitutions, `bash -c`, `eval`, `cmd /c`, and PowerShell `-Command` and `Invoke-Expression`. Nesting deeper than 8 levels is blocked. An agent without the hook follows the same rules by convention, and CI branch protection is the shared backstop. If the hook blocks something you believe is needed, stop and ask the owner; never work around it.
 
 The hook requires literal Actions item IDs for `gh api` writes except DELETE. For variable run IDs, use `gh run rerun` or `gh run cancel`. The hook parses grouped short options before checking a command runner's wrapped command.
 
@@ -184,17 +182,8 @@ The hook requires literal Actions item IDs for `gh api` writes except DELETE. Fo
 - **High-risk frontend PRs** also need the **owner's explicit approval** before merging. High-risk means auth, authorisation, wallets, anything financial, sensitive member data, security, or other high-risk production behaviour ([HANDOFF.md](HANDOFF.md) gate 2).
 - **Read the Vercel check on frontend PRs.** `next build` runs only there, and it catches server/client import errors that tsc and vitest miss.
 - **Check fixtures against the real emitter.** A hand-made test fixture can pass while production breaks; grep the server builder.
-- **Before merging:**
-  - `php scripts/review-record-check.php <repo> <N>` passes (the required reviews are posted on the PR at its head);
-  - the head equals the reviewed SHA;
-  - CI is green on that head;
-  - `closingIssuesReferences` is empty;
-  - a code PR's body holds its §11 CROSS-CODEBASE SCAN REPORT (§0), and its Handoff section is current.
-- **Merge order:**
-  - a docs PR describing code in another repo merges after that code;
-  - a contract PR merges right after its route PR.
-- **Two green PRs that share a collaborator can break `main` together.** After merging the first, give the second a fresh run against the new `main`: close and reopen the PR. Re-running its jobs reuses the merge commit the old run built, so it tests the old `main` again. A cancelled run is not a green run.
-- **Procedures:** reviewing is in [`.claude/skills/pr-review/SKILL.md`](../../.claude/skills/pr-review/SKILL.md) (including how to see which `main` a green run tested). The merge steps, including contract numbering, are in [`.claude/skills/merge-gate/SKILL.md`](../../.claude/skills/merge-gate/SKILL.md).
+- **Before merging:** the steps, the merge order, groups and the staging watch are in [`merge-gate`](../../.claude/skills/merge-gate/SKILL.md), and only there. Two green PRs can still break `main` together. That is why a run must have tested today's `main`, and why every plugin PR that waits is tried together with the others once a day.
+- **Procedures:** reviewing is in [`.claude/skills/pr-review/SKILL.md`](../../.claude/skills/pr-review/SKILL.md) (including how to see which `main` a green run tested).
 - **Security-sensitive PRs.** A change to sign-in, wallets, money, private member data or security gets a second review, and that second one is a security review; if in doubt, two. A REST, on-chain signal writer, cron or user-input change outside that list gets one review, and that reviewer goes through the security checks for it: input, permissions, throttling, and what the answer reveals ([SECURITY.md](SECURITY.md) "When a security review is required"). In Claude Code, `/security-review` is a built-in command, not a project skill. Fix findings or get explicit sign-off.
 - **Admin and analytics PRs** (wp-admin screens, the frontend's admin and analytics pages, and the REST endpoints behind them) carry two lines in the PR body, and reviewers check both (owner, 2026-12-02):
   - `N+1: checked — <how>`: no query per row inside a loop; use a batched read, a bounded `IN ()` or cache priming;
@@ -229,7 +218,7 @@ The hook requires literal Actions item IDs for `gh api` writes except DELETE. Fo
 
 **The committed `vendor/` trap** (all three plugins). Each plugin commits `vendor/` because it *is* the deploy artifact, built `--no-dev`. Running PHPUnit or PHPStan locally needs `composer install` with the dev tools, and that rewrites a handful of **tracked** `vendor/composer/*` files.
 - **Restore before committing:** `git checkout -- vendor && git clean -fd vendor`.
-- **Never** run `composer dump-autoload` or `composer update` to "fix" anything, and never stage `vendor/` changes you didn't intend. The exceptions are a new first-party class in bcc-core or bcc-trust ([§10](#10-traps) trap 36) and the Dependabot rebuild in §5 "Dependency updates".
+- **Never** run `composer dump-autoload` or `composer update` to "fix" anything, and never stage `vendor/` changes you didn't intend. The exceptions are a new first-party class in bcc-core or bcc-trust ([TRAPS.md](TRAPS.md) trap 36) and the Dependabot rebuild in §5 "Dependency updates".
 - A clean `git status` and working dev tools are mutually exclusive in one checkout. bcc-trust's `scripts/phpstan-local.sh` installs, runs and restores for you.
 - That `vendor/` noise hides real work: an uncommitted test file scrolls past unnoticed among the dirtied paths. Before reporting a head, list changes with `vendor/` filtered out (`git status --short -- . ':!vendor'`), and check untracked files separately.
 - Full explanation: `bcc-trust:docs/running-phpstan-locally.md`.
@@ -295,7 +284,7 @@ bcc-trust's `arch-guardrails.sh <name>` scans the directory `<name>` next to the
 
 ## 9. Tooling catalogue
 
-The umbrella repo provides these for Claude Code under `.claude/`. Codex and other agents can run the underlying scripts directly.
+The umbrella repo provides these for Claude Code under `.claude/`. The underlying scripts also run by hand.
 
 | Kind | Name | What it does |
 |---|---|---|
@@ -307,7 +296,7 @@ The umbrella repo provides these for Claude Code under `.claude/`. Codex and oth
 | Skill | `peepso-write-guard` | checks every `PeepSoGroupWriter::join` caller is gated |
 | Skill | `ux-review` | reviews UI flows against V1's UX bars |
 | Skill | `pr-review` | reviewing a PR so the merge gate counts it: header, delta method, which `main` CI tested, wording check |
-| Skill | `merge-gate` | ops' merge steps: gate, fresh CI, merge, staging wait, contract numbering |
+| Skill | `merge-gate` | ops' merge steps: risk class, gate, groups, daily trial, merge, staging watch, contract numbering |
 | Subagents | `duplicate-scanner`, `arch-guardrails-reviewer`, `frontend-reviewer` (read-only reviewers); `backend-implementer`, `frontend-implementer` | see [`.claude/AGENTS.md`](../../.claude/AGENTS.md) for multi-agent workflows |
 | Hook (PreToolUse) | `block-protected-files.sh` | refuses edits to `vendor/`, `node_modules/`, lock files, `.env*` and TS build artifacts |
 | Hooks (PostToolUse) | `php-lint.sh`, `ts-check.sh`, `eslint-frontend.sh`, `color-token-check.sh` | `php -l`; `tsc`; ESLint; the colour-token rule |
@@ -327,134 +316,4 @@ The umbrella repo provides these for Claude Code under `.claude/`. Codex and oth
 
 ## 10. Traps
 
-These are known pitfalls that cost real time. Each one is followed by its fix. They are grouped by area, and numbered for reference only: `scripts/run-logged.sh` cites trap 1, so keep it first.
-
-**Git, shell and Windows**
-
-1. `cmd | tail` reports tail's exit code. Use `bash scripts/run-logged.sh <label> -- <cmd>` from the umbrella: it keeps the complete output in `~/.agent-logs/<repo>/` (outside every repo; its own logs expire after 14 days; bearer tokens, JWTs, GitHub and `sk-` keys, AWS key ids and private keys are masked, best effort) and prints a `run-logged: exit=<code>` verdict line. A missing verdict line means no result. The Bash hook records, but doesn't block, test commands piped into `tail`/`head` (`~/.agent-logs/hook-reports/`).
-2. `git checkout -- <file>` restores from HEAD and silently wipes uncommitted work. Commit first; revert by naming a SHA.
-3. Inserting code anchored on a function *signature* steals that function's docblock. Anchor on `/**`, then run full PHPStan, because errors surface at the callers. An inline `/** @var … $x */` binds the same way, to the next statement: put new lines above the annotation, never between it and its assignment. Only PHPStan notices.
-4. Backslashes get mangled in heredocs and plain Python strings. Write patch scripts with a file tool, using raw strings.
-5. Git Bash: `MSYS_NO_PATHCONV=1` is needed for some path arguments, and `ln -s` copies directories. Once that flag is set, every path handed to a Windows program, as an argument or an environment variable (`git -C`, `phpstan -c`, `PHPRC`), must already be Windows-style (`cygpath -w`); otherwise git can't find the directory and PHP silently falls back to its default ini (trap 37). So set it per command, not for the whole shell. A real link needs `MSYS=winsymlinks:nativestrict ln -s`; check it with `readlink`.
-6. Never chain a commit or push after a check or a scripted edit with `;`. A failed check, a failed anchor or a conflicted `git stash pop` then lets `git add`, `commit` and `push` run anyway, and conflict markers have been pushed this way. Run the check as its own command and read its result line, or join with `&&` under `set -o pipefail`. After a scripted conflict resolution, gate `git add` on a marker check that ignores labels, `! grep -qE '^(<<<<<<<|>>>>>>>)' <file> && git add <file>`: `git checkout --merge` relabels the markers `ours`/`theirs`, so a resolver keyed on branch names finds nothing.
-7. Write commit messages and PR bodies to files, then use `git commit -F <file>` and `gh pr create --body-file <file>`, rather than heredocs in a command chain. A heredoc whose closing line doesn't match its delimiter exactly (indented, a trailing space, a different word) runs to the end of input and swallows every command after it: a commit once got a whole PR body as its message, and the commands after it never ran.
-8. Placeholder tokens in patch scripts must not occur inside ordinary words: replacing `STAR` with an emoji also rewrites `START`. Use sentinels such as `@@STAR@@`, then grep the diff, and any PR body the script wrote, for an emoji next to a letter. `php -l` and the tests pass over corrupted prose.
-9. In Python, never build a character with `.encode().decode('unicode_escape')`: it double-encodes non-ASCII text into mojibake. A UTF-8 decode check can't see that, because double-encoded text is valid UTF-8. Grep the bytes for the signature `\xc3[\x82-\xb4]\xc2[\x80-\xbf]` instead (it covers double-encoded 2-, 3- and 4-byte characters).
-10. A typed backslash-u escape for an invisible code point (bidi marks, zero-width joiners, U+061C) can land in the file as the real invisible character. Build such escapes from hex in a script, assert that the new text is printable ASCII, scan the file for bidi and zero-width code points before committing, and write `U+XXXX` in PR text. *Why:* invisible characters can't be reviewed by eye, which matters most in a security-relevant strip set.
-11. Never rewrite a file from a script by opening it in write mode (`open(path, 'w')`). That truncates at once, and an encoding error during the write leaves the file empty. Write a temp file and rename it into place, or use an edit tool.
-12. Line endings differ by repo and checkout. With `core.autocrlf=true`, a repo without an `eol=lf` rule checks out CRLF while its blobs are LF. A script that splices LF text into a CRLF file, or writes a resolved file back with the working tree's endings, produces mixed or CRLF content, and LF multi-line anchors match nothing. Detect each file's own ending (`"\r\n" in text`), count a zero-anchor match as a failure, and before committing count CR bytes in the **staged blob** (`git show :<path>`). Don't rely on Git Bash's `grep -c $'\r'` alone; it has misreported in both directions.
-13. In Claude Code's Bash tool, `rg` is a shell function, not a program on `PATH`. `timeout … rg`, `xargs rg` and `env … rg` exit 127, and piped into `wc -l` that reads as zero matches. Use the tool's own timeout, plain `rg` or the Grep tool, and check a zero against a pattern that must match.
-
-**CI and GitHub**
-
-14. `gh pr checks --watch` can exit 0 on a network error. Re-read with plain `gh pr checks`.
-15. An umbrella PR that conflicts on open gets no CI run, and `gh pr merge` will merge on a stale green check. Re-run after updating.
-16. Plugin CI checks out sibling repos at their default-branch tip at run time. A trust PR that needs an unmerged core PR fails until core merges. A *re-run* reuses the original merge ref, so update the branch to pick up a newer `main`.
-17. A burst of merges to a plugin's `main` cancels each in-progress CI run, so the staging `Deploy` (a `workflow_run` that needs a successful CI run) is skipped, and staging silently stays on the last fully green commit. The combined tree may never have run CI at all. Before saying a change is on staging, check `gh run list --repo <owner>/<repo> --branch main` for a completed CI success **and** a Deploy success at the tip. After a merge batch, let one `main` CI run finish green before merging more.
-18. CI tests the PR **merged with `main`**. A branch can pass `tsc` or a test locally while CI fails, because `main` changed the same file after you branched (for example, removed an import your new test used). Merge `origin/main` in and re-run the checks before calling them clean.
-19. A new degradation event recorded by bcc-trust can't land in one repo first. `bcc-trust:tests/Unit/DegradationMetricsCoreMapTest.php` checks both directions against the bcc-core sibling, and the umbrella's subsystem-count guard adds a third repo. Merge the bcc-core PR, re-run the bcc-trust and umbrella CI, then merge those. A local pass of that test against a stale core sibling proves nothing: read CI's log (`gh run view --log-failed`, which works only once the whole run has finished).
-
-**PHP and WordPress**
-
-20. `wpdb::get_col()` never returns null; `get_row(null)` ignores `last_result`; `query()` returns 0 for successful DDL. Test `=== false`. The next query resets `last_error`, so read it straight after the query it describes.
-21. A failed `get_users()` lookup is cached, and `FOUND_ROWS` clears `last_error`. Pass `cache_results => false` and `count_total => false` where it matters.
-22. `wp_cache_add` in a fallback makes a poisoned entry permanent. Use `add` on a true miss and `set` on poison.
-23. The Redis drop-in returns its in-memory copy on a same-request re-read. Use `wp_cache_get($k, $g, true)`.
-24. `admin-post.php` reads `$_REQUEST`, and PeepSo's input reads `$_GET` first. Pin request keys to neutral values; never unset them.
-25. A PeepSo core/add-on version mismatch silently unregisters add-ons on web requests while WP-CLI looks healthy. Check version alignment first.
-26. PeepSo comment rows share a module id with posts and carry no group id. Identify comments by `act_comment_object_id > 0`.
-27. CORS: never add `Access-Control-Allow-Credentials`.
-28. `$wpdb->get_var()` returns a string or null, so a strict comparison with `true` or an int never matches: cast first (`(int) … === 1`). Any change to a comparison inside an access check is a behaviour change: give it its own review, never fold it into a type tidy-up.
-29. `update_meta_cache()` caches an empty array for every requested id even when its SELECT failed. So `get_post_meta()` and `get_user_meta()` can't tell "no meta" from "read failed", and a persistent object cache keeps that answer after the database recovers. Never decide access from a meta read with an open default: read through a repository that detects failure, and fail closed ([DATABASE.md](DATABASE.md) "Fail-closed reads").
-30. A `[$prefix, $prefix . '~')` range on `option_name` matches nothing under `utf8mb4_unicode_ci`, where `~` sorts below digits and letters. Use `$wpdb->esc_like($prefix) . '%'`, which doesn't depend on collation and still uses the index.
-31. WordPress fires `transition_post_status` before `{old}_to_{new}` and `{new}_{post_type}`. A priority only orders you against other `transition_post_status` listeners, and the later hooks receive the stale `$post`. Protect against them through the data they read, not through ordering. `wp_publish_post()` writes the status directly, so no filter can veto it.
-32. A standalone PHP script that loads a plugin class must `define('ABSPATH')` before the autoloader. Plugin class files (nearly all of them) open with an `ABSPATH` guard, `if (!defined('ABSPATH')) { exit; }`, so otherwise the script exits 0 with no output.
-33. PHPStan parses a `@phpstan-ignore` token anywhere in a comment, even in prose saying "this is not a …", and raises an error that can't be ignored. Text-based guards likewise count a comment or a string that merely names a function. Write "a PHPStan suppression" in prose, and make guards skip comments.
-34. BCC REST responses are never edge-cached ([DECISIONS.md](DECISIONS.md) A13): `EdgeCache::init()` marks them no-cache, so a purge tag for a REST route clears nothing. Read `bcc-trust:app/Infrastructure/EdgeCache.php` before building any cache-purge feature.
-35. PeepSo ids: `peepso_saved_posts.post_id` holds an activity id (`act_id`), not a `wp_posts` id, despite its name. A comment's `act_comment_object_id` holds the parent's `wp_posts.ID` (its `act_external_id`). The wrong id counts zero, with no error.
-36. A new first-party class in bcc-core or bcc-trust must enter the committed `--no-dev` classmap in the same PR. Both carry `scripts/composer-classmap-guard.php` and a classmap step inside their main PHP CI job, whose title hides the cause when it fails. (bcc-search also commits `vendor/`, but autoloads by PSR-4 with no classmap guard, so a new class loads there without this.) Run the exact command the guard prints, from a clean `vendor/`, and commit only the `vendor/composer/` files whose content changed (the others differ in line endings only). This is an exception to §7's "never run `composer dump-autoload`".
-
-**PHPUnit and tests**
-
-37. `-d extension=` doesn't reach separate-process children. A `PHPRC` pointing at a missing ini silently falls back to a 128M limit, and the full suite then dies without an OK line. Use a PHPRC ini; no OK line means no verdict.
-38. bcc-search's `requireCore()` skips tests locally but fatals in CI. Compare the test and skip counts with CI.
-39. File-level test stubs leak across the whole run, and `class_exists('X')` autoloads the real class. Require stubs in `setUp()`, use separate processes, and call `class_exists('X', false)`.
-40. MySQL 8 and MariaDB differ (for example `DISTINCT` + `ORDER BY`), which is why CI runs both.
-41. `GET_LOCK` is server-wide, so concurrent integration suites on one DB server collide.
-42. A `--filter` that matches nothing prints "No tests executed!" and exits 0. Write the filter without `/…/` delimiters (Git Bash may path-convert a leading `/`, and PHPUnit adds its own), and require the `OK (N tests` line.
-43. In bcc-trust, after `git checkout -- vendor`, `vendor/bin/phpunit` dies with "Class PHPUnit\TextUI\Application not found", because the committed autoloader is `--no-dev`. Work in this order: install the dev tools, run (and mutate), restore `vendor/`, commit. A mutation sweep run after the restore fatals on every mutant and reads each one as killed.
-44. bcc-trust's PHPStan analyses `app/` (plus two named `includes/` files), not `tests/`; see `paths:` in its `phpstan.neon`. Pointed at a test file, it reports errors CI never sees.
-45. `$x['k'] ?? null` (or `?? 'MISSING'`) in an assertion can't tell a recorded null from a missing key. Use `array_key_exists()` or `assertArrayHasKey()` whenever null is a legitimate value.
-46. Never define a shared WordPress function (`add_action`, `do_action`, `get_current_user_id`) in a test-local stub or in the integration bootstrap. The first definition wins every `function_exists()` guard, so another suite's recording stub silently goes empty. Put such stubs in a suite-only file required from `setUp()`, with the suite in separate processes.
-47. PHP discards extra arguments passed to a user-defined function or method. So a stub with a shorter signature than the real method drops a newly wired argument, and its suite stays green while observing nothing. After adding an argument to a collaborator call, check the arity of every stub of it (`grep -rn "function <method>" tests/`). A stub of third-party code copies the real signature from the dependency's source: one written from assumption is wrong in both directions.
-48. A test double that always answers from live data hides staleness bugs. When the code asks whether the world has moved, the double must model the cache (store a copy, not a reference to the live array). To simulate another request writing concurrently, write only the shared store: `wp_cache_set()` also writes this request's in-memory copy, which another process can't reach.
-49. Integration fixtures assert their own existence first (row count and stored value). `$wpdb->query()` returns false on a constraint violation, and an absence assertion is satisfied by a row that was never created.
-50. Moving a read from `get_*_meta()` to the real `wp_usermeta`/`wp_postmeta` table turns integration suites red when they seed meta only through `$GLOBALS` doubles. Only the allowed-path tests fail, so the failure list looks smaller than the change. Seed the real table too, clean it in `setUp()`/`tearDown()`, and grep sibling suites that drive the same gate.
-51. A raw `$wpdb` write to `wp_usermeta` in an integration test doesn't clear bcc-core's per-request `UserMetaRepository` memo; call `UserMetaRepository::forget()` after it. Fault injection for read-failure tests lives in `bcc-trust:tests/Integration/MysqliWpdb.php` (`failQueriesMatching`), not in shared stubs.
-52. A test that calls `markTestSkipped()` when a source token is missing keeps the suite green after the check has gone. Flag it in review; assert the token instead.
-
-**Frontend and vitest**
-
-53. A server component importing *anything* from a module that uses hooks fails only in `next build`. Keep shared helpers hook-free. The reverse case gets past the build: a function imported from a `"use client"` module builds green and fails only when the server calls it at request time. A server component may use a client module's exports only as JSX tags, types, or props passed straight through; shared helpers live in hook-free, JSX-free `.ts` modules.
-54. Vitest exits 1 on unhandled rejections even when every test passes. An expression-bodied `beforeEach(() => mock.mockReset())` returns a teardown that then gets called.
-55. Count `next lint` errors with `grep "Error:"`; the summary line misleads.
-56. TanStack `mutate()` per-call callbacks are dropped if the component unmounts before the mutation settles. Put durable effects in the hook's options.
-57. A stray `NODE_ENV` in an agent's shell breaks tools in ways that look like code failures. With `production`, `npm ci` silently omits devDependencies, and vitest loads React's production build ("React.act is not a function"); bcc-frontend's `vitest.config.ts` now pins `NODE_ENV=test`, but older worktrees don't have that. With `development`, `next build` fails on `/404`. When a whole suite fails the same way, check `echo $NODE_ENV` first, and run with `env -u NODE_ENV`.
-58. Sentry 10 hands `beforeSendTransaction` live `Scope` objects inside `sdkProcessingMetadata`. A scrubber must skip that key and descend only into plain objects: a generic deep walk visits millions of nodes. Hand-made test events can't show this.
-59. next-auth 4's `getSession()` never rejects. A network error, a non-OK status and a non-JSON body all return `null`, the same value as signed out, so a `try/catch` around it is dead code. Code that must not treat a failed read as signed out needs other evidence, such as `isSessionUnknown()` in `bcc-frontend:src/lib/auth/session-boundary.ts`.
-60. `vercel curl` against a protected preview creates a "Protection Bypass for Automation" secret on the Vercel project the first time it runs. That widens access ([HANDOFF.md](HANDOFF.md) gate 7), so ask the owner first.
-
-**Review method**
-
-61. A null result from a check that can't observe the property is not evidence. Before contradicting a positive finding, name the property your check tests and the one the finding claims ("unclosed" is not "stray"), reproduce the finder's method rather than your own, and point at the line where the two behaviours diverge.
-62. Settle cross-repo claims against the remote (`gh api repos/<owner>/<repo>/contents/<path>?ref=main`), not against a local sibling directory. A sibling may be stale, or not a checkout of that repo at all: run `git config --get remote.origin.url` and `git rev-parse HEAD` in it before quoting a grep from it.
-63. Treat a clean zero like a guard's PASS. Before concluding anything from it, add a positive control that must match: a broken regex, a wrong path or a failed tool all report zero everywhere.
-64. After correcting a claim, sweep for the claim, not the sentence. Grep the whole file and the live PR body (`gh pr view --json body`) for every form it takes (headings, table cells, negations, the figures), and say how many places you fixed. Don't restate counts of a list kept elsewhere ("all four gates"): name the exception instead, because counts go stale like line numbers.
-65. Before a plan or PR claims something costs a query, a read or a lock, open the code that would pay it: a memoising reader or an existing second caller makes the claim false. Lead with the reason you can demonstrate. Correctness arguments get checked; performance arguments get believed.
-66. Read the executing code, not comments and docblocks. Before calling a parameter a gate, grep for it in the receiver's executing code: a parameter kept in the signature and docblock can filter nothing. A `{@see …}` mention in a docblock is not a caller, and a helper's comment doesn't tell you its side effects, so read the callee at the PR head.
-67. When a contract entry or PR body says a behaviour is "unchanged" or has "always" worked that way, diff the behaviour at the PR's base before accepting it. A client can't detect a change written up as if it had always been so.
-68. When a fix relies on a value staying fixed, list every place that writes it (every call site of the code that sets it, at the PR head), not just the one the PR changed.
-69. When a PR deletes a test file, list every case it held and confirm that each is still covered elsewhere: unrelated guards often share a file.
-70. A types-only PR can still duplicate. Before approving a new union or alias, grep `bcc-frontend:src/lib/api/types.ts` for its literals. Two aliases for one fact never fail a build; they drift.
-71. When a return type widens to nullable, grep every call site and ask what each one does with null. The type checker flags only the consumers that stop type-checking; `??`, `?->` and `foreach ($x ?? [] …)` absorb the null silently, and that silent site is often the visible bug. Say in the PR which sites the checker found and which it couldn't.
-72. A layout that looks wrong may be deliberate. Before recommending a "fix", look for a sibling pattern that establishes intent (in bcc-frontend, route groups such as `(auth)` and `(main)` are deliberate shell boundaries), and ask the author. Never put an assumption inside a question's suggested answer: the reader answers the question and takes the assumption on trust.
-73. Probe every third-party API a plan names before the plan is approved: check that the endpoint resolves, responds, and returns the shape the implementation needs. A plan once built on three dead or outdated endpoints cost commits in three repos before anyone probed them.
-
-**Added later.** These traps are numbered after 73, so that existing trap numbers stay stable. They are grouped by the same areas.
-
-*Git, shell and Windows*
-
-74. On Windows, Python's `subprocess` given a bare `bash` can resolve to WSL's bash, which refuses CRLF working-tree scripts and dies before any assertion runs. Pin Git Bash's full path, and count a run whose anchors matched nothing as a failure, never a pass (trap 12).
-75. Save a command's real exit status immediately, before another command replaces it. For the two-commit `git merge-tree --write-tree` mode (without `--stdin`), 0 means clean, 1 means conflicts, and any other status means the merge could not complete. Never infer a clean merge from absent text markers: several conflict types have none. See [Git's exit-status and conflict guidance](https://git-scm.com/docs/git-merge-tree#_mistakes_to_avoid).
-76. Git Bash path-converts a bare `"/"` argument fragment, so `--jq '.status+"/"+.conclusion'` concatenates a Windows path and fails, and a polling loop then reads an empty value forever without an error. Use jq string interpolation (`--jq '"\(.status)|\(.conclusion // "-")"'`), or set `MSYS_NO_PATHCONV=1` for that one command (trap 5).
-77. Native stderr handling in Windows PowerShell 5.1 depends on the host and redirection. Keep terminating-error handling for filesystem cmdlets; check `$LASTEXITCODE` immediately after a native program and handle its stderr explicitly. Do not globally switch `$ErrorActionPreference` to `'Continue'` to hide a failure.
-78. When an empty `rg` or `grep` search drives a decision, check a known positive control with the same flags and distinguish no matches from a tool error. A suspected tool bug needs a reproducible command with known input and expected output (trap 63).
-
-*CI and GitHub*
-
-79. `gh run list --limit 1` can return the previous run while the new one hasn't registered yet, and a wait loop then exits at once on its "completed" status. Select the run by head SHA: `--json databaseId,headSha --jq 'map(select(.headSha=="<sha>"))[0]'`.
-80. A failed CodeQL analysis looks like a clean one. In the code-scanning analyses API it reports 0 results, with `rules_count` 0 and a non-empty `error`, and it closes no alerts. Before reading "0 results" as clean, check that `rules_count` is above 0 and `error` is empty.
-
-*PHP and WordPress*
-
-81. `ALTER TABLE … ADD COLUMN … AFTER <x>` fails when `<x>` is missing, and the installers probe only for the column being added. On an older schema the ALTER fails, is logged, and the column is never added. Anchor on a column from the base `CREATE TABLE`, never on another added column. Column order is cosmetic here, because repositories list their columns explicitly.
-
-*PHPUnit and tests*
-
-82. MySQL's `group_concat_max_len` defaults to 1024 bytes, so an `MD5(GROUP_CONCAT(...))` digest of a table silently truncates and can leave out the row under test. Read the rows into PHP and compare arrays.
-83. The local database clock can differ from UTC, so a test that compares times can fail locally and pass in CI. Seed times from `SiteClock::now()` (`bcc-trust:app/Domain/Core/Support/SiteClock.php`), never from the database's `NOW()`.
-84. bcc-trust's integration harness creates a minimal `posts` table, without `post_author`, `post_content`, `post_excerpt` or `post_date_gmt`, so a real-row `get_post()` errors and returns null. Add the columns a suite needs when they are missing (see `ensurePostColumns()` in `HallArchiveRepositoryIntegrationTest`). Never drop the table or delete all its rows: the next suite shares the database.
-85. Never edit a test file by replacing the span from one method to the next. The file may not be ordered the way you assume, and the deleted tests simply stop running while the suite stays green. Edit one method at a time, then compare test names before and after (`git show HEAD:<file> | grep -oE "public function test[A-Za-z0-9_]*" | sort` against the same for the working tree, with `comm -3`). A count alone hides a rename.
-86. PHPUnit's default dot output does not identify individual tests. Verify a new test through named discovery (`--list-tests`), named execution output or a targeted filter that actually runs it. Test and assertion totals are corroborating evidence; they do not prove which test ran.
-
-*Frontend and vitest*
-
-87. A page rendered without the root layout (`global-error.tsx`, or any other standalone `<html>`) has no `--font-*` variables, because they come from the next/font classes the layout puts on `<html>`. An undefined variable makes the whole `font-family` declaration invalid, so even its fallbacks don't apply. Define the variables on that `<html>`, as `global-error.tsx` does.
-88. The guided tour opens panels from code (`bcc-frontend:src/lib/tour/registry.ts` calls `setOffcanvasOpen`) while its own modal card holds focus. Before giving any panel dialog behaviour (a focus grab, a Tab trap, closing on an outside click), `git grep` every place that opens it, not just its button: two focus traps on one key fight each other.
-89. bcc-frontend pins Tailwind 3.4, but that version and the input's `@layer` directives do not establish the complete output cascade. Inspect the stylesheet compiled from the selected source revision, then check the relevant selectors, specificity and order. Use the installed compiler (`npx --no-install tailwindcss -i src/app/globals.css -o <file>`); do not teach a universal layer/variant order from an unverified assumption.
-
-*Review method*
-
-90. `grep -E '^[+-][^+-]'` on a diff drops every added or removed markdown bullet (`+- …`). To strip only the file headers, use `grep -E '^[+-]' | grep -vE '^(\+\+\+|---) (a|b)/'`.
-91. Label each audit finding by its evidence: LIVE (reproduced on a running site), CODE (read in the source) or JUDGMENT (an opinion). The reader then knows which findings need a reproduction before anyone fixes them.
-92. Before calling a merged tree "the reviewed build", compare tree ids rather than commit messages: `git rev-parse <merged>^{tree}` against `git rev-parse <reviewed head>^{tree}`.
+The known pitfalls and their fixes are in [TRAPS.md](TRAPS.md), sorted by area. Look there first when a tool, a test or CI behaves oddly. They keep their numbers: "§10, trap 23" is trap 23 there.
