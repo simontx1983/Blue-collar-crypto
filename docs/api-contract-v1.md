@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.380 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.381 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -5710,6 +5710,18 @@ Profile-wide visibility + post-on-my-wall default + birthday-year toggle.
   - **Every field is validated before anything is written** (F-97): an invalid value (`bcc_invalid_request` 422; *since v1.158, F-294, that includes a boolean switch whose value is not a boolean, "`<field>` must be true or false.": it used to be read as `false` and switch the setting off with a 200. Accepted: `true`/`false`, `1`/`0`, `"yes"`/`"no"`, `"on"`/`"off"`, any case*) or PeepSo missing when `profile_visibility` is sent (`bcc_peepso_unavailable` 503) writes **nothing**.
   - **A write that fails after validation (v1.108)** stops the request: `bcc_internal_error` **500**, message "Some of your preferences could not be saved. Please try again.", with `error.data.saved` (list of the request's field names that DID persist, in write order: `profile_visibility`, then the user-meta fields, then `mentor_opt_in`) and `error.data.failed` (the field that did not). Earlier writes are **not** rolled back. A client must not report the save as successful, and may re-send the whole request (every write is idempotent).
 
+#### `GET /bcc/v1/me/account/email` *(v1.381)*
+
+The signed-in member's own email address and whether it is confirmed, for Settings → Account. There is no parameter: it always answers for the caller. `GET /wallets` stays without an address.
+
+- **Response 200:** `{ "email": "<address>" | null, "email_confirmed": true | false | null }`
+  - `email` is the account's stored address, also while it is not confirmed yet. While an address typed at a sign-up (with a wallet, or with a provider that confirmed none) waits for its code, it is that address (v1.380); once a code is refused because the address has an owner, the waiting address is dropped and the answer is `null`. `null` when there is neither: no address, one that is not well formed, or a sign-up placeholder (`@noreply.bcc.local`), which is never sent.
+  - `email_confirmed` follows the same rule as `GET /wallets` → `recovery.email_confirmed`: `true` proven, `false` a real address that is not proven yet, a waiting one included, `null` exactly when `email` is `null`.
+- **Auth:** required. A suspended member gets `403` `bcc_forbidden` with `error.data.reason_code: "account_suspended"`, a suspended administrator like every other member.
+- **Errors:** `bcc_unauthorized` 401; `bcc_forbidden` 403; `bcc_rate_limited` 429; `bcc_unavailable` 503 when the address, its state or the suspension could not be read. A failed read is never answered as `email: null`.
+- **Rate limit:** 30/min/user, apart from the limit of `PATCH /me/account/email`.
+- **Cache:** `Cache-Control: no-store`.
+
 #### `PATCH /bcc/v1/me/account/email` (V2 Phase 2.5)
 
 **Request** a change of the user's WordPress email. Body `{ "current_password": "...", "email": "..." }`. Server re-verifies the current password via `wp_check_password` on every call — there is no session-elevation flag.
@@ -11074,6 +11086,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.381 — 2026-12-29 — new route — `GET /me/account/email`, the member's own address for Settings
+
+Ships with bcc-trust.
+
+- **`GET /bcc/v1/me/account/email`** (new, §4): `{ email, email_confirmed }` for the signed-in member only. While an address typed at sign-up waits for its code, it is that address with `false`. Both are `null` when the account has no address and none is waiting; a sign-up placeholder is never sent. What can't be read is `bcc_unavailable` 503.
+- **Unchanged:** `PATCH /me/account/email` and its verify step, and `GET /wallets`, which carries no address.
+- **Clients:** call it on Settings → Account only. An older backend has no such route; keep the page as it is on any error, and never read an error as "no email".
 
 ### v1.380 — 2026-12-29 — changed behaviour, same shapes — a typed address belongs to nobody until it is confirmed
 
