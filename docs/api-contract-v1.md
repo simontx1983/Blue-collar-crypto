@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.384 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.385 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -4971,7 +4971,7 @@ Groups vertical — separate cache + rate-limit bucket. Returns PeepSo group row
   ```
 - **`kind` (v1.70)** ∈ {`hall`, `nft`, `validator`, `system`, `user`} — the §3.2.4 community-kind vocabulary, resolved from `_bcc_group_kind` post-meta (raw values `hall` / `holders` / `delegators` / `system`; absent → `user`).
 - **`kind_label` (v1.70)** — the pre-rendered §A2 display string, exactly the §3.2.4 kicker vocabulary (`HOLDER GROUP` and `DELEGATOR GROUP` as of v1.244, `SYSTEM COMMUNITY`, `COMMUNITY`, and a Hall by its kind as of v1.NEXT: `CHAIN HALL`, `TOPIC HALL`, or `HALL` when its kind is unknown). Frontend renders it verbatim, never maps `kind` → words.
-- **`group_url`** is a **relative** Next.js route (rendered verbatim by the frontend; an absolute URL would navigate off the headless app) and **`/communities/{slug}` for every kind**, Halls included *(v1.248, F-594; v1.70 to F-594 sent `hall` to `/halls/{slug}`)*, matching `CardUrlMap::groupUrl`'s canonical mapping (v1.68). The slug is in it as stored, not encoded a second time *(v1.382)*. *(Supersedes v1.68's "not hall-aware" caveat — that release fixed the absolute-URL drift but had no kind projected; now the vertical projects `kind`, halls route to their flavored surface. Non-hall kinds still resolve on the cross-kind `/communities/[slug]` page.)*
+- **`group_url`** is a **relative** Next.js route (rendered verbatim by the frontend; an absolute URL would navigate off the headless app) and **`/communities/{slug}` for every kind**, Halls included *(v1.248, F-594; v1.70 to F-594 sent `hall` to `/halls/{slug}`)*, matching `CardUrlMap::groupUrl`'s canonical mapping (v1.68). The slug is in it as stored, not encoded a second time *(v1.383)*. *(Supersedes v1.68's "not hall-aware" caveat — that release fixed the absolute-URL drift but had no kind projected; now the vertical projects `kind`, halls route to their flavored surface. Non-hall kinds still resolve on the cross-kind `/communities/[slug]` page.)*
 - **Inner error codes:**
   - `bcc_rate_limited` (HTTP 429)
   - `bcc_upstream_unavailable` (HTTP 503; `Retry-After: 5`)
@@ -5334,7 +5334,7 @@ Push deliveries fan out via `PushDispatcher::enqueue` (5-minute debounce + count
 
 ### 4.11 Celebrations (§O1.2 out-of-band path)
 
-Heavy celebrations whose trigger runs through an async §A3 subscriber (today: rank-up; reserved: level-up, tier-upgrade) can't ship inline on the originating request — the listener hasn't run yet. These two endpoints provide the out-of-band delivery path.
+Heavy celebrations whose trigger runs through an async §A3 subscriber (today: rank-up; reserved: level-up, tier-upgrade) can't ship inline on the originating request — the listener hasn't run yet. These two endpoints provide the out-of-band delivery path. *(v1.382)* `GET /me/badges` (§4.27) carries the same `celebration`, so a client that polls badges needs no second poll.
 
 Single-slot stash per user. A second celebration that lands before the first is consumed overwrites it — stacking Heavy moments would dilute the moment per §O1.2.
 
@@ -5347,6 +5347,7 @@ Read the pending celebration without clearing it. The two-step read+consume spli
   ```json
   {
     "celebration": {
+      "id": "9f2c41d07be3a865",
       "kind": "rank_up",
       "label": "You're now a Journeyman.",
       "icon": "rank-up"
@@ -5354,22 +5355,24 @@ Read the pending celebration without clearing it. The two-step read+consume spli
   }
   ```
   Or `{ "celebration": null }` when nothing is stashed.
+  *(v1.382)* `id` (string, opaque) stands for this one celebration: the same on every read, in every tab, and different for the next one, also when the words are the same.
 - **Errors:** `bcc_unauthorized`
 - **Cache:** `Cache-Control: private, no-store`
-- **Mapping:** Reads `wp_usermeta.bcc_pending_celebration` (JSON-encoded). Frontend polls every 60s + on window focus.
+- **Mapping:** Reads `wp_usermeta.bcc_pending_celebration` (JSON-encoded). Clients that read it from `GET /me/badges` don't need this route.
 
 #### `POST /bcc/v1/me/celebrations/consume`
 
 Clear the stash after the toast renders.
 
 - **Auth:** Bearer (required)
+- **Body (JSON), optional** *(v1.382)*: `id`, the `id` of the celebration that was shown. Only that one is cleared, and a newer one stays pending. Without it, whatever is pending is cleared.
 - **Response 200:**
   ```json
   { "ok": true }
   ```
 - **Errors:** `bcc_unauthorized`
 - **Cache:** `Cache-Control: no-store`
-- **Mapping:** `delete_user_meta($userId, 'bcc_pending_celebration')`. Idempotent — consuming when nothing is stashed is a no-op success.
+- **Mapping:** `delete_user_meta($userId, 'bcc_pending_celebration')`. Idempotent — consuming when nothing is stashed, or an `id` that is no longer pending, is a no-op success.
 
 #### Producer catalogue
 
@@ -5715,9 +5718,9 @@ Profile-wide visibility + post-on-my-wall default + birthday-year toggle.
 The signed-in member's own email address and whether it is confirmed, for Settings → Account. There is no parameter: it always answers for the caller. `GET /wallets` stays without an address.
 
 - **Response 200:** `{ "email": "<address>" | null, "email_confirmed": true | false | null }`
-  - `email` is the account's stored address, also while it is not confirmed yet. `null` when there is no usable address: none, one that is not well formed, or a wallet sign-up placeholder (`@noreply.bcc.local`), which is never sent. An address typed at a sign-up (with a wallet, or with a provider that confirmed none) is not the account's until it is confirmed, so `email` is `null` until then.
-  - `email_confirmed` follows the same rule as `GET /wallets` → `recovery.email_confirmed`: `true` proven, `false` a real address that is not proven yet, `null` exactly when `email` is `null`. One difference: while a typed address waits for its code, this route answers `null` for both, and `recovery.email_confirmed` says `false` (v1.380).
-- **Auth:** required. A suspended member gets `403` `bcc_forbidden` with `error.data.reason_code: "account_suspended"`.
+  - `email` is the account's stored address, also while it is not confirmed yet. While an address typed at a sign-up (with a wallet, or with a provider that confirmed none) waits for its code, it is that address (v1.380); once a code is refused because the address has an owner, the waiting address is dropped and the answer is `null`. `null` when there is neither: no address, one that is not well formed, or a sign-up placeholder (`@noreply.bcc.local`), which is never sent.
+  - `email_confirmed` follows the same rule as `GET /wallets` → `recovery.email_confirmed`: `true` proven, `false` a real address that is not proven yet, a waiting one included, `null` exactly when `email` is `null`.
+- **Auth:** required. A suspended member gets `403` `bcc_forbidden` with `error.data.reason_code: "account_suspended"`, a suspended administrator like every other member.
 - **Errors:** `bcc_unauthorized` 401; `bcc_forbidden` 403; `bcc_rate_limited` 429; `bcc_unavailable` 503 when the address, its state or the suspension could not be read. A failed read is never answered as `email: null`.
 - **Rate limit:** 30/min/user, apart from the limit of `PATCH /me/account/email`.
 - **Cache:** `Cache-Control: no-store`.
@@ -6371,7 +6374,7 @@ Read the attestation roster for an entity.
   Self-only views (e.g. an operator querying their own
   attestation surface) MAY include the weights — that's a future
   endpoint, not in V1 scope.
-- **Attestor visibility (v1.150, F-356):** an item is **omitted** when the viewer may not see its attestor's profile — the profile gate (`ProfileAccess::canViewProfile`: the attestor's profile privacy level for this viewer, and suspension; the attestor and admins always pass). So an anonymous visitor never gets the handle, name, avatar or score of an attestor whose profile is private to signed-out viewers. **Display only:** being left out here changes neither the `summary` counts nor a score. *(v1.383)* One group of attestors is different: while an attestor's account is suspended or banned, their vouches and backs count neither in `summary` nor for the score or Elite, and they count again afterwards. `pagination` still goes by every active attestation. `hide_from_search` does **not** hide an attestor here (it hides a member from search and the directory). No shape change; a page may hold fewer items than `per_page`. The profile vouch line's `top_vouchers` (§4.4) applies the same rule.
+- **Attestor visibility (v1.150, F-356):** an item is **omitted** when the viewer may not see its attestor's profile — the profile gate (`ProfileAccess::canViewProfile`: the attestor's profile privacy level for this viewer, and suspension; the attestor and admins always pass). So an anonymous visitor never gets the handle, name, avatar or score of an attestor whose profile is private to signed-out viewers. **Display only:** being left out here changes neither the `summary` counts nor a score. *(v1.384)* One group of attestors is different: while an attestor's account is suspended or banned, their vouches and backs count neither in `summary` nor for the score or Elite, and they count again afterwards. `pagination` still goes by every active attestation. `hide_from_search` does **not** hide an attestor here (it hides a member from search and the directory). No shape change; a page may hold fewer items than `per_page`. The profile vouch line's `top_vouchers` (§4.4) applies the same rule.
 - **Member target privacy (v1.168):** for `target_kind=user_profile` (where `target_id` is the user id) the roster is a read about that member, so it answers to the member's profile like every `/users/:handle/*` route. If their `profile_visibility` does not admit this viewer, or the account is suspended, the route answers `bcc_forbidden` **403** with `error.data.reason: "profile_private"` and no roster. The member and admins always pass. Card kinds are pages, not members, so this profile gate does not apply to them; the secret-page rule below does. The attestor rule above still applies to each row.
 - **SECRET pages** *(since v1.178)*: for the three card kinds, a page that is secret (`peepso_page_privacy = 2`) and that the viewer may not see (author, site admins, members and invitees may; see `GET /cards/:type/:id`) answers the roster of a target nobody has vouched for: `items: []`, zero `summary` counts, `total_pages: 0`, `has_more: false`, with the requested `page` and `per_page`. That is exactly what a page that does not exist answers, so the response never shows the page is there.
 - **Errors:** `bcc_invalid_request` 400 (bad `target_kind`, `target_id`, `kind` or `sort`) · `bcc_forbidden` **403** with `error.data.reason: "profile_private"` (v1.168, `user_profile` only; see above)
@@ -7293,12 +7296,13 @@ Coalesced per-viewer badge payload. Replaces three previously-uncached polling e
 - **Query:** `open_threads` (optional) — comma-separated conversation root ids; non-numeric tokens dropped; capped at **5**. Threads the viewer isn't a participant of are silently absent.
 - **Response 200:**
   ```json
-  { "data": { "messages_unread": 3, "notifications_unread": 1, "disputes_open": 1, "open_thread_hints": { "12": { "latest_message_id": 9981, "posted_at": "2026-06-10T14:03:11Z" } }, "polled_at": "2026-06-10T14:05:00Z" } }
+  { "data": { "messages_unread": 3, "notifications_unread": 1, "disputes_open": 1, "open_thread_hints": { "12": { "latest_message_id": 9981, "posted_at": "2026-06-10T14:03:11Z" } }, "polled_at": "2026-06-10T14:05:00Z", "celebration": null } }
   ```
   *(v1.237, structure A row 18)* `disputes_open` (`int | null`): the number of disputes the viewer filed that are still open (status `reviewing`), the same cases `/disputes` lists; `null` when the count couldn't be read (never `0` on a failure, and not cached), and the frontend then shows no dot and no number. Fresh after the viewer files a dispute or one changes status.
   `open_thread_hints` lets an open conversation refetch only when `latest_message_id` advances. `polled_at` refreshes even on a cache hit (counts may be up to 15s older than `polled_at`).
+  *(v1.382)* `celebration` (`{ id, kind, label, icon } | null`): the viewer's pending celebration, the same object as `GET /me/celebrations/pending` (§4.11). `null` when there is none, and also when it could not be read; the counts are answered either way. It is read on every request, never from the payload cache, and stays pending until `POST /me/celebrations/consume`.
 - **Errors:** `bcc_unauthorized` 401
-- **Cache:** `Cache-Control: private, max-age=10` · `Vary: Authorization, Cookie` *(v1.283)*. Server-side: 15s payload cache via the §5 generation-counter pattern (group `bcc_badges`), bumped on bell-row create, mark-read, DM send, DM view.
+- **Cache:** `Cache-Control: private, max-age=10`, or `private, no-store` when the answer holds a `celebration` *(v1.382)* · `Vary: Authorization, Cookie` *(v1.283)*. Server-side: 15s payload cache via the §5 generation-counter pattern (group `bcc_badges`), bumped on bell-row create, mark-read, DM send, DM view.
 - **Mapping:** `MeBadgesEndpoint::get` (route `MeBadgesEndpoint.php:50`) → `BadgesService::getBadges` (← `MessagesService` + `NotificationRepository` + `PeepSoMessageRepository`). Relates to §4.19.
 
 #### `POST /bcc/v1/me/reports`
@@ -7533,7 +7537,7 @@ Remove the viewer's own review on a page.
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
 - **Path:** `id` — the target **page id** (`\d+`, `absint`); this is the page whose review by the viewer is removed, not a review-row id. **v1.49:** member self-page ids are valid here — this is the member-review removal path. The frontend sources the id from the member card's `review_target_id` field (it never derives `ID_BASE` itself). *(v1.327)* It works whatever the member card's `can_review` says.
 - **Erasure** *(v1.285)*: the review's written text is erased in the same transaction as the removal, so it is not kept after the review is removed. The grade is removed from the page's score as before, and the removal is still audit-logged.
-- **What goes with it** *(v1.384)*: the review's feed post, with the comments and reactions under it, and every owner's answer to the review are gone for everybody in the same call, as with `DELETE /feed/:feed_id`. A review the member writes later on the same page gets a new feed post, and can be answered again. A review hidden by moderation is left as it is, and is still hidden when the member writes it again. The answer below doesn't say when something could not be ended. That is logged, and made up for when the member writes the next review.
+- **What goes with it** *(v1.385)*: the review's feed post, with the comments and reactions under it, and every owner's answer to the review are gone for everybody in the same call, as with `DELETE /feed/:feed_id`. A review the member writes later on the same page gets a new feed post, and can be answered again. A review hidden by moderation is left as it is, and is still hidden when the member writes it again. The answer below doesn't say when something could not be ended. That is logged, and made up for when the member writes the next review.
 - **Response 200:** `{ "data": { "ok": true, "page_id": 4471 } }`
 - **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (`page_id` ≤ 0) · `bcc_unavailable` 503 (vote-removal failure)
 - **Cache:** `Cache-Control: no-store`
@@ -8005,7 +8009,7 @@ Backfills the `####` endpoint headers the contract already cross-references (§4
 Cross-kind single-group detail view-model (`nft`/`hall`/`system`/`user`). Powers `/communities/[slug]` header, membership pill, join/leave controls, and the `feed_visible` + `permissions.can_read_feed` gate consumed by `<GroupFeedSection>`.
 
 - **Auth:** Anonymous OR Bearer. Anonymous → public slice (`viewer_membership: null`); authed → `viewer_membership` + viewer-resolved `permissions`.
-- **Path:** `slug`, required: the community's stored address, exactly as the API sends it. *(v1.382)* Up to 200 characters of `a-z`, `0-9`, `_`, `-` and percent-encoded characters (an emoji, a letter outside ASCII), e.g. `node_runners` or `solana-%f0%9f%9a%80`. It is URL-safe already: `/communities/` + `slug` is the page, with no further encoding. A request may also carry it encoded once more (`encodeURIComponent(slug)`). Any other address answers 404: `bcc_not_found`, or WordPress' own `rest_no_route` when it holds a character no stored address has (a dot, a space) or starts with `-`.
+- **Path:** `slug`, required: the community's stored address, exactly as the API sends it. *(v1.383)* Up to 200 characters of `a-z`, `0-9`, `_`, `-` and percent-encoded characters (an emoji, a letter outside ASCII), e.g. `node_runners` or `solana-%f0%9f%9a%80`. It is URL-safe already: `/communities/` + `slug` is the page, with no further encoding. A request may also carry it encoded once more (`encodeURIComponent(slug)`). Any other address answers 404: `bcc_not_found`, or WordPress' own `rest_no_route` when it holds a character no stored address has (a dot, a space) or starts with `-`.
 - **Response 200:**
   ```json
   { "id": 4231, "slug": "holders-bored-apes", "name": "Holders: Bored Apes", "type": "nft", "privacy": "closed", "description": "…", "image_url": "https://…", "image_fallback_url": null, "member_count": 87, "verification": { "kind": "on_chain", "label": "On-Chain Verified" }, "activity": { "posts_last_7d": 14, "active_members_7d": 5, "last_activity_at": "2026-05-04T14:22:00Z", "heat": "warm", "heat_label": "Warm" }, "collection_stats": { "...": "§4.7.4 block, NFT-type only else null" }, "viewer_membership": { "is_member": true, "joined_at": "2026-01-12T00:00:00Z" }, "permissions": { "can_join": { "allowed": false, "unlock_hint": null, "reason_code": "already_member" }, "can_leave": { "allowed": true, "unlock_hint": null, "reason_code": null }, "can_read_feed": { "allowed": true, "unlock_hint": null, "reason_code": null } }, "feed_visible": true, "members_visible": true, "can_use_public_all": true, "can_manage_public_all_policy": false, "public_all_members_enabled": false, "chain_tag": "ethereum", "trust_min": null, "links": { "self": "/groups/holders-bored-apes" }, "card": { "...": "community Card view-model per §3.2.4 — card_kind: \"community\", community_dossier populated" } }
@@ -11088,12 +11092,12 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.384 — 2026-12-29 — behaviour change, no change of shape — a removed review takes its comments and the owner's answer along
+### v1.385 — 2026-12-29 — behaviour change, no change of shape — a removed review takes its comments and the owner's answer along
 
 - **`DELETE /me/reviews/:id` (§4):** the review's feed post and every owner's answer to it are ended in the same call, the same way as a deleted post. Before this they stayed, and a review the member wrote later on the same page took them over.
 - **Unchanged:** the path, the answer, the errors, the score, and reviews that staff or a dispute removed. A review hidden by moderation is left as it is, and is still hidden when it is written again.
 
-### v1.383 — 2026-12-29 — behaviour change, no change of shape — a vouch grows with its giver's account
+### v1.384 — 2026-12-29 — behaviour change, no change of shape — a vouch grows with its giver's account
 
 Ships with bcc-trust. No new route, field or error code.
 
@@ -11102,7 +11106,7 @@ Ships with bcc-trust. No new route, field or error code.
 - **`vouch_count` and `stand_behind_count` in `summary` (§4.20), `endorsement_count` with `sort=endorsements`, and `endorsements_received`** count the same vouches as the score, so they leave out those givers too. `pagination` in §4.20 and `divergence_state` still go by every active attestation.
 - **Clients:** nothing to change.
 
-### v1.382 — 2026-12-29 — accepts more, same shape — a community opens by every address it can have
+### v1.383 — 2026-12-29 — accepts more, same shape — a community opens by every address it can have
 
 Ships with bcc-trust and bcc-search. No new route, field or error code.
 
@@ -11111,11 +11115,21 @@ Ships with bcc-trust and bcc-search. No new route, field or error code.
 - **`GET /search/groups`** (bcc-search): `group_url` holds the slug as stored.
 - **Clients:** `slug` is URL-safe as sent. Put it in a link as it is; encoding it again names another address.
 
+### v1.382 — 2026-12-29 — additive — `GET /me/badges` carries the pending celebration
+
+Ships with bcc-trust #1171. No new route or error code.
+
+- **`GET /me/badges`** gains `celebration` (`{ id, kind, label, icon } | null`), the same object as `GET /me/celebrations/pending`. An answer that holds one is `Cache-Control: private, no-store`; otherwise the header stays `private, max-age=10`.
+- **`id`** is new on both reads. It is opaque, the same on every read of one celebration, and different for the next one.
+- **`POST /me/celebrations/consume`** takes an optional `id` and then clears only that celebration. Without it, it works as before.
+- **`GET /me/celebrations/pending`** stays for clients that still use it.
+- **Clients:** read `celebration` from the badges answer and stop polling `/me/celebrations/pending`. Remember the `id` of a celebration that was shown, across tabs, and don't show it again; send that `id` to consume. Until the server sends the field, it is absent: treat that as `null`.
+
 ### v1.381 — 2026-12-29 — new route — `GET /me/account/email`, the member's own address for Settings
 
 Ships with bcc-trust.
 
-- **`GET /bcc/v1/me/account/email`** (new, §4): `{ email, email_confirmed }` for the signed-in member only. Both are `null` when the account has no usable address; a wallet sign-up placeholder is never sent. What can't be read is `bcc_unavailable` 503.
+- **`GET /bcc/v1/me/account/email`** (new, §4): `{ email, email_confirmed }` for the signed-in member only. While an address typed at sign-up waits for its code, it is that address with `false`. Both are `null` when the account has no address and none is waiting; a sign-up placeholder is never sent. What can't be read is `bcc_unavailable` 503.
 - **Unchanged:** `PATCH /me/account/email` and its verify step, and `GET /wallets`, which carries no address.
 - **Clients:** call it on Settings → Account only. An older backend has no such route; keep the page as it is on any error, and never read an error as "no email".
 
