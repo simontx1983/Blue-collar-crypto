@@ -282,8 +282,8 @@ find bcc-core bcc-search bcc-trust -name '*.php' -not -path '*/vendor/*' -print0
 
 A lint sees only what PHP reports while compiling. A deprecation raised at run
 time (a deprecated function call, for example) needs a short window with every
-error level logged on staging, or CI on the new version. CI still pins PHP
-8.3 ([docs/ai/DEPLOYMENT.md](ai/DEPLOYMENT.md), "Runtime").
+error level logged on staging, or CI on the new version. bcc-trust's CI
+runs PHP 8.5; bcc-core's and bcc-search's still pin 8.3 ([docs/ai/DEPLOYMENT.md](ai/DEPLOYMENT.md), "Runtime").
 
 ### 4. The standing rules still hold
 

@@ -212,7 +212,7 @@ It gets a column here for that reason.
 | Concern | local | **CI** | staging | production |
 |---|---|---|---|---|
 | Stack | Local by Flywheel — nginx 1.26.1, MySQL 8.0.35 | `ubuntu-latest` + `shivammathur/setup-php` | LiteSpeed on Hostinger | LiteSpeed on Hostinger |
-| PHP | site **8.3.29**; ⚠ the `php` on PATH is **8.2.30** | **8.3** in all three plugin repos (`ci.yml`); the umbrella guards run 8.2 | **8.5.13** (since 2026-12-09; 8.3.30 before) | **8.5.13** (since 2026-12-09; 8.3.30 before) |
+| PHP | site **8.3.29**; ⚠ the `php` on PATH is **8.2.30** | **8.5** in bcc-trust, **8.3** in bcc-core and bcc-search (`ci.yml`); the umbrella guards run 8.2 | **8.5.13** (since 2026-12-09; 8.3.30 before) | **8.5.13** (since 2026-12-09; 8.3.30 before) |
 | Object cache | Redis drop-in present | none | — | — |
 | Redis | optional | none | recommended; mind the `WP_REDIS_TIMEOUT` gotcha | recommended; same gotcha |
 
@@ -236,7 +236,7 @@ It gets a column here for that reason.
 > release. Local by Flywheel offers whichever 8.3 build it ships; matching the patch
 > exactly requires its UI, not a config edit.
 
-### ⚠️ CI runs PHP 8.3 while both remotes run 8.5
+### ⚠️ bcc-core's and bcc-search's CI runs PHP 8.3 while both remotes run 8.5
 
 > ⚠ **Superseded on 2026-12-09:** both remotes now run PHP **8.5.13** (hosting
 > move). The open gap is now CI in bcc-core and bcc-search (8.3) and the umbrella
@@ -321,7 +321,7 @@ very thing bcc-trust #379 (issue #191) exists to prevent. It also moves PHPStan'
 which at level 8 can surface new findings. It therefore belongs in its own PR with
 its own review, never bundled with a runner bump.
 
-**Still open:** CI on 8.3 against the servers' 8.5 (a CI change needs the owner's OK). `bcc-core` and
+**Still open:** bcc-core's and bcc-search's CI on 8.3 against the servers' 8.5 (a CI change needs the owner's OK). `bcc-core` and
 `bcc-search` set no platform, so a bump there moves both the runtime *and* the
 PHPStan target in one step — expect level-8 findings. `bcc-trust` keeps its 8.2
 target through `config.platform.php`. None of the measurements above were
