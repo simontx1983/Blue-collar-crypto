@@ -43,12 +43,13 @@ What each repo runs [VERIFIED, workflow files, 2026-11-25]:
 | umbrella | "Cross-repo guards: contract · subsystem · cadence · dead-file". It checks out all four sibling repos at their default-branch tip and runs the five guards plus their regression tests | scheduled `site-url-guard` (daily) and `staging-cache-probe` (weekly) |
 | bcc-core | "PHP — PHPStan L8 · PHPUnit", plus a classmap guard (the committed `vendor/` is the deploy artifact) | on pull requests "Plugins that use bcc-core" (`dependents.yml`): bcc-trust's PHPStan, unit, MySQL and MariaDB tests and bcc-search's PHPStan and unit tests, run against this pull request |
 | bcc-search | "PHP — syntax · PHPStan L8 · PHPUnit" (checks out bcc-core) | deploy health-base guard |
-| bcc-trust | "PHP — PHPStan L8 · PHPUnit · guardrails" (green only when its two halves are: "PHP unit tests", and "PHP static checks and controls" with class map parity, PHPStan, arch-guardrails, endpoint-exposure guard, mutation controls, golden-staleness and the intent-guard harness) and "PHP integration (MySQL)" | MariaDB 11.8 integration, DB mutation controls |
+| bcc-trust | "PHP — PHPStan L8 · PHPUnit · guardrails" (green only when its two halves are: "PHP unit tests", and "PHP static checks and controls" with class map parity, PHPStan, arch-guardrails, endpoint-exposure guard, mutation controls, golden-staleness and the intent-guard harness) and "PHP integration (MySQL)" (green only when "PHP integration tests (MySQL)" is) | MariaDB 11.8 integration, DB mutation controls. On `main` only: "Same inputs as the pull request" and "Main is tested" |
 | bcc-frontend | "Frontend — tsc · lint · vitest" (plus knip for dead files) | the Vercel build status (not required, but read it: `next build` runs only there) |
 
 **How the repos interact:**
 - On every push to `main`, each sibling repo notifies the umbrella, which re-runs its cross-repo guards.
 - **A staging deploy fires only when the whole CI workflow succeeds**, including the jobs that aren't required for merge.
+- **bcc-trust's `main` doesn't repeat a run on the same inputs.** When the merged pull request's own run tested the same code with the same bcc-core, machine image, PHP and composer, `main` skips the test jobs, and the staging deploy follows sooner. Any doubt means the full run; a comparison without an answer is red, and nothing is deployed. Details: [ci-topology.md](../ci-topology.md).
 - Sibling checkouts in CI use the **current default-branch tip**, not a pinned SHA. So a trust PR that needs an unmerged core change fails until core merges. Re-running a job reuses the original merge ref; update the branch instead.
 
 ## Plugins: staging to production

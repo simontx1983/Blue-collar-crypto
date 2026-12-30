@@ -225,7 +225,8 @@ It gets a column here for that reason.
 > before it can run the suite.
 >
 > ⚠ **Since the 2026-12-09 hosting move the remotes run 8.5.13**, so local (8.3)
-> and CI (8.3; umbrella guards 8.2) no longer match the servers' minor version. The rest of this
+> and CI (8.3 in bcc-core and bcc-search, umbrella guards 8.2; bcc-trust is on 8.5) no longer all match
+> the servers' minor version. The rest of this
 > note describes the state before the move.
 >
 > **Local's PHP minor version now matches the remotes** (local was 8.2.30 until the
@@ -238,8 +239,8 @@ It gets a column here for that reason.
 ### ⚠️ CI runs PHP 8.3 while both remotes run 8.5
 
 > ⚠ **Superseded on 2026-12-09:** both remotes now run PHP **8.5.13** (hosting
-> move). The open gap is now CI (8.3 in all three plugin repos; umbrella guards
-> 8.2) against the servers (8.5). The 8.2-vs-8.3 analysis below the table is
+> move). The open gap is now CI in bcc-core and bcc-search (8.3) and the umbrella
+> guards (8.2) against the servers (8.5); bcc-trust's CI runs 8.5. The 8.2-vs-8.3 analysis below the table is
 > history: that bump is done in every repo.
 
 ⚠ **This section was audited in 2026-08 and three of its findings had gone stale
@@ -250,17 +251,19 @@ memory of it.
 | Repo | PHP pin | Where | Composer | `require.php` | `config.platform.php` |
 |---|---|---|---|---|---|
 | `bcc-core` | **8.3** | `ci.yml`, one job | `install` | `>=8.0` | unset |
-| `bcc-trust` | **8.3** in **SIX** jobs | `ci.yml`: `php-unit`, `php-static`, `integration`, `mutation-controls-db`, `mutation-controls-revocation`, `integration-mariadb` | `install` *(since bcc-trust #379)* | `>=8.1` | **`8.2.0`** |
+| `bcc-trust` | **8.5** in **SEVEN** jobs | `ci.yml`: `same-inputs`, `php-unit`, `php-static`, `integration-mysql`, `mutation-controls-db`, `mutation-controls-revocation`, `integration-mariadb` | `install` *(since bcc-trust #379)* | `>=8.1` | **`8.2.0`** |
 | `bcc-search` | **8.3** | `ci.yml`, one job | `install` | `>=8.1` | unset |
 
 All three commit `composer.lock`.
 
 **What had rotted:**
 
-1. **`bcc-trust` pins PHP in six jobs, not two.** Bumping only some of them
+1. **`bcc-trust` pins PHP in seven jobs, not two.** Bumping only some of them
    would leave the rest behind *and* report a pass it had not earned, so list
-   them first: `grep -n php-version .github/workflows/ci.yml`. The seventh job,
-   `php`, only checks that `php-unit` and `php-static` passed and sets up no PHP.
+   them first: `grep -n php-version .github/workflows/ci.yml`. `same-inputs`
+   compares its PHP with the one the test jobs noted, so a job left behind makes
+   every run on `main` a full one. The other jobs (`inputs`, `php`, `integration`,
+   `main-result`) set up no PHP.
 2. **`bcc-trust` runs `composer install`, not `composer update`.** Changed in
    bcc-trust **#379** (issue **#191**, still open), which committed the lock for
    exactly this reason: `update`
