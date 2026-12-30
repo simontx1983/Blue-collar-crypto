@@ -19,7 +19,7 @@
 # Why: `cmd | tail` reports tail's exit status and throws away everything
 # but the last lines, so a failing run can read as a pass and the evidence
 # is lost (docs/ai/CONVENTIONS.md §10, trap 1). This script implements that
-# convention mechanically, for Claude Code and Codex alike.
+# convention mechanically.
 #
 # Where logs go:
 #   ${BCC_AGENT_LOG_DIR:-$HOME/.agent-logs}/<repo name>/<UTC time>-<label>.log

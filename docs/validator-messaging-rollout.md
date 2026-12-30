@@ -1,6 +1,6 @@
 # Validator Messaging — Staging Rollout Runbook
 
-**Audience:** Phillip + Tialuxe (operators).
+**Audience:** the operators (owner and second engineer).
 **Scope:** enabling the validator-messaging feature on **staging**. Production is a
 separate, explicitly-approved rollout — see [Production](#production-separate-and-held).
 **Related:** [operator-runbook.md](operator-runbook.md) · [deploy-runbook.md](deploy-runbook.md) ·

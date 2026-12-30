@@ -24,7 +24,7 @@ Path prefixes: `core:`, `trust:` and `search:` mean the plugin repos; `fe:` mean
 - **Password rules:** at least 8 characters everywhere, and breached passwords are refused.
 - **Captcha:** a Turnstile step-up appears only after repeated failures. It is configuration-driven and off until keys exist.
 - **Account changes:** changing email, changing password or deleting the account needs the current password **or** a wallet signature bound to that purpose.
-- **Suspended members** can sign in **read-only**. The only change they may make is their password.
+- **Suspended members** can sign in **read-only**. They may still change their password, who can see their profile and who can message them. They can't post, comment, write messages or change any text or picture.
 
 Contract: §1 (auth), §4.1 (wallet auth), §4.24 (wallets and recovery).
 
@@ -134,7 +134,7 @@ A **member's** self-send proves access only: groups, badges and quests. Trust we
 - The operator profile (`/me/operator-profile`).
 - Validator messaging: a pre-claim queue plus operator DMs, behind the `bcc_validator_messaging_enabled` option (default off; see [`validator-messaging-rollout.md`](../validator-messaging-rollout.md)).
 - Announcements (below).
-- No vouch, back or report actions on **unclaimed** pages.
+- No vouch, back or report actions on **unclaimed** pages, and no review of a validator before its page is claimed.
 
 ## Trust and reputation
 
@@ -242,7 +242,7 @@ Formulas live in code and docs; point to them, don't re-derive them.
 - No cadence-pressure copy ([PROJECT.md](PROJECT.md)).
 - `@mention` fans out through the same dispatcher.
 
-**Watching.** `/me/watching*` is a rename of PeepSo follow. The old Pull/Binder vocabulary is removed [HISTORICAL].
+**Watching.** Watching a member is a PeepSo follow; watching a page is only the page (`bcc_page_follows`) and follows nobody. Both are in `/me/watching*`. The old Pull/Binder vocabulary is removed [HISTORICAL].
 
 ## Communities, groups and Halls [VERIFIED; contract §4.7, §4.34]
 
@@ -360,6 +360,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) §3.9 for the two-surface rule.
 
 **Moderation tools:**
 - content reports (`/me/reports`, `/report-user`);
+- feedback from members (`/me/feedback`; wp-admin, BCC Moderation → Feedback; mailed to the address set on that page);
 - auto-hide with a notice;
 - "Undo last override";
 - announcement takedowns;

@@ -1,12 +1,11 @@
 # Proposal — `fan_in_coordination` (+15 per voter, and a ≥65 risk record)
 
-**Status: ⭐ OPTIONS A AND B IMPLEMENTED IN bcc-trust #316 (unmerged). No score reset, no historical repair.**
+**Status: ⭐ OPTIONS A AND B IMPLEMENTED IN bcc-trust #316 (merged). No score reset, no historical repair. Sections 1 to 3 describe the behaviour before #316.**
 
 > #316 removes the `+15` per voter (option A) and stops writing any record against the page
 > owner (option B), replacing it with a system-level pattern row at `user_id = 0` carrying
 > `punitive => false` and `corroborated => false`. Detection, all three thresholds, the audit
-> row and the dedup transient are unchanged. ⚠ Measured first: **zero** `fan_in_coordination`
-> rows exist on staging, so this has no historical footprint at all.
+> row and the dedup transient are unchanged.
 >
 > Options C–E below remain open; D (promoting the three hard-coded literals to config) is
 > still worth doing.
@@ -111,11 +110,10 @@ product is supposed to grow.
 The `< 3 other pages` clause is the one that makes this sharp: it does not merely require new
 accounts, it requires **accounts that have not done much yet** — i.e. the rule is most likely
 to fire on a cohort's *first week*, before anyone has had a chance to look like a normal user.
-A genuine ring, by contrast, can defeat it trivially by voting on three unrelated pages.
 
-⚠ So the rule is **easy for a motivated attacker to evade and hard for an honest newcomer to
-avoid**, which is the same inversion found in the ring detector during #314: most lenient
-toward the accounts that warrant most scrutiny.
+⚠ So the rule on its own is weak evidence: it mostly describes honest newcomers. That is why,
+since #316, it only records a pattern for an operator to look at and has no effect on anyone's
+score.
 
 The 1-hour dedup transient bounds repetition but does not prevent recurrence: the comment notes
 it expires "so a re-clustered attack within the same day still triggers" — which also means an

@@ -107,15 +107,12 @@ When `wp-config.php` defines `WP_SITEURL`/`WP_HOME`, WordPress **ignores**
 That is the whole failure mode. A restored or copied database can carry another
 environment's URLs indefinitely while every page, every admin screen and every
 REST call serves correctly. Nothing surfaces it, because nothing reads those
-rows. This is not hypothetical: a staging-flavoured dump was restored into
-production and sat there serving correctly, with the rows pointing at
-`stage.bluecollarcrypto.io`.
+rows.
 
-Production's rows have since been corrected to `https://cms.bluecollarcrypto.io`
-and `https://bluecollarcrypto.io`, verified by direct query and against the live
-REST API. **`scripts/site-url-guard.php` is regression protection, not an
-outstanding repair** — it reads the rows directly, which is the only way to see
-past the constants.
+Production's rows must read `https://cms.bluecollarcrypto.io` (`siteurl`) and
+`https://bluecollarcrypto.io` (`home`). **`scripts/site-url-guard.php` checks
+that:** it reads the rows directly, which is the only way to see past the
+constants.
 
 ## wp-config.php block
 

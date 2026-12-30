@@ -7,13 +7,13 @@ description: Structural code search for the BCC repos with ast-grep. Use it to f
 
 `ast-grep` matches code by its syntax tree, so a pattern finds every call of a given *shape*, whatever the formatting, and ignores comments and strings that merely mention it. It needs no index, so it is never stale and works the same in any worktree.
 
-This file is the single source for both agents. Codex reads it directly (AGENTS.md points here); Claude Code loads it as a skill.
+This file is the single source for every agent. Claude Code loads it as a skill.
 
 ## Which tool to use
 
 | Question | Tool |
 |---|---|
-| Where is this class or function defined? Who references it? | **LSP** (Claude Code: `goToDefinition`, `findReferences`). PHP needs about 80 s to index bcc-trust on first use, and TypeScript about 45 s to load the project: until then, results can be **empty or incomplete**, so re-check before concluding "unused". Codex has no LSP: use ast-grep or `rg`. |
+| Where is this class or function defined? Who references it? | **LSP** (`goToDefinition`, `findReferences`). PHP needs about 80 s to index bcc-trust on first use, and TypeScript about 45 s to load the project: until then, results can be **empty or incomplete**, so re-check before concluding "unused". Without an LSP: use ast-grep or `rg`. |
 | Every call or registration of a given shape (hooks, routes, `$wpdb->get_results(...)`, `fetch(...)`) | **ast-grep** |
 | A string, config key, log message or comment | `rg` / Grep |
 
