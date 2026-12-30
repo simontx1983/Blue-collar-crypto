@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.384 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.385 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -7558,7 +7558,7 @@ the gate.
   reverses the post's Rank contribution evidence
   (`bcc_post_deleted` → `RankEvidenceIngestor::reverse('post', post_id)`);
   an admin delete of another member's post is audit-logged.
-- **A review's card** *(v1.NEXT)*: stands for the whole review.
+- **A review's card** *(v1.385)*: stands for the whole review.
   - The writer deletes it: the review is removed as with
     `DELETE /me/reviews/:id` (score, text, feed post, comments, owner's
     answer). When that fails, nothing is removed and the answer is
@@ -7580,7 +7580,7 @@ the gate.
   admin, and the caller cannot see the post at all**; same "Post not
   found." body) · `bcc_forbidden` 403 (not owner, not admin, on a post
   the caller can see) · `bcc_internal_error` 500 (trash failure) ·
-  *(v1.NEXT)* `bcc_unavailable` 503 (a review that could not be read,
+  *(v1.385)* `bcc_unavailable` 503 (a review that could not be read,
   removed or hidden)
 - **Cache:** `Cache-Control: no-store`
 - **Mapping:** `PostsEndpoint::deleteFeedPost` → `PostsService::deletePost`.
@@ -11102,7 +11102,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — behaviour change, no change of shape — deleting a review's feed card deletes the review
+### v1.385 — 2026-12-29 — behaviour change, no change of shape — deleting a review's feed card deletes the review
 
 - **`DELETE /feed/:feed_id` (§4) on a review's card:** its writer removes the whole review, as with `DELETE /me/reviews/:id`. A site admin who deletes somebody else's hides it everywhere, as with Hide in the reports list, and can restore it there.
 - **New error on this route, for a review's card only:** `bcc_unavailable` 503, when the review could not be read, removed or hidden. The review stands unchanged then.
