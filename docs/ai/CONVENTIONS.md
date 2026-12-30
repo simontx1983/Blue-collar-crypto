@@ -195,7 +195,7 @@ The hook requires literal Actions item IDs for `gh api` writes except DELETE. Fo
 
 | Repo | Command (from the repo root) | CI |
 |---|---|---|
-| bcc-core | `composer test` (phpunit); PHPStan via `vendor/bin/phpstan analyse` | PHPStan L8 + PHPUnit (required) + classmap guard |
+| bcc-core | `composer test` (phpunit); PHPStan via `vendor/bin/phpstan analyse` | PHPStan L8 + PHPUnit (required) + classmap guard; on pull requests also "Plugins that use bcc-core": bcc-trust's and bcc-search's tests against the change |
 | bcc-search | `composer test` | `php -l` + PHPStan L8 + PHPUnit (required); checks out bcc-core |
 | bcc-trust | `composer test` (filter to touching tests); `composer test:integration`; **`bash scripts/phpstan-local.sh <changed path>`** for local PHPStan; `bash scripts/arch-guardrails.sh bcc-trust`; `php scripts/golden-staleness-guard.php`. All `scripts/` paths here are bcc-trust's own `scripts/`. Don't run `composer phpstan` locally: it analyses the whole tree, it is CI's command, and installing the dev tools for it rewrites the tracked `vendor/composer/autoload_*` files. `phpstan-local.sh` restores them (see `bcc-trust:docs/running-phpstan-locally.md`) | PHPStan + unit + guardrails + mutation controls (required); MySQL integration (required); MariaDB integration and DB mutation controls (not required) |
 | bcc-frontend | `npm run typecheck`; `npm run lint` (this is `next lint`, **not** `npx eslint`); `npm test -- <paths>` | tsc + lint + knip (dead files) + vitest (required). `next build` runs only on Vercel |
