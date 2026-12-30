@@ -37,7 +37,7 @@ Below, `R` is `simontx1983/<repo>` and `N` is the PR number.
 4. **The facts, in one call:** `bash scripts/agent/pr-status.sh --repo <name> --pr N [--pr N …]` from the umbrella. It reads head, draft, checks, the `main` that CI tested, the record check, the scan report, closing keywords, the Handoff and a hold. Go on only at `ready=yes`. For a member of a group, `base_is_main=no` may be the one thing missing (step 6 is done for the group).
    - Never re-push an approved PR: a new commit voids the approval at that head. Body edits are fine.
    - `ready` doesn't judge the Handoff: at `handoff_stale=yes`, have it brought up to date first.
-   - Blocking is every check that isn't `pass`, **Vercel** included. **`ready` doesn't stop at a skipped check:** read `skipping=` in the `checks` line yourself. Above 0 is fine for these names only:
+   - Blocking is every check that isn't `pass`, **Vercel** included. **`ready` doesn't stop at a skipped check:** read `skipping=` in the `checks` line yourself. It is only a count, so above 0 read the names with `gh pr checks N -R R`. Only these are fine:
      - CodeQL on a diff of only lockfiles or manifests;
      - **bcc-trust:** "Same inputs as the pull request" and "Main is tested". Both belong to the run on `main` and are always skipped on a pull request. This covers the pull request only: in the run on `main` after a merge both must be green, and one that is skipped there stops the line like a red one.
      - Every other skipped check blocks, a required one above all: GitHub itself counts a skipped required check as passed.
