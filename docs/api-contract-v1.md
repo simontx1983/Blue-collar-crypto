@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.385 · 2026-12-30 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.386 · 2026-12-30 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -149,7 +149,7 @@ Branch on `code`, not status, to decide whether a retry can succeed:
 | Auth | `bcc_unauthorized`, `bcc_token_expired`, `bcc_token_invalid` | Refresh first (see §1.4.3), then retry once |
 | Client error | `bcc_invalid_request`, `bcc_permission_denied`, `bcc_blocked`, `bcc_forbidden` | No — the request is wrong; show UX, do not retry |
 | Resource state | `bcc_not_found`, `bcc_conflict` | No — state has changed; refetch |
-| Configuration | `bcc_push_not_configured`, `x_not_configured`, `github_not_configured`, `bcc_gate_not_configured` *(v1.NEXT)* | No — the SERVER must be reconfigured |
+| Configuration | `bcc_push_not_configured`, `x_not_configured`, `github_not_configured`, `bcc_gate_not_configured` *(v1.386)* | No — the SERVER must be reconfigured |
 
 Clients SHOULD treat any unknown `bcc_*` code as **non-retryable** by default. Retry-on-unknown is unsafe.
 
@@ -219,7 +219,7 @@ User-relationship errors (blocked, muted) use `bcc_blocked` (403). The frontend 
 | `bcc_push_not_configured` | 503 | Push subscribe | Server lacks VAPID keys |
 | `x_not_configured` | 503 | OAuth / X | Server lacks X (Twitter) OAuth config |
 | `github_not_configured` | 503 | OAuth / GitHub | Server lacks GitHub OAuth config |
-| `bcc_gate_not_configured` | 503 | NFT holder group join | *(v1.NEXT)* The group's collection record is missing or incomplete, so nobody can be checked until an operator repairs it |
+| `bcc_gate_not_configured` | 503 | NFT holder group join | *(v1.386)* The group's collection record is missing or incomplete, so nobody can be checked until an operator repairs it |
 | `invalid_nonce` | 400 | OAuth callbacks | Stale or mismatched nonce |
 | `share_not_found` | 404 | OAuth / X verify | No tweet found that links this site |
 | `bcc_nft_not_owned` | 403 | NFT showcase | Selected NFT isn't in the viewer's linked wallets |
@@ -3977,14 +3977,14 @@ Explicit user-initiated join. Verifies eligibility server-side, clears any activ
     the membership write itself failed (PeepSo unavailable). A banned row is
     refused as a moderator eviction above since v1.129, not here.
     *(Since v1.215, H7)* also when the member's group opt-out state could
-    not be read, or *(v1.329)* whether the group is published, or *(v1.NEXT)* the
+    not be read, or *(v1.329)* whether the group is published, or *(v1.386)* the
     group's collection record. Retryable, like the rest.
     Transient; retry with backoff. The join **fails closed** — the user is NOT
     added when ownership can't be confirmed, so an outage never grants access.
     (Mirrors the §J read-time 503 precedent; the §1.4.6 standard-codes table
     lists this code at 502, but holder-gating emits 503 — both are valid for
     this code.)
-  - `bcc_gate_not_configured` (503) — *(listed since v1.NEXT; the route sent it before)* the group's
+  - `bcc_gate_not_configured` (503) — *(listed since v1.386; the route sent it before)* the group's
     collection record is missing or incomplete: "This community is not fully set up yet, so we
     could not check your access." `error.data.reason` is `collection_identity_unresolved`. **Not
     retryable**: only an operator's repair changes it. No provider was asked and the user is NOT added.
@@ -11098,7 +11098,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — DATE — documentation, and one changed answer — a holder group that can't be checked
+### v1.386 — 2026-12-30 — documentation, and one changed answer — a holder group that can't be checked
 
 - **`POST /me/holder-groups/:id/join` (§4.7.1):** `bcc_gate_not_configured` 503 is now listed here and in §1.4. The route already sent it when the group's collection record is missing or incomplete. Its message no longer says that an administrator was notified.
 - **Changed:** when that record could not be **read**, the join answers the existing retryable `bcc_upstream_unavailable` 503 instead. Nobody is added on either answer.
