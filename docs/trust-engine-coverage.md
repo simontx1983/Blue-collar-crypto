@@ -100,6 +100,7 @@ is a full resync rather than a diff. Present-tense reality:
 | `/bcc/v1/auth/logout-everywhere` | POST | `account-endpoints.logoutEverywhere` | ✅ | revoke every outstanding token |
 | `/bcc/v1/me/account/recovery-email` | POST | `account-endpoints.requestRecoveryEmail` | ✅ | settings wallets banner (wallet-only lockout recovery) |
 | `/bcc/v1/me/account/recovery-email/verify` | POST | `account-endpoints.verifyRecoveryEmail` | ✅ | same banner, code-entry step |
+| `/bcc/v1/me/account/email` | GET | — | ❌ | the member's own address and its state, for Settings → Account; the website part follows |
 | `/bcc/v1/me/account/email` | PATCH | `account-endpoints.patchAccountEmail` | ✅ | requires current password |
 | `/bcc/v1/me/account/password` | PATCH | `account-endpoints.patchAccountPassword` | ✅ | requires current password |
 | `/bcc/v1/me/account` | DELETE | `account-endpoints.deleteAccount` | ✅ | requires current password |
