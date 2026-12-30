@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.381 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.382 · 2026-12-30 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -6029,7 +6029,7 @@ Paginated message history. `{id}` is either the conversation root msg id OR any 
 - `conversation.can_reply` (v1.135, F-246, additive) — would `POST /me/conversations/{id}/messages` be accepted right now? `{allowed, unlock_hint, reason_code}`, produced by exactly the reply path's gates: the sender's permanent rules (suspension/ban → `sender_restricted`; own DMs off → `sender_chat_disabled` with a resolvable hint) and, for a 1-on-1, the messaging-policy evaluator against the other participant (`messaging_unavailable` for peer DMs off **or** a mutual block — indistinguishable, the §4.19 shield; `friends_only` + hint; `unavailable` when the block table, or *(since v1.213, H6)* a DM setting, cannot be read). Group threads are gated by the sender rules only. The transient rate limit is POST-only, as on `can_message`. A client that does not know the field treats it as allowed (today's behaviour).
   - *(v1.321)* A conversation in which nobody is left to read the answer refuses with `messaging_unavailable` and no hint. If the participants could not be read, the code is `unavailable`.
 - `conversation.peer_deleted` *(v1.321)* — as in the inbox. **Always present.**
-- `body` is **plain text**, as the sender typed it *(v1.NEXT)*: no tags and no entities (`&`, not `&amp;`), line breaks kept. It may hold a typed `<` or `>`, so clients print it as text, never as HTML, and take nothing out of it. The same goes for `body` on the reveal route and, as one line, for `last_message.preview`.
+- `body` is **plain text**, as the sender typed it *(v1.382)*: no tags and no entities (`&`, not `&amp;`), line breaks kept. It may hold a typed `<` or `>`, so clients print it as text, never as HTML, and take nothing out of it. The same goes for `body` on the reveal route and, as one line, for `last_message.preview`.
 - `is_deleted` *(v1.321)* — as `last_message.is_deleted` in the inbox, with the fixed string in `body`. `id`, `posted_at` and `is_inline_notice` are unaffected. **Always present.** See **Deleted members** below.
 - `is_inline_notice` is `true` for system rows (`peepso-message-notic` post_type) — "Alex joined the conversation," "Admin left." Frontend renders these with an austere centered treatment (no avatar, no bubble).
 - `sender_blocked_by_viewer` (v1.87) — `true` when the viewer has blocked that message's author. **Always present.**
@@ -6107,7 +6107,7 @@ The viewer's own **pending pre-claim validator messages** — the "Queued" tab o
 
 - **Auth:** required.
 - **Query:** `page` (1-indexed, default 1), `per_page` (default 20, max 50).
-- **Scope:** returns ONLY the viewer's own rows, and only **pending** ones (`queued` / `retryable` / `processing`). Delivered rows are excluded (they are in the inbox); suppressed / failed rows are excluded (a suppression reason must not leak to the sender). The `preview` is the viewer's own message text, so echoing it is safe; it is sent as typed, plain text *(v1.NEXT)*.
+- **Scope:** returns ONLY the viewer's own rows, and only **pending** ones (`queued` / `retryable` / `processing`). Delivered rows are excluded (they are in the inbox); suppressed / failed rows are excluded (a suppression reason must not leak to the sender). The `preview` is the viewer's own message text, so echoing it is safe; it is sent as typed, plain text *(v1.382)*.
 - **Response 200:**
   ```json
   {
@@ -11088,7 +11088,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — behaviour change, no change of shape — a private message reads as it was typed
+### v1.382 — 2026-12-30 — behaviour change, no change of shape — a private message reads as it was typed
 
 Ships with the bcc-trust PR of the same name. No new route, field or error code.
 
