@@ -28,7 +28,7 @@ Main BCC tables by domain. Names come from code and the glossary; `database-sche
 - **Wallets and on-chain:** `bcc_wallet_links`, `bcc_onchain_claims`, `bcc_onchain_collections`, `bcc_onchain_validators`, `bcc_onchain_signals`, `bcc_helius_seen_signatures`.
 - **Trust:** `bcc_trust_votes`, `bcc_trust_attestations`, `bcc_page_read_model`, `bcc_trust_rank_state`, `bcc_trust_polls`, `bcc_trust_ballots`.
 - **Disputes:** the `bcc_disputes_*` tables.
-- **Watching:** the `bcc_watch_*` sidecars on top of PeepSo follows.
+- **Watching:** a watched page is a row in `bcc_page_follows`; a watched member is a PeepSo follow with its `bcc_watch_*` sidecars.
 
 ## Access rules (backend §1–§5)
 
@@ -40,7 +40,7 @@ These are the backend architecture rules. Until this page they were written down
 4. **No queries in templates.** There are no templates anyway: PHP renders no UI.
 5. **Generation-counter cache invalidation.** Write paths bump a generation counter, and read paths key their cache by it. Never "delete the cache key and hope".
 
-`bash scripts/arch-guardrails.sh bcc-trust` enforces these in bcc-trust CI. Use the `new-repository` skill (Claude) or copy an existing repository (Codex) when you add a repository class.
+`bash scripts/arch-guardrails.sh bcc-trust` enforces these in bcc-trust CI. Use the `new-repository` skill, or copy an existing repository, when you add a repository class.
 
 ## Fail-closed reads (the most important rule)
 
@@ -66,7 +66,7 @@ These are the backend architecture rules. Until this page they were written down
 | A moderation or caution list | use the last-known-good list |
 | A suspension check | "unknown", which is never cached or acted on |
 
-**wpdb and WordPress traps behind this doctrine** (full list in [CONVENTIONS.md](CONVENTIONS.md) "Traps"):
+**wpdb and WordPress traps behind this doctrine** (full list in [TRAPS.md](TRAPS.md)):
 - `get_col()` never returns `null`.
 - `get_row(null)` ignores `last_result`.
 - `query()` returns `0` for successful DDL.
