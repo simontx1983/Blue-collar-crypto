@@ -1233,7 +1233,7 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
 
 **Field rules:**
 
-- `operator_profile` is always present. It is non-null only on a validator page with exactly one verified operator and a saved profile; other card kinds, unclaimed/ambiguous validator pages, and operators without saved profile data return `null`. Shape: `{ brand_name, bio, website_url, socials: { x, discord, telegram }, logo_url }`. Values include the page override, if any. The crest uses the shared logo after a page-specific uploaded avatar and before the chain-imported validator logo. *(v1.297)* It is also `null`, on every page the operator runs, while staff have their profile hidden, while the operator is suspended, and when BCC cannot read either fact; the crest then has no shared logo. The validator's chain name, figures, reviews and posts are unaffected. *(v1.370)* It follows the page's owner as `owner_verification` does: `null`, and no shared logo in the crest, while the page belongs to somebody other than its verified operator.
+- `operator_profile` is always present. It is non-null only on a validator page with exactly one verified operator and a saved profile; other card kinds, unclaimed/ambiguous validator pages, and operators without saved profile data return `null`. Shape: `{ brand_name, bio, website_url, socials: { x, discord, telegram, youtube }, links: OperatorLink[], logo_url }`. Values include the page override, if any. *(v1.NEXT)* `socials.youtube` and `links` are always present; `links` is `[]` when there are none, and each `OperatorLink` is `{ label, url }` in the operator's order. A social address is `""` when the stored one does not lead to that service. `label` is plain text as typed: draw it as text and do not decode it. The crest uses the shared logo after a page-specific uploaded avatar and before the chain-imported validator logo. *(v1.297)* It is also `null`, on every page the operator runs, while staff have their profile hidden, while the operator is suspended, and when BCC cannot read either fact; the crest then has no shared logo. The validator's chain name, figures, reviews and posts are unaffected. *(v1.370)* It follows the page's owner as `owner_verification` does: `null`, and no shared logo in the crest, while the page belongs to somebody other than its verified operator.
 - **`bio` (v1.250) — at most 25 WORDS, and at most 120 characters.**
   Server-cut per §A2, so the frontend renders it verbatim; `""` when the
   source text is empty. One rule for all five kinds — a page's excerpt, a
@@ -4609,11 +4609,12 @@ overrides for their verified operator pages. One account profile is shared
 across chains; page overrides change only the selected validator page.
 
 - **Auth:** An authenticated WordPress account is required. Anonymous → `bcc_unauthorized` 401.
-- **Response 200:** `{ profile: OperatorProfile|null, pages: OperatorProfilePage[], total: int, limit: 100, hidden_at: string|null, permissions: { can_edit: CardPermissionEntry } }` under the standard `data` envelope. The read is user-scoped and bounded at 100 claimed pages.
+- **Response 200:** `{ profile: OperatorProfile|null, pages: OperatorProfilePage[], total: int, limit: 100, link_limits: { max, label_max, url_max }, hidden_at: string|null, permissions: { can_edit: CardPermissionEntry } }` under the standard `data` envelope. The read is user-scoped and bounded at 100 claimed pages.
 - **`hidden_at`** *(v1.297)*: ISO 8601 UTC while staff have this operator's profile hidden from the public pages, else `null`. `profile` and `pages` still carry the operator's own saved values, and the writes below are still accepted: **no write clears it**, only staff do. A suspension does not set it.
 - **`permissions.can_edit`** *(v1.297)*: whether a write would be accepted. `allowed: false` with `reason_code` `"suspended"` (`unlock_hint` `"Your account is suspended."`) or `"not_operator"` (no verified validator operator claim); otherwise `allowed: true` with both `null`. It stays `true` while the profile is hidden.
-- **`OperatorProfile`:** `brand_name`, `bio`, `website_url`, `x_url`, `discord_url`, `telegram_url`, `logo_url`, `updated_at`. `profile` is `null` while the account has no saved text and no logo *(v1.297: including after every field has been cleared, which returned empty strings before)*.
-- **`OperatorProfilePage`:** `page_id`, `page_slug`, `chain`, `validator`, `overrides`, and `effective`. `page_id` may be `null` when a verified claim has no published page. Each override value is `string|null`; `null` means inherit the shared value, and `""` explicitly clears it for that page. `effective` contains the values after inheritance plus the shared `logo_url`.
+- **`OperatorProfile`:** `brand_name`, `bio`, `website_url`, `x_url`, `discord_url`, `telegram_url`, `youtube_url` and `links` *(v1.NEXT; `links` is always a list of `{ label, url }`)*, `logo_url`, `updated_at`. `profile` is `null` while the account has no saved text and no logo *(v1.297: including after every field has been cleared, which returned empty strings before)*.
+- **`link_limits`** *(v1.NEXT)*: `{ max: 5, label_max: 30, url_max: 255 }`, the limits the writes below check, for the form.
+- **`OperatorProfilePage`:** `page_id`, `page_slug`, `chain`, `validator`, `overrides`, and `effective`. `page_id` may be `null` when a verified claim has no published page. Each override value is `string|null`; `null` means inherit the shared value, and `""` explicitly clears it for that page. For `links` the override is `OperatorLink[]|null`: `null` inherits the shared list, `[]` shows none on that page *(v1.NEXT)*. `effective` contains the values after inheritance plus the shared `logo_url`.
 - **Errors:** `bcc_unauthorized` (401)
 - **Cache:** `Cache-Control: private, no-store`
 - **Mapping:** `OperatorProfileEndpoint::get` → `ClaimRepository::listVerifiedValidatorPagesForUser` + `OperatorProfileRepository`.
@@ -4625,9 +4626,12 @@ managed by this account. Omitted fields are unchanged; an empty string
 clears a shared text field.
 
 - **Auth:** An authenticated WordPress account and at least one verified validator operator claim are required. Anonymous → `bcc_unauthorized` 401; no verified validator operator claim → `bcc_forbidden` 403.
-- **Body (JSON):** Any subset of `brand_name` (≤100 characters), `bio` (≤1,000 characters), `website_url`, `x_url`, `discord_url`, `telegram_url` (each ≤255 characters). URLs must be absolute HTTP(S) URLs without embedded credentials. Text is sanitized server-side. Logo is managed by the separate upload route below.
+- **Body (JSON):** Any subset of `brand_name` (≤100 characters), `bio` (≤1,000 characters), `website_url`, `x_url`, `discord_url`, `telegram_url`, `youtube_url` (each ≤255 characters), and `links`. Text is sanitized server-side. Logo is managed by the separate upload route below.
+- **Addresses** *(v1.NEXT)*: every address sent must be `https`, with a host name (no number address, port, user name or password) and no spaces. A host with letters outside ASCII is sent in its `xn--` form. It is kept as typed or refused, never repaired; only letters outside ASCII in the path are percent-encoded. `x_url` takes `x.com` and `twitter.com`; `discord_url` takes `discord.gg` and `discord.com`; `telegram_url` takes `t.me` and `telegram.me`; `youtube_url` takes `youtube.com` and `youtu.be`; each also with `www.` or `m.` in front. Pages of those services that only forward to another address are refused.
+- **`links`** *(v1.NEXT)*: a list of up to 5 `{ label, url }`, nothing else in an item. `label` is one line of 1–30 characters, `url` follows the address rule with any host. The list replaces the saved one whole and keeps its order; `[]` removes all.
 - **Response 200:** the updated `GET /me/operator-profile` data.
 - **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429) · `bcc_forbidden` (403) · `bcc_invalid_request` (400) · `bcc_profile_save_failed` (503)
+- **`data.field`** *(v1.NEXT)*: when one value is refused, the 400 names it, such as `"website_url"`, `"links"`, `"links[0]"` or `"links[1].url"` (counted from 0). Nothing is saved then. A 400 about the whole request carries no `field`.
 - **Rate limit:** the shared bucket for own writes (§1.4.4) *(v1.333)*
 - **Cache:** `Cache-Control: private, no-store`
 
@@ -4638,7 +4642,7 @@ unchanged; `null` restores inheritance from the shared profile; `""`
 explicitly suppresses that field on this page.
 
 - **Auth:** An authenticated WordPress account is required; the caller must be the single verified operator for this published validator page. Every request re-resolves the operator claim and fails closed for missing or ambiguous ownership.
-- **Body (JSON):** Same fields and length/URL rules as `PATCH /me/operator-profile`; values may also be `null` to inherit the shared value.
+- **Body (JSON):** Same fields and rules as `PATCH /me/operator-profile`, `data.field` included; values may also be `null` to inherit the shared value. `links: []` shows none on this page *(v1.NEXT)*.
 - **Response 200:** the updated `GET /me/operator-profile` data.
 - **Errors:** `bcc_unauthorized` (401) · `bcc_rate_limited` (429) · `bcc_forbidden` (403, generic reason; does not reveal claim state) · `bcc_invalid_request` (400) · `bcc_profile_save_failed` (503)
 - **Rate limit:** the shared bucket for own writes (§1.4.4) *(v1.333)*
@@ -11086,6 +11090,18 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-30 — additive + behaviour change — an operator's YouTube address and up to five links of their own
+
+Ships with bcc-trust. No new route.
+
+- **Card `operator_profile` (§3.2):** new `socials.youtube` (string) and `links` (list of `{ label, url }`), always present. A social address that does not lead to its service is `""`.
+- **`GET /me/operator-profile`:** `profile`, `overrides` and `effective` carry `youtube_url` and `links`; new top-level `link_limits: { max, label_max, url_max }`.
+- **`PATCH /me/operator-profile` and `PATCH /me/operator-profile/pages/:page_id`:** take `youtube_url` and `links`. `links` replaces the whole list. On a page `null` inherits and `[]` shows none.
+- **Changed:** an address that is sent must be `https`, and `x_url`, `discord_url`, `telegram_url` and `youtube_url` must lead to their service. Saved values stay as they are.
+- **`bcc_invalid_request` (400):** names a refused value in `data.field`.
+- **Card, when the page's own values can't be read:** `operator_profile` is `null`, never the shared values instead.
+- **Clients:** send only the fields the operator changed, so that an address saved under the earlier rule does not block another change. Draw `label` as text. Treat `socials.youtube` and `links` as optional until every server sends them.
 
 ### v1.381 — 2026-12-29 — new route — `GET /me/account/email`, the member's own address for Settings
 

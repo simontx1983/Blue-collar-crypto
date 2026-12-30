@@ -131,7 +131,7 @@ A **member's** self-send proves access only: groups, badges and quests. Trust we
 ### Related operator features [VERIFIED]
 
 - Delegator groups (operator opt-in, with a minimum delegation).
-- The operator profile (`/me/operator-profile`).
+- The operator profile (`/me/operator-profile`): name, text, logo, website, X, Discord, Telegram, YouTube, and up to five links of the operator's own.
 - Validator messaging: a pre-claim queue plus operator DMs, behind the `bcc_validator_messaging_enabled` option (default off; see [`validator-messaging-rollout.md`](../validator-messaging-rollout.md)).
 - Announcements (below).
 - No vouch, back or report actions on **unclaimed** pages, and no review of a validator before its page is claimed.

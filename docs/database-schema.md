@@ -2721,7 +2721,8 @@ One shared public branding record per validator-operator account: brand name, bi
 - user_id · bigint unsigned · NO · PK — the operator account
 - brand_name · varchar(100) · NO — default `''`
 - bio · text · NO
-- website_url / x_url / discord_url / telegram_url · varchar(255) · NO — default `''`
+- website_url / x_url / discord_url / telegram_url / youtube_url · varchar(255) · NO — default `''`
+- links · text · YES — the operator's own links as one JSON list of `{label, url}` (`OperatorLinkRules::toStore()`); NULL or `''` = none
 - logo_attachment_id · bigint unsigned · YES — the logo's WP attachment id. Not overridable per page
 - hidden_at · datetime · YES — when staff took this operator's profile off the public pages (UTC); NULL while it shows. No operator write changes it
 - created_at · datetime · NO
@@ -2734,7 +2735,8 @@ Optional per-validator-page overrides of `wp_bcc_operator_profiles` (same schema
 - user_id · bigint unsigned · NO · K — the operator account
 - brand_name · varchar(100) · YES
 - bio · text · YES
-- website_url / x_url / discord_url / telegram_url · varchar(255) · YES
+- website_url / x_url / discord_url / telegram_url / youtube_url · varchar(255) · YES
+- links · text · YES — as in `wp_bcc_operator_profiles`; NULL inherits, `''` = none on this page
 - created_at / updated_at · datetime · NO
 - Indexes: PRIMARY (page_id) [uq]; idx_user_page (user_id,page_id)
 

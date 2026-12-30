@@ -397,8 +397,12 @@ only when the page resolves to exactly one verified operator; ambiguous
 and unclaimed pages fail closed. The profile is BCC-owned data and must
 not be stored in `wp_users.description` or PeepSo profile fields.
 
+Addresses an operator types (the fixed ones and their own links) are
+accepted or refused in one place, `OperatorLinkRules`; reuse it for any
+other link an operator may set.
+
 Canonical implementation: `OperatorProfileRepository`,
-`OperatorProfileEndpoint`, and `schema-operator-profiles.php` in the
+`OperatorProfileEndpoint`, `OperatorLinkRules`, and `schema-operator-profiles.php` in the
 bcc-trust Onchain domain. `PageCardPrefetcher` batches profile reads for
 directory cards; the single-card path uses the same repository resolver.
 
