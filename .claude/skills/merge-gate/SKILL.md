@@ -38,6 +38,9 @@ Below, `R` is `simontx1983/<repo>` and `N` is the PR number.
    - Never re-push an approved PR: a new commit voids the approval at that head. Body edits are fine.
    - `ready` doesn't judge the Handoff: at `handoff_stale=yes`, have it brought up to date first.
    - Blocking is every check that isn't `pass`, **Vercel** included. **`ready` doesn't stop at a skipped check:** read `skipping=` in the `checks` line yourself. Above 0 is fine in one case only: CodeQL on a diff of only lockfiles or manifests.
+   - **`ready` doesn't notice a check that never started** when GitHub doesn't require it. Look for these two by name (`gh pr checks N -R R`); don't merge while one is missing, running or red:
+     - **bcc-core:** "Plugins that use bcc-core", the tests of bcc-trust and bcc-search against this change (about 17 minutes). Missing means the last run is older than the check: refresh it (step 6). For a member of a group it may be missing, because the group's own PR carries it; red on a member still stops that member. Red can also mean that the plugin's own `main` is red: the run's summary shows how its last run ended.
+     - **bcc-frontend:** "CodeQL". A PR that was built on another branch gets no scan by being pointed at `main`, and closing and reopening doesn't start one; the next commit does. So point it at `main` first, then push one commit (`main` merged in, or a small change that waits anyway), and get the delta reviews at that head.
    - `ready` runs the record check without `--two-reviews`: step 5 decides that.
    - A PR that changes only documents owes no scan report. There `scan_report=no` may be the one thing missing.
 5. **Reviews:** `php scripts/review-record-check.php <repo> N` must print **PASS**; exit 1 or 2 means don't merge. It prints the merge command.
@@ -90,7 +93,7 @@ A group branch starts at the newest `main` and merges approved heads **unchanged
 
 4. **One PR for the group:** its members with their heads, a scan report ("only the members' code"), a Handoff, and the way back. It gets **one narrow review, or two when any member needed two** (then pass `--two-reviews`, and the second is a security review if a member's was), by people who didn't build it: step 3 passes, and `git show --remerge-diff <merge>` shows no change for any merge. The record check applies to it as to any PR.
 5. **Its full run** on current `main` counts for the group only, not for the members one by one. Red, and the test doesn't point to a member within 15 minutes: halve the group and run both halves.
-   - **High risk:** the run also covers every area that uses the changed one. For bcc-core that means the full tests of bcc-trust and bcc-search against the group's bcc-core, before the merge; name those runs in the group's PR.
+   - **High risk:** the run also covers every area that uses the changed one. For bcc-core that is the check "Plugins that use bcc-core" on the group's PR (step 4 of the gate).
 6. **Its contract PRs** are numbered and approved beforehand, each with the one before it merged in. Their fresh run starts only after the group's merge: before it, contract parity can be red, because it also fails on an endpoint that isn't on the plugin's `main` yet. They go in one after the other, each with its own run, and nothing else merges into the umbrella until they are in.
 7. **After the merge** GitHub marks the members as merged. Check that it shows all of them.
 
