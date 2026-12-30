@@ -1078,6 +1078,7 @@ releases only claims that were never settled.
 - active_vote_lock · bigint unsigned · YES · UQ (STORED GENERATED)
 - resolution_enqueued_at · datetime · YES
 - awaiting_staff_at · datetime · YES (since when the dispute waits for staff)
+- review_deleted_at · datetime · YES (when the writer deleted the review while the dispute was open, UTC; their 30 days without a new review of this page or member count from here. Emptied when the writer's account is deleted)
 - Indexes: PRIMARY (id) [uq]; uq_active_vote (active_vote_lock) [uq]; idx_vote; idx_page; idx_reporter; idx_reporter_created; idx_status; idx_status_created; idx_adjudication; idx_reconcile (status,adjudication_status,resolved_at)
 
 #### wp_bcc_dispute_decisions
