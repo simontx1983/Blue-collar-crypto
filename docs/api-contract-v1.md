@@ -5715,8 +5715,8 @@ Profile-wide visibility + post-on-my-wall default + birthday-year toggle.
 The signed-in member's own email address and whether it is confirmed, for Settings → Account. There is no parameter: it always answers for the caller. `GET /wallets` stays without an address.
 
 - **Response 200:** `{ "email": "<address>" | null, "email_confirmed": true | false | null }`
-  - `email` is the account's stored address, also while it is not confirmed yet. `null` when there is no usable address: none, one that is not well formed, or a wallet sign-up placeholder (`@noreply.bcc.local`), which is never sent. The address typed at a wallet sign-up is not the account's until it is confirmed, so `email` is `null` until then.
-  - `email_confirmed` follows the same rule as `GET /wallets` → `recovery.email_confirmed`: `true` proven, `false` a real address that is not proven yet, `null` exactly when `email` is `null`.
+  - `email` is the account's stored address, also while it is not confirmed yet. `null` when there is no usable address: none, one that is not well formed, or a wallet sign-up placeholder (`@noreply.bcc.local`), which is never sent. An address typed at a sign-up (with a wallet, or with a provider that confirmed none) is not the account's until it is confirmed, so `email` is `null` until then.
+  - `email_confirmed` follows the same rule as `GET /wallets` → `recovery.email_confirmed`: `true` proven, `false` a real address that is not proven yet, `null` exactly when `email` is `null`. One difference: while a typed address waits for its code, this route answers `null` for both, and `recovery.email_confirmed` says `false` (v1.380).
 - **Auth:** required. A suspended member gets `403` `bcc_forbidden` with `error.data.reason_code: "account_suspended"`.
 - **Errors:** `bcc_unauthorized` 401; `bcc_forbidden` 403; `bcc_rate_limited` 429; `bcc_unavailable` 503 when the address, its state or the suspension could not be read. A failed read is never answered as `email: null`.
 - **Rate limit:** 30/min/user, apart from the limit of `PATCH /me/account/email`.
