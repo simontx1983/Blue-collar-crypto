@@ -39,7 +39,7 @@ per host, and the drift story.
 
 - [docs/ai/](docs/ai/README.md) — shared knowledge base for AI agents and new engineers
   (architecture, decisions, conventions, security, deployment, current state, handoff);
-  [AGENTS.md](AGENTS.md) is the entry point for non-Claude agents such as Codex
+  [AGENTS.md](AGENTS.md) is the entry point for any agent that doesn't read `CLAUDE.md`
 - [docs/hosting.md](docs/hosting.md) — three-host topology & site-URL drift
 - [docs/environment.md](docs/environment.md) — `wp-config.php` constants & env vars
 - [docs/ci-topology.md](docs/ci-topology.md) — what CI runs and where

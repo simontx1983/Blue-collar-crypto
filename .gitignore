@@ -2,7 +2,7 @@
 #
 # This umbrella repo intentionally tracks ONLY cross-cutting concerns:
 #   - CLAUDE.md          (workspace-wide guardrails, Claude Code)
-#   - AGENTS.md          (the same entry point for other agents, e.g. Codex)
+#   - AGENTS.md          (the same entry point for any other agent)
 #   - docs/              (canonical contract, registry, prompts, docs/ai/)
 #   - bcc-global-library/ (placeholder for future shared modules)
 #
