@@ -125,7 +125,7 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_user_ranks | 0 | Awarded ranks per user — backed the never-built conferred-Foreman role | none (repo + schema deleted 2026-07-09); dropped by `includes/database/drop-user-ranks-table.php` | RETIRED |
 | wp_bcc_page_read_model | 2777 | Denormalized page read model for discovery/search | TableRegistry::pageReadModel / schema-project.php | Active |
 | wp_bcc_rm_dirty_queue | 0 | Dirty-page queue driving read-model recompute | TableRegistry::dirtyQueue | Active |
-| wp_bcc_page_follows | 12 | User→page follow edges | TableRegistry::pageFollows | Active |
+| wp_bcc_page_follows | 12 | Who watches which page, with or without an owner | TableRegistry::pageFollows | Active |
 | wp_bcc_watch_meta | 24 | Per-follow watch bookkeeping | TableRegistry::watchMeta | Active |
 | wp_bcc_watch_batches | 13 | Watch batch emission log | TableRegistry::watchBatches | Active |
 | wp_bcc_gone_handles | 0 | Handles of deleted accounts, as fingerprints, so nobody else can take one; one column, rows only added | TableRegistry::goneHandles / schema-gone-handles.php / GoneHandleRepository | Active |
@@ -988,7 +988,7 @@ Dirty-page queue driving read-model recompute.
 - Indexes: PRIMARY (page_id) [uq]
 
 #### wp_bcc_page_follows
-User→page follow edges.
+Who watches which page: one row per member and page, whether or not the page has an owner. A claim leaves the rows; only the new owner's own row and those of members in a block with them go. Following a member is a PeepSo follow, not a row here.
 - id · bigint unsigned · NO · PK auto
 - user_id · bigint unsigned · NO · K
 - page_id · bigint unsigned · NO · K

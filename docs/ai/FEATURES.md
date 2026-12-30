@@ -242,7 +242,7 @@ Formulas live in code and docs; point to them, don't re-derive them.
 - No cadence-pressure copy ([PROJECT.md](PROJECT.md)).
 - `@mention` fans out through the same dispatcher.
 
-**Watching.** `/me/watching*` is a rename of PeepSo follow. The old Pull/Binder vocabulary is removed [HISTORICAL].
+**Watching.** Watching a member is a PeepSo follow; watching a page is only the page (`bcc_page_follows`) and follows nobody. Both are in `/me/watching*`. The old Pull/Binder vocabulary is removed [HISTORICAL].
 
 ## Communities, groups and Halls [VERIFIED; contract §4.7, §4.34]
 
