@@ -138,7 +138,7 @@ PeepSo supplies the social data model: profiles, groups, pages (the `peepso-page
 
 **Reads.** Reads go through repositories such as `PeepSoActivityRepository`.
 
-**Why PeepSo stays behind adapters.** PeepSo is tolerated and replaceable, so services never call PeepSo classes directly. Its version is **pinned**: a core/add-on version mismatch once silently unregistered the add-ons (see [CONVENTIONS.md](CONVENTIONS.md) "Traps").
+**Why PeepSo stays behind adapters.** PeepSo is tolerated and replaceable, so services never call PeepSo classes directly. Its version is **pinned**: a core/add-on version mismatch once silently unregistered the add-ons ([TRAPS.md](TRAPS.md), trap 25).
 
 ### 3.5 Data access
 
