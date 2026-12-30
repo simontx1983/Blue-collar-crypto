@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.384 · 2026-12-30 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.385 · 2026-12-30 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -2284,7 +2284,7 @@ Verifies a signed nonce and links the wallet to the authenticated user.
 - **Errors** *(corrected in v1.256, F-524)*:
   - `bcc_unauthorized` 401 — not signed in.
   - `bcc_invalid_request` 400 — `wallet_address` or `signature` missing; no live challenge for this address (expired, never issued, or already used: request a new one from `GET /auth/nonce`); the challenge's chain no longer exists.
-  - `bcc_conflict` 409 — the wallet is already linked, to this account or to another one. *(since v1.NEXT)* Sent only after the signature has verified, and the challenge is used up by then; without a valid signature the answer is one of the others.
+  - `bcc_conflict` 409 — the wallet is already linked, to this account or to another one. *(since v1.385)* Sent only after the signature has verified, and the challenge is used up by then; without a valid signature the answer is one of the others.
   - `bcc_forbidden` 403 — the signature did not verify.
   - A suspended account gets `403` `account_suspended` (`503` `bcc_unavailable` when that can't be read), as for every account-identity write (see `GET /auth/session`).
   - `bcc_rate_limited` 429.
@@ -11092,7 +11092,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-29 — behaviour change — a wallet link checks the signature first
+### v1.385 — 2026-12-30 — behaviour change — a wallet link checks the signature first
 
 - **`POST /auth/wallet-link` (§4.1):** `bcc_conflict` 409 ("already linked") now comes only after the challenge and the signature have been checked. A request without a valid signature gets `bcc_invalid_request` 400 or `bcc_forbidden` 403, whether the wallet is linked or not.
 - A 409 now uses up the challenge, as a successful link does. Request a new one from `GET /auth/nonce` before asking for another signature.
