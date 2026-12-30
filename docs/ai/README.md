@@ -1,6 +1,6 @@
 # docs/ai: shared knowledge base for AI agents
 
-This folder is where any AI agent (Claude Code, OpenAI Codex, or another) or a new human engineer starts on Blue Collar Crypto (BCC). It is a map with context. It links to the canonical docs rather than copying them, and records the reasons behind decisions that are otherwise only in people's heads, in private agent memory or in PR threads.
+This folder is where an AI agent or a new human engineer starts on Blue Collar Crypto (BCC). It is a map with context. It links to the canonical docs rather than copying them, and records the reasons behind decisions that are otherwise only in people's heads, in private agent memory or in PR threads.
 
 **Snapshot:** 2026-11-25. Audited against `main` of all five repos:
 
@@ -47,12 +47,13 @@ The API contract is at v1.263.
 | [FEATURES.md](FEATURES.md) | each product feature: what it does, where it lives, its rules and status |
 | [CODE_MAP.md](CODE_MAP.md) | find a feature, page, file or symbol across all five repos, then read only the relevant code |
 | [DECISIONS.md](DECISIONS.md) | why things are the way they are, and which past decisions you must not reverse |
-| [CONVENTIONS.md](CONVENTIONS.md) | coding rules (backend §1–§9 and §11, frontend), git/PR/review rules, testing, tooling, known traps |
+| [CONVENTIONS.md](CONVENTIONS.md) | coding rules (backend §1–§9 and §11, frontend), git/PR/review rules, testing, tooling |
+| [TRAPS.md](TRAPS.md) | known pitfalls and their fixes, by area; look one up when something behaves oddly |
 | [SECURITY.md](SECURITY.md) | the security and privacy model, the public-repo disclosure rules, and secrets handling |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | environments, CI, how plugins and the frontend reach production, rollback |
 | [ROADMAP.md](ROADMAP.md) | planned and in-progress work |
 | [CURRENT_STATE.md](CURRENT_STATE.md) | the dated snapshot: open workstreams, held PRs, known doc drift |
-| [HANDOFF.md](HANDOFF.md) | how Claude and Codex (or any two agents) pass work to each other, and the approval gates |
+| [HANDOFF.md](HANDOFF.md) | how agents pass work to each other, and the approval gates |
 | [ENGINEERING_TEAM.md](ENGINEERING_TEAM.md) | the standing engineering roles (quality, performance, QA, reliability, infrastructure, review), their rules and finding format |
 
 ## Reading order
