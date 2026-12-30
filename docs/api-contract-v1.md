@@ -7296,14 +7296,29 @@ Coalesced per-viewer badge payload. Replaces three previously-uncached polling e
 - **Query:** `open_threads` (optional) — comma-separated conversation root ids; non-numeric tokens dropped; capped at **5**. Threads the viewer isn't a participant of are silently absent.
 - **Response 200:**
   ```json
-  { "data": { "messages_unread": 3, "notifications_unread": 1, "disputes_open": 1, "open_thread_hints": { "12": { "latest_message_id": 9981, "posted_at": "2026-06-10T14:03:11Z" } }, "polled_at": "2026-06-10T14:05:00Z", "celebration": null } }
+  { "data": { "messages_unread": 3, "notifications_unread": 1, "disputes_open": 1, "open_thread_hints": { "12": { "latest_message_id": 9981, "posted_at": "2026-06-10T14:03:11Z" } }, "polled_at": "2026-06-10T14:05:00Z", "celebration": null, "me": { "user_id": 7, "handle": "dana", "display_name": "Dana Reed", "avatar_url": "https://…/avatar.jpg", "reputation_tier": "trusted", "reputation_tier_label": "Trusted", "rank_label": "Journeyman" } } }
   ```
   *(v1.237, structure A row 18)* `disputes_open` (`int | null`): the number of disputes the viewer filed that are still open (status `reviewing`), the same cases `/disputes` lists; `null` when the count couldn't be read (never `0` on a failure, and not cached), and the frontend then shows no dot and no number. Fresh after the viewer files a dispute or one changes status.
   `open_thread_hints` lets an open conversation refetch only when `latest_message_id` advances. `polled_at` refreshes even on a cache hit (counts may be up to 15s older than `polled_at`).
   *(v1.382)* `celebration` (`{ id, kind, label, icon } | null`): the viewer's pending celebration, the same object as `GET /me/celebrations/pending` (§4.11). `null` when there is none, and also when it could not be read; the counts are answered either way. It is read on every request, never from the payload cache, and stays pending until `POST /me/celebrations/consume`.
+  *(v1.NEXT)* `me` (object or `null`): the viewer's own card, for the site header and the side menu. `display_name` is the name the member sees of themselves, also when they hide it from others; `avatar_url` is `""` without a picture. Both, and `handle`, are read on every request, so a change is in the next answer. `reputation_tier`, `reputation_tier_label` and `rank_label` may be up to 30s old; each is `null` when it could not be read, never a guessed "Neutral" or "New Member". `me` is `null` when the card could not be built; the counts are answered either way.
 - **Errors:** `bcc_unauthorized` 401
 - **Cache:** `Cache-Control: private, max-age=10`, or `private, no-store` when the answer holds a `celebration` *(v1.382)* · `Vary: Authorization, Cookie` *(v1.283)*. Server-side: 15s payload cache via the §5 generation-counter pattern (group `bcc_badges`), bumped on bell-row create, mark-read, DM send, DM view.
-- **Mapping:** `MeBadgesEndpoint::get` (route `MeBadgesEndpoint.php:50`) → `BadgesService::getBadges` (← `MessagesService` + `NotificationRepository` + `PeepSoMessageRepository`). Relates to §4.19.
+- **Mapping:** `MeBadgesEndpoint::get` (route `MeBadgesEndpoint.php:50`) → `BadgesService::getBadges` (← `MessagesService` + `NotificationRepository` + `PeepSoMessageRepository`). Relates to §4.19. `me` ← `ViewerCardService::forPoll`.
+
+#### `GET /bcc/v1/me/greeting`
+
+*(v1.NEXT)* What Home shows of the viewer themselves: the greeting line, and the post box's picture, name, tier and rank. Replaces Home's read of the whole `GET /users/:handle`.
+
+- **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
+- **Response 200:**
+  ```json
+  { "data": { "me": { "…": "as on GET /me/badges" }, "today": { "reviews": 2, "solids_received": 0, "disputes_signed": 0 }, "comparison": { "headline": "Top 10% this week", "kind": "network_percentile", "as_of": "2026-12-30" } } }
+  ```
+  `me` is the same object as on `GET /me/badges`, with tier and rank read now; `null` when it could not be built. `today` and `comparison` are those of the profile's own `living` block (§2.4). `today` is `null` when the greeting could not be read; `comparison` is `null` then too, and when there is nothing to say. A failure of one part never costs the other.
+- **Errors:** `bcc_unauthorized` 401
+- **Cache:** `Cache-Control: private, no-store`
+- **Mapping:** `MeGreetingEndpoint::get` → `ViewerCardService::fresh` + `LivingService::greeting`.
 
 #### `POST /bcc/v1/me/reports`
 
@@ -11090,6 +11105,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — additive, new route — the viewer's own card on `GET /me/badges`, and `GET /me/greeting`
+
+Ships with bcc-trust.
+
+- **`GET /me/badges`** gains `me` (`{ user_id, handle, display_name, avatar_url, reputation_tier, reputation_tier_label, rank_label } | null`), the viewer's own card.
+- **`GET /me/greeting`** (§4.27) is new: `{ me, today, comparison }`, `private, no-store`.
+- **Unchanged:** `GET /users/:handle`, its `living` block, and every other field of the badges answer.
+- **Clients:** take the member's own picture and name from `me` instead of reading their profile, and only when `me.user_id` is the signed-in member. A `null` or absent `me` says nothing: read the profile then, and never show a made-up name, tier or rank. After saving a picture, name or handle, show the saved value and ask again past the browser's copy, which may be ten seconds old.
 
 ### v1.382 — 2026-12-29 — additive — `GET /me/badges` carries the pending celebration
 
