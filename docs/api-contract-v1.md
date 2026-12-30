@@ -5715,9 +5715,9 @@ Profile-wide visibility + post-on-my-wall default + birthday-year toggle.
 The signed-in member's own email address and whether it is confirmed, for Settings → Account. There is no parameter: it always answers for the caller. `GET /wallets` stays without an address.
 
 - **Response 200:** `{ "email": "<address>" | null, "email_confirmed": true | false | null }`
-  - `email` is the account's stored address, also while it is not confirmed yet. `null` when there is no usable address: none, one that is not well formed, or a wallet sign-up placeholder (`@noreply.bcc.local`), which is never sent. An address typed at a sign-up (with a wallet, or with a provider that confirmed none) is not the account's until it is confirmed, so `email` is `null` until then.
-  - `email_confirmed` follows the same rule as `GET /wallets` → `recovery.email_confirmed`: `true` proven, `false` a real address that is not proven yet, `null` exactly when `email` is `null`. One difference: while a typed address waits for its code, this route answers `null` for both, and `recovery.email_confirmed` says `false` (v1.380).
-- **Auth:** required. A suspended member gets `403` `bcc_forbidden` with `error.data.reason_code: "account_suspended"`.
+  - `email` is the account's stored address, also while it is not confirmed yet. While an address typed at a sign-up (with a wallet, or with a provider that confirmed none) waits for its code, it is that address (v1.380); once a code is refused because the address has an owner, the waiting address is dropped and the answer is `null`. `null` when there is neither: no address, one that is not well formed, or a sign-up placeholder (`@noreply.bcc.local`), which is never sent.
+  - `email_confirmed` follows the same rule as `GET /wallets` → `recovery.email_confirmed`: `true` proven, `false` a real address that is not proven yet, a waiting one included, `null` exactly when `email` is `null`.
+- **Auth:** required. A suspended member gets `403` `bcc_forbidden` with `error.data.reason_code: "account_suspended"`, a suspended administrator like every other member.
 - **Errors:** `bcc_unauthorized` 401; `bcc_forbidden` 403; `bcc_rate_limited` 429; `bcc_unavailable` 503 when the address, its state or the suspension could not be read. A failed read is never answered as `email: null`.
 - **Rate limit:** 30/min/user, apart from the limit of `PATCH /me/account/email`.
 - **Cache:** `Cache-Control: no-store`.
@@ -11091,7 +11091,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 Ships with bcc-trust.
 
-- **`GET /bcc/v1/me/account/email`** (new, §4): `{ email, email_confirmed }` for the signed-in member only. Both are `null` when the account has no usable address; a wallet sign-up placeholder is never sent. What can't be read is `bcc_unavailable` 503.
+- **`GET /bcc/v1/me/account/email`** (new, §4): `{ email, email_confirmed }` for the signed-in member only. While an address typed at sign-up waits for its code, it is that address with `false`. Both are `null` when the account has no address and none is waiting; a sign-up placeholder is never sent. What can't be read is `bcc_unavailable` 503.
 - **Unchanged:** `PATCH /me/account/email` and its verify step, and `GET /wallets`, which carries no address.
 - **Clients:** call it on Settings → Account only. An older backend has no such route; keep the page as it is on any error, and never read an error as "no email".
 
