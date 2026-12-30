@@ -7035,7 +7035,7 @@ Disconnect the current user's GitHub account. Re-locks the `verify_github` quest
 - **Response 200:** `{ "success": true, "data": { "disconnected": true, "username": string|null } }`
 - **Errors:** `bcc_internal` (500)
 - **Side effects:** revokes `verify_github` quest signal; reverses trust-boost / fraud-reduction on owned pages.
-- **What stays *(v1.387)*:** the account's id and the date it was connected. The tokens, name, picture and statistics are deleted. The id goes too once another member gets the account.
+- **What stays *(v1.387)*:** the account's id and the dates of our own record. The tokens, name, picture and statistics are deleted. The id goes too once another member gets the account.
 - **Mapping:** `GitHubController::disconnect` (route `GitHubController.php:54`) → `GitHubVerificationService::disconnect`. FE `oauth-endpoints.ts:disconnectGitHub`.
 
 #### `POST /bcc-trust/v1/github/refresh`
@@ -7087,7 +7087,7 @@ Disconnect the current user's X account. Bearer JWT is the CSRF guard.
 - **Body:** none (ignored)
 - **Response 200:** `{ "success": true, "data": { "disconnected": true, "username": string|null } }`
 - **Errors:** `bcc_internal` (500)
-- **What stays *(v1.387)*:** the account's id and the date it was connected, as for `/github/disconnect`. The tokens, name, picture and email are deleted.
+- **What stays *(v1.387)*:** the account's id and the dates of our own record, as for `/github/disconnect`. The tokens, name, picture and email are deleted.
 - **Mapping:** `XController::disconnect` (route `XController.php:54`) → `XVerificationService::disconnect`. FE `oauth-endpoints.ts:disconnectX`.
 
 #### `POST /bcc-trust/v1/x/verify-share`
@@ -11106,9 +11106,9 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 Ships with bcc-trust #1268. No new route, field, error code or message.
 
-- **`POST /github/complete`, `POST /x/complete`, `POST /auth/oauth-complete`:** a disconnected account can be connected by another member, or used for a new account. While the member who disconnected it is suspended or banned the answer is `bcc_conflict` 409, with the words used for any account that is taken; it does not tell which it is.
+- **`POST /github/complete`, `POST /x/complete`, `POST /auth/oauth-complete`:** a disconnected account can be connected by another member, or used for a new account. While the member who disconnected it is suspended or banned the answer is `bcc_conflict` 409, with the words used for any account that is taken; it does not tell which it is. The first step of a sign-in (`/auth/oauth`) already answers so, before a new account is offered.
 - **The same routes:** `bcc_unavailable` 503 when it could not be read whether the account is free.
-- **`POST /github/disconnect`, `POST /x/disconnect`:** the row keeps the account's id and the date it was connected. Tokens, name, picture, statistics and email are deleted.
+- **`POST /github/disconnect`, `POST /x/disconnect`:** the row keeps the account's id and the dates of our own record. Tokens, name, picture, statistics and email are deleted.
 - **`POST /github/refresh`:** writes only to an account that is still connected.
 - **Clients:** nothing to change.
 
