@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.382 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.383 · 2026-12-30 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -5012,9 +5012,9 @@ PeepSo's `peepso_notifications` table is the storage layer (§I1 "extend, don't 
 - `link` is a server-built relative path. Per type:
   - `bcc_reaction` → `/post/<act_id>` (the permalink of the post that was reacted to) *(v1.140 — was `/?focus=<act_id>`, which no client route reads)*
   - `bcc_review` → `/v/<page-handle>` etc. (the reviewed page, route prefix per kind); *(v1.378)* for a review of the recipient's own profile, `/u/<recipient-handle>/reviews`
-  - `bcc_holder_community_live` *(v1.378)* → `/communities/<slug>`, or `/communities` when the group is no longer published
+  - `bcc_holder_community_live` *(v1.378)* → `/communities/<slug>`, or `/communities` when the group is no longer published or the reader may not see it
   - `bcc_divergence_state_warning` *(v1.378)* → `/me/reliability`
-  - `bcc_claim_badge_removed` *(v1.378)* → the page the claim was for, as with `bcc_review`, or `/` when no published page belongs to it
+  - `bcc_claim_badge_removed` *(v1.378)* → the page the claim was for, as with `bcc_review`, or `/` when no published page the reader may see belongs to it
   - `bcc_card_watched` → `/u/<actor-handle>` (the watcher's profile) — legacy `bcc_card_watched` resolves identically during deprecation
   - `bcc_rank_up` → `/me/progression` *(v1.64 — was `/u/<recipient-handle>`; the standing page is where promotion detail lives)*
   - the other rank/finding self-notices *(v1.64)* — `bcc_rank_demoted`, `bcc_rank_recovery_started`, `bcc_rank_recovery_reminder`, `bcc_rank_decay_warning`, `bcc_rank_finding_issued`, `bcc_rank_appeal_outcome`, `bcc_rank_finding_reversed` → `/me/progression` (previously fell to the `/` default)
@@ -5334,7 +5334,7 @@ Push deliveries fan out via `PushDispatcher::enqueue` (5-minute debounce + count
 
 ### 4.11 Celebrations (§O1.2 out-of-band path)
 
-Heavy celebrations whose trigger runs through an async §A3 subscriber (today: rank-up; reserved: level-up, tier-upgrade) can't ship inline on the originating request — the listener hasn't run yet. These two endpoints provide the out-of-band delivery path. *(v1.382)* `GET /me/badges` (§4.27) carries the same `celebration`, so a client that polls badges needs no second poll.
+Heavy celebrations whose trigger runs through an async §A3 subscriber (today: rank-up; reserved: level-up, tier-upgrade) can't ship inline on the originating request — the listener hasn't run yet. These two endpoints provide the out-of-band delivery path. *(v1.383)* `GET /me/badges` (§4.27) carries the same `celebration`, so a client that polls badges needs no second poll.
 
 Single-slot stash per user. A second celebration that lands before the first is consumed overwrites it — stacking Heavy moments would dilute the moment per §O1.2.
 
@@ -5355,7 +5355,7 @@ Read the pending celebration without clearing it. The two-step read+consume spli
   }
   ```
   Or `{ "celebration": null }` when nothing is stashed.
-  *(v1.382)* `id` (string, opaque) stands for this one celebration: the same on every read, in every tab, and different for the next one, also when the words are the same.
+  *(v1.383)* `id` (string, opaque) stands for this one celebration: the same on every read, in every tab, and different for the next one, also when the words are the same.
 - **Errors:** `bcc_unauthorized`
 - **Cache:** `Cache-Control: private, no-store`
 - **Mapping:** Reads `wp_usermeta.bcc_pending_celebration` (JSON-encoded). Clients that read it from `GET /me/badges` don't need this route.
@@ -5365,7 +5365,7 @@ Read the pending celebration without clearing it. The two-step read+consume spli
 Clear the stash after the toast renders.
 
 - **Auth:** Bearer (required)
-- **Body (JSON), optional** *(v1.382)*: `id`, the `id` of the celebration that was shown. Only that one is cleared, and a newer one stays pending. Without it, whatever is pending is cleared.
+- **Body (JSON), optional** *(v1.383)*: `id`, the `id` of the celebration that was shown. Only that one is cleared, and a newer one stays pending. Without it, whatever is pending is cleared.
 - **Response 200:**
   ```json
   { "ok": true }
@@ -6032,6 +6032,7 @@ Paginated message history. `{id}` is either the conversation root msg id OR any 
 - `conversation.can_reply` (v1.135, F-246, additive) — would `POST /me/conversations/{id}/messages` be accepted right now? `{allowed, unlock_hint, reason_code}`, produced by exactly the reply path's gates: the sender's permanent rules (suspension/ban → `sender_restricted`; own DMs off → `sender_chat_disabled` with a resolvable hint) and, for a 1-on-1, the messaging-policy evaluator against the other participant (`messaging_unavailable` for peer DMs off **or** a mutual block — indistinguishable, the §4.19 shield; `friends_only` + hint; `unavailable` when the block table, or *(since v1.213, H6)* a DM setting, cannot be read). Group threads are gated by the sender rules only. The transient rate limit is POST-only, as on `can_message`. A client that does not know the field treats it as allowed (today's behaviour).
   - *(v1.321)* A conversation in which nobody is left to read the answer refuses with `messaging_unavailable` and no hint. If the participants could not be read, the code is `unavailable`.
 - `conversation.peer_deleted` *(v1.321)* — as in the inbox. **Always present.**
+- `body` is **plain text**, as the sender typed it *(v1.382)*: no tags and no entities (`&`, not `&amp;`), line breaks kept. It may hold a typed `<` or `>`, so clients print it as text, never as HTML, and take nothing out of it. The same goes for `body` on the reveal route and, as one line, for `last_message.preview`.
 - `is_deleted` *(v1.321)* — as `last_message.is_deleted` in the inbox, with the fixed string in `body`. `id`, `posted_at` and `is_inline_notice` are unaffected. **Always present.** See **Deleted members** below.
 - `is_inline_notice` is `true` for system rows (`peepso-message-notic` post_type) — "Alex joined the conversation," "Admin left." Frontend renders these with an austere centered treatment (no avatar, no bubble).
 - `sender_blocked_by_viewer` (v1.87) — `true` when the viewer has blocked that message's author. **Always present.**
@@ -6109,7 +6110,7 @@ The viewer's own **pending pre-claim validator messages** — the "Queued" tab o
 
 - **Auth:** required.
 - **Query:** `page` (1-indexed, default 1), `per_page` (default 20, max 50).
-- **Scope:** returns ONLY the viewer's own rows, and only **pending** ones (`queued` / `retryable` / `processing`). Delivered rows are excluded (they are in the inbox); suppressed / failed rows are excluded (a suppression reason must not leak to the sender). The `preview` is the viewer's own message text, so echoing it is safe.
+- **Scope:** returns ONLY the viewer's own rows, and only **pending** ones (`queued` / `retryable` / `processing`). Delivered rows are excluded (they are in the inbox); suppressed / failed rows are excluded (a suppression reason must not leak to the sender). The `preview` is the viewer's own message text, so echoing it is safe; it is sent as typed, plain text *(v1.382)*.
 - **Response 200:**
   ```json
   {
@@ -7300,9 +7301,9 @@ Coalesced per-viewer badge payload. Replaces three previously-uncached polling e
   ```
   *(v1.237, structure A row 18)* `disputes_open` (`int | null`): the number of disputes the viewer filed that are still open (status `reviewing`), the same cases `/disputes` lists; `null` when the count couldn't be read (never `0` on a failure, and not cached), and the frontend then shows no dot and no number. Fresh after the viewer files a dispute or one changes status.
   `open_thread_hints` lets an open conversation refetch only when `latest_message_id` advances. `polled_at` refreshes even on a cache hit (counts may be up to 15s older than `polled_at`).
-  *(v1.382)* `celebration` (`{ id, kind, label, icon } | null`): the viewer's pending celebration, the same object as `GET /me/celebrations/pending` (§4.11). `null` when there is none, and also when it could not be read; the counts are answered either way. It is read on every request, never from the payload cache, and stays pending until `POST /me/celebrations/consume`.
+  *(v1.383)* `celebration` (`{ id, kind, label, icon } | null`): the viewer's pending celebration, the same object as `GET /me/celebrations/pending` (§4.11). `null` when there is none, and also when it could not be read; the counts are answered either way. It is read on every request, never from the payload cache, and stays pending until `POST /me/celebrations/consume`.
 - **Errors:** `bcc_unauthorized` 401
-- **Cache:** `Cache-Control: private, max-age=10`, or `private, no-store` when the answer holds a `celebration` *(v1.382)* · `Vary: Authorization, Cookie` *(v1.283)*. Server-side: 15s payload cache via the §5 generation-counter pattern (group `bcc_badges`), bumped on bell-row create, mark-read, DM send, DM view.
+- **Cache:** `Cache-Control: private, max-age=10`, or `private, no-store` when the answer holds a `celebration` *(v1.383)* · `Vary: Authorization, Cookie` *(v1.283)*. Server-side: 15s payload cache via the §5 generation-counter pattern (group `bcc_badges`), bumped on bell-row create, mark-read, DM send, DM view.
 - **Mapping:** `MeBadgesEndpoint::get` (route `MeBadgesEndpoint.php:50`) → `BadgesService::getBadges` (← `MessagesService` + `NotificationRepository` + `PeepSoMessageRepository`). Relates to §4.19.
 
 #### `POST /bcc/v1/me/reports`
@@ -11091,7 +11092,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.382 — 2026-12-29 — additive — `GET /me/badges` carries the pending celebration
+### v1.383 — 2026-12-30 — additive — `GET /me/badges` carries the pending celebration
 
 Ships with bcc-trust #1171. No new route or error code.
 
@@ -11100,6 +11101,15 @@ Ships with bcc-trust #1171. No new route or error code.
 - **`POST /me/celebrations/consume`** takes an optional `id` and then clears only that celebration. Without it, it works as before.
 - **`GET /me/celebrations/pending`** stays for clients that still use it.
 - **Clients:** read `celebration` from the badges answer and stop polling `/me/celebrations/pending`. Remember the `id` of a celebration that was shown, across tabs, and don't show it again; send that `id` to consume. Until the server sends the field, it is absent: treat that as `null`.
+
+### v1.382 — 2026-12-30 — behaviour change, no change of shape — a private message reads as it was typed
+
+Ships with the bcc-trust PR of the same name. No new route, field or error code.
+
+- **`GET /me/conversations/{id}/messages`** and the **reveal** route: `body` is plain text. An ordinary member's `&` used to arrive as `&amp;`, a loose `<` as `&lt;`, and a web address inside an `<a>` tag.
+- **`GET /me/conversations`:** `last_message.preview` is the same text on one line. **`GET /me/queued-messages`:** `preview` is the text as typed.
+- **Older messages** read right at once; nothing stored changes. Blocked and deleted senders' fixed strings are unchanged.
+- **Clients:** print it as text, never as HTML. A client that takes tags out of `body` must leave a typed `<` and `>` alone before this is live.
 
 ### v1.381 — 2026-12-29 — new route — `GET /me/account/email`, the member's own address for Settings
 
@@ -11131,7 +11141,7 @@ Ships with bcc-trust. No new route or field. One route can answer an existing er
   - `bcc_holder_community_live`: the community.
   - `bcc_divergence_state_warning`: `/me/reliability`, as §J.7 says for its push.
   - `bcc_claim_badge_removed`: the page the claim was for.
-- **Stored rows are covered too:** the link is made when the bell is read. A community or claimed page that is no longer published isn't linked.
+- **Stored rows are covered too:** the link is made when the bell is read. A community or claimed page that is no longer published, or that the reader may not see, isn't linked.
 - **Push:** the `url` of a `review` push is now the path its bell has. It was the WordPress permalink of the page.
 - **Unchanged:** the messages, every other bell type, and the `url` of every other push.
 
