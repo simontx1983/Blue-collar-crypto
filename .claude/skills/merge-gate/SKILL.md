@@ -39,7 +39,7 @@ Below, `R` is `simontx1983/<repo>` and `N` is the PR number.
    - `ready` doesn't judge the Handoff: at `handoff_stale=yes`, have it brought up to date first.
    - Blocking is every check that isn't `pass`, **Vercel** included. **`ready` doesn't stop at a skipped check:** read `skipping=` in the `checks` line yourself. Above 0 is fine for these names only:
      - CodeQL on a diff of only lockfiles or manifests;
-     - **bcc-trust:** "Same inputs as the pull request" and "Main is tested". Both belong to the run on `main` and are always skipped on a pull request.
+     - **bcc-trust:** "Same inputs as the pull request" and "Main is tested". Both belong to the run on `main` and are always skipped on a pull request. This covers the pull request only: in the run on `main` after a merge both must be green, and one that is skipped there stops the line like a red one.
      - Every other skipped check blocks, a required one above all: GitHub itself counts a skipped required check as passed.
    - **`ready` doesn't notice a check that never started** when GitHub doesn't require it. Look for these two by name (`gh pr checks N -R R`); don't merge while one is missing, running or red:
      - **bcc-core:** "Plugins that use bcc-core", the tests of bcc-trust and bcc-search against this change (about 17 minutes). Missing means the last run is older than the check: refresh it (step 6). For a member of a group it may be missing, because the group's own PR carries it; red on a member still stops that member. Red can also mean that the plugin's own `main` is red: the run's summary shows how its last run ended.
