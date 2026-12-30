@@ -5007,7 +5007,7 @@ PeepSo's `peepso_notifications` table is the storage layer (§I1 "extend, don't 
   - `bcc_welcome` → `/` (the floor — the user is probably already there when they see it)
   - `bcc_mention` → `/post/<act_id>` *(v1.140 — was `/?focus=<act_id>`)* (the permalink of the post containing the @-tag; for comment mentions `act_id` is the **parent post's** act_id — the FE has no comment-anchor consumer in V1)
   - `bcc_hall_post` → `/communities/<slug>` resolved from `external_id` (the Hall's group_id). Falls back to the Halls list, `/communities?tab=halls`, when the group is no longer a Hall (deleted, `_bcc_group_kind` meta cleared). *(v1.248, F-594: were `/halls/<slug>` and `/halls`.)*
-  - `bcc_comment_received` → `/post/<act_id>` *(v1.140 — was `/?focus=<act_id>`)* (the permalink of the parent post that received the comment; mirrors REACTION + MENTION shape — the FE has no comment-anchor consumer in V1). Covers both the "commented on your post" and the v1.45 "replied to your comment" messages — same type, same link shape.
+  - `bcc_comment_received` → `/post/<act_id>` *(v1.140 — was `/?focus=<act_id>`)* (the permalink of the parent post that received the comment; mirrors REACTION + MENTION shape — the FE has no comment-anchor consumer in V1). Covers both the "commented on your post" and the v1.45 "replied to your comment" messages — same type, same link shape. *(since v1.NEXT)* A comment under a **validator announcement** has this type too, and links to the announcement's page, `/v/<slug>/a/<id>`; `/` when that page can't be opened (switched off, unpublished, deleted). Its row has no `act_id`.
 - `target_available` *(bool, v1.140, always present)* — `false` only when `link` points at a post (`bcc_reaction`, `bcc_mention`, `bcc_comment_received`) that is **known to be gone**: deleted, unpublished, or moderation-hidden. `true` for every other row, **and when availability could not be read** — unknown is not gone, so the row keeps its link and the permalink makes the final call (`GET /feed/{id}` answers 404). Per-viewer visibility (a block, a gated group) is NOT folded in: the permalink's 404 still covers it. Clients SHOULD render a `false` row as "this post is no longer available" instead of navigating.
 - Push payloads for `bcc_mention` (one mention) and `bcc_comment_received` carry the same `/post/<act_id>` `url` *(v1.140)*; pushes carry no `target_available`.
 - Self-notifications are emitted for `bcc_rank_up` + `bcc_welcome` and *(v1.63)* every rank/finding notice listed above (all are to==from system events). Other types skip the dispatch when actor === recipient.
@@ -5114,6 +5114,7 @@ Three behaviours are intentional and load-bearing — do not relitigate without 
 
 1. **Recipients (v1.45).** A **top-level comment** notifies the parent post's author ("@x commented on your post."). A **threaded reply** (v1.42 `parent_id`) notifies the replied-to comment's author ("@x replied to your comment.") AND the post author — except when they are the same user, who then receives ONLY the reply notification, never both. Post author resolved fresh at dispatch time by walking `parentActId → PeepSoActivityRepository::getById → act_external_id → wp_posts.post_author`; reply recipient via the reply's `_bcc_parent_comment` meta → `CommentRepository::getCommentMeta` (a parent comment that no longer resolves — deleted/unpublished — degrades to top-level routing). Self-activity is never notified (self-comment, self-reply). Both notifications ride the **same `bcc_comment_received` type** — same bell/push pref toggles, same payload shape and `link` — only the server-rendered `message` differs. At most two recipients per comment; dispatch is sync.
 2. **Bell coalesced via 5-min per-(recipient, post) transient** (`bcc_comment_received_notified_{userId}_{postId}`). A hot post with 50 comments in 10 min produces at most 2 bell rows for the author (one per 5-min window). Recipient-scoped, so reply recipient and post author never share a window. Push uses the existing `PushDispatcher` 5-min `(recipient, eventType)` debounce + count aggregation, coalescing rapid bursts into "N new comments on your post." / "N new replies."
+   - *(since v1.NEXT)* **A comment under a validator announcement** tells the page's operator of today, whoever wrote the announcement: '@x commented on your announcement "Title".' Nobody is told when the page has no single verified operator, or of their own comment. **One bell per announcement until it is read**, not one per 5 minutes; an unread bell from a member on the other side of a block doesn't count. It follows the same bell setting. No push.
 3. **Original-write only.** Comment edits do not re-dispatch — no `bcc_comment_edited` action emission exists in bcc-trust, so the edit-as-ping vector is structurally closed by absence (same posture as mention + hall-post).
 
 The `bcc_comment_created` event fires **both** subscribers when a commenter @-tags the post author — by design. Mention and comment-received are semantically distinct events ("you were called out" vs. "your post has activity") and each is independently toggleable in prefs.
@@ -8908,17 +8909,14 @@ the body is refused by the handler, after the feature gate.
 | `announcement_archived` | §4.32.6 — archived threads are read-only. Non-retryable. |
 | `comments_disabled` | The operator turned the discussion off (§4.32.7). |
 | `auth_required` | Not signed in. **No anonymous comments.** |
-| `suspended` | Suspended account, **or** a reputation tier below `neutral`. See below. |
+| `suspended` | The account is suspended. |
 | `fraud_locked` | The account is restricted. |
 | `unavailable` | *(v1.232, F-469)* The commenter's standing could not be READ. Retryable: this POST answers **503** `bcc_unavailable`, and `can_comment` carries a hint saying so. |
+| `below_neutral` | *(since v1.NEXT)* A reputation tier below `neutral`. The refusal's `message` and the `unlock_hint` of `can_comment` say what helps: "Reach Neutral standing to comment." |
 
-⚠⚠ **STANDING AND SUSPENSION PRESENT IDENTICALLY, AND THAT IS DELIBERATE.** §4.32.11's
-reason inventory is CLOSED and has no "standing" entry, and the frontend closes the
-composer on an unrecognised reason — so a new code would produce a disabled control with
-no copy. To a member, both mean "you may not post right now". *(v1.232, F-469)* A
-standing that could not be READ is different, and has its own retryable reason,
-`unavailable`. It carries an `unlock_hint`, which the frontend's fallback renders for a
-code it does not know, so it is never shown as a suspension.
+*(since v1.NEXT)* A low standing used to be reported as `suspended`, so a member with a low
+score was told that their account is suspended. A client that doesn't know `below_neutral`
+closes the composer and shows the `unlock_hint`, as for any unrecognised reason.
 
 ⚠ "Good standing" resolves through `UserViewService::isInGoodStanding()`, the documented
 single source of truth: tier ∈ {`neutral`, `trusted`, `elite`}. A member with **no score
@@ -9149,7 +9147,7 @@ exactly the three states §4.32.2 says must be indistinguishable. They remain **
 reasons**; see §4.32.2. Ownership denials are `not_claimer` on the wire, always.
 
 **Rate limits**, applied **before** any ownership gate: list 20/60s/viewer · write
-`announcement_write` 10/60s/user · comment create `announcement_comment` 20/300s/user.
+`announcement_write` 10/60s/user · comment create `announcement_comment` 30/300s/user.
 
 #### 4.32.10 Feature switch
 
@@ -9329,7 +9327,8 @@ closes the composer:
 
 `auth_required` · `comments_disabled` · `announcement_archived` · `announcement_unavailable` ·
 `suspended` · `fraud_locked` · `feature_disabled` · *(v1.232, F-469)* `unavailable` (the
-commenter's standing could not be read; retryable, and it carries an `unlock_hint`)
+commenter's standing could not be read; retryable, and it carries an `unlock_hint`) ·
+*(since v1.NEXT)* `below_neutral` (carries an `unlock_hint` too)
 
 **`can_report` denial reasons** — a separate CLOSED inventory, and deliberately
 not the comment list:
@@ -11028,6 +11027,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-29 — additive, and one reason changes — a bell for comments under an announcement
+
+- **Bell:** a comment under a validator announcement tells the page's operator, with the existing type `bcc_comment_received` and a `link` to the announcement. One per announcement until it is read. No push.
+- **`below_neutral` (§4.32.7, §4.32.11):** a member below Neutral gets this reason, with the hint "Reach Neutral standing to comment.", from `can_comment` and from `POST /announcements/:id/comments`. It was `suspended` with no hint.
+- §4.32.9 names the real limit for comments: 30 per 5 minutes, as in the code.
+- **Clients:** nothing has to change. The website shows the hint of a reason it doesn't know. Ships with bcc-trust.
 
 ### v1.NEXT — 2026-12-29 — additive, and a behaviour change with the switch off — an announcement's card in the feed has its text
 
