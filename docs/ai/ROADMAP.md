@@ -4,7 +4,7 @@
 
 **Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes". Two exceptions (owner): the Articles page ([DECISIONS.md](DECISIONS.md) P26) and the staff tools in the app (A20, P29, P30).
 
-This page replaces [`docs/v2-roadmap.md`](../v2-roadmap.md) (status "as of 2026-07-19") and [`docs/TODO.md`](../TODO.md) (last updated 2026-08-06) as the current view. Both are stale, but they keep their historical detail and are linked below.
+This page replaces [`docs/v2-roadmap.md`](../v2-roadmap.md) (status "as of 2026-07-19") as the current view. That page is stale, but it keeps its historical detail and is linked below. Small open engineering items are in [`docs/TODO.md`](../TODO.md).
 
 The next plugin release and its gates are tracked privately by the maintainers. Security and hardening work is tracked privately too, so it does not appear on this page.
 
@@ -27,8 +27,8 @@ Removed as finished: Topic Halls cards and archive, the Halls admin screen, card
 | Validator teams: management screens and delegated tools | [IN PROGRESS: FE#395, trust#992, both drafts] | Team routes (trust#990, #991) and the read-only and member screens (FE#581, #588) are merged |
 | Validator self-send (memo) claim, end to end | [PLANNED] | Building blocks merged (core#183, #184; trust#874). Rulings in [DECISIONS.md](DECISIONS.md) W3–W5. The design doc lags the rulings, so confirm with the owner first |
 | Explained 72-hour locks for new owners | [PLANNED] | Tied to the self-send claim |
-| Reposts frontend | [IN PROGRESS: FE#326, draft] | The read side is merged (trust#1006, #1015) |
-| My Groups home tab | [IN PROGRESS: FE#330, draft] | Waits on a backend |
+| Reposts frontend | [IN PROGRESS: FE#326, draft] | The backend is live (trust#747, #1006, #1015); waits for the owner's go |
+| My Groups home tab | [IN PROGRESS: FE#330, draft] | The backend is live (`GET /feed?scope=groups`); waits for the owner's go |
 | Mobile wallet connect, later stages | [IDEA] | "Open in wallet app" is merged (FE#401) |
 | Solana validator vote-account use | [PLANNED] | Its prerequisite (trust#832) shipped |
 | Dependency updates | [IN PROGRESS: FE#304] | |
@@ -56,10 +56,9 @@ Open rows from `docs/v2-roadmap.md`. They are gated on demand or staffing.
 
 ## Debt and hygiene
 
-From `TODO.md` and `open-findings-handoff.md`, themes only:
+Open themes ([`TODO.md`](../TODO.md) has the small items):
 - leftover dead code and orphan development tables, plus a decision on collapsing the `Infrastructure` directory;
 - a one-shot backfill for the NFT indexer;
-- observability gaps in post-vote async work;
 - log noise: a spurious "missing table" line, and a migration warning that claims work it did not do;
 - the doc drift listed in [CURRENT_STATE.md](CURRENT_STATE.md);
 - a public vulnerability-reporting policy [IDEA] (see [SECURITY.md](SECURITY.md)).
