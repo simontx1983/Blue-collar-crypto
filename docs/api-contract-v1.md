@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.383 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.384 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -7533,7 +7533,7 @@ Remove the viewer's own review on a page.
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
 - **Path:** `id` — the target **page id** (`\d+`, `absint`); this is the page whose review by the viewer is removed, not a review-row id. **v1.49:** member self-page ids are valid here — this is the member-review removal path. The frontend sources the id from the member card's `review_target_id` field (it never derives `ID_BASE` itself). *(v1.327)* It works whatever the member card's `can_review` says.
 - **Erasure** *(v1.285)*: the review's written text is erased in the same transaction as the removal, so it is not kept after the review is removed. The grade is removed from the page's score as before, and the removal is still audit-logged.
-- **What goes with it** *(v1.NEXT)*: the review's feed post, with the comments and reactions under it, and every owner's answer to the review are gone for everybody in the same call, as with `DELETE /feed/:feed_id`. A review the member writes later on the same page gets a new feed post, and can be answered again. A review hidden by moderation is left as it is, and is still hidden when the member writes it again. The answer below doesn't say when something could not be ended. That is logged, and made up for when the member writes the next review.
+- **What goes with it** *(v1.384)*: the review's feed post, with the comments and reactions under it, and every owner's answer to the review are gone for everybody in the same call, as with `DELETE /feed/:feed_id`. A review the member writes later on the same page gets a new feed post, and can be answered again. A review hidden by moderation is left as it is, and is still hidden when the member writes it again. The answer below doesn't say when something could not be ended. That is logged, and made up for when the member writes the next review.
 - **Response 200:** `{ "data": { "ok": true, "page_id": 4471 } }`
 - **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (`page_id` ≤ 0) · `bcc_unavailable` 503 (vote-removal failure)
 - **Cache:** `Cache-Control: no-store`
@@ -11088,7 +11088,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — behaviour change, no change of shape — a removed review takes its comments and the owner's answer along
+### v1.384 — 2026-12-29 — behaviour change, no change of shape — a removed review takes its comments and the owner's answer along
 
 - **`DELETE /me/reviews/:id` (§4):** the review's feed post and every owner's answer to it are ended in the same call, the same way as a deleted post. Before this they stayed, and a review the member wrote later on the same page took them over.
 - **Unchanged:** the path, the answer, the errors, the score, and reviews that staff or a dispute removed. A review hidden by moderation is left as it is, and is still hidden when it is written again.
