@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.365 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.368 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -440,6 +440,8 @@ The single most important shared type. Encodes §N7 (always visible, disabled wi
   - **Info-leak shield:** a mutual block and a recipient with DMs turned off emit the **byte-identical** `{ allowed: false, unlock_hint: null, reason_code: "messaging_unavailable" }`. Clients must not attempt to distinguish them, and the server never does on the wire (this mirrors the §4.19 404 shield on the write path).
 - **`can_claim` (v1.136, F-301; page cards only):** may this viewer claim the page? `{ allowed: true }` for a signed-in member in good standing. Otherwise `reason_code` is `suspended` ("Your account is suspended, so you cannot claim pages."), `signin_required` ("Sign in to claim this page.") or `not_applicable` (no `claim_target`: already claimed, or nothing to claim; no hint, hide; *v1.362:* an owner who gets a `claim_target`, §3.2, gets the answer for it here too). **v1.221 (F-515):** `not_claimable` when `claim_target.claimable` is `false`; its `unlock_hint` is `claim_target.unclaimable_hint`. It is checked FIRST (a fact about the page, whoever is asking), so it wins over `signin_required` and `suspended`. Render the claim callout from this, not from `claim_target` alone. The claim itself (wallet proof, page binding) is still decided by `POST /pages/:id/claim`. Member and community cards do not carry the key.
 - **`can_vouch` · `can_stand_behind` · `can_report` on an UNCLAIMED page card (v1.102):** a validator, project or creator page nobody has claimed (no owner yet) emits `{ allowed: false, unlock_hint: null, reason_code: "unclaimed" }` for all three, for **every** viewer, anonymous included (not "Sign in to …": signing in would not unlock it). Clients **omit** the three slots (§N7 structural carve-out) and may show Message in their place; `can_message` and `can_watch` are unaffected. This mirrors the write path: `POST /me/attestations` already refuses such a target with `bcc_not_found` 404 "Target not found.", unchanged. On a claimed page, and on member cards, the three keep their existing shapes, with `reason_code: null`.
+- **`can_review` on an UNCLAIMED validator card (v1.368):** a validator page nobody has claimed emits `{ allowed: false, unlock_hint: null, reason_code: "unclaimed" }` for **every** viewer, anonymous included, by the same condition as the three entries above. It says what the write path does: `POST /posts` with `kind=review` stores no review for a page without an owner. Reviews that exist stay readable, `viewer_has_reviewed` is unaffected, and their authors can still remove them. Project and creator cards nobody has claimed are unchanged.
+- **`can_review` on the viewer's OWN page (v1.368):** on a validator, project or creator card the viewer owns, `can_review` is `{ allowed: false, unlock_hint: "You can't review your own page.", reason_code: "self_action_blocked" }`, the code `can_endorse` already uses there. Order when several apply: `unclaimed`, then `self_action_blocked`, then the member's own state (`feature_locked`, `unavailable`). Of these refusals only `unclaimed` has a null `unlock_hint`. A member's own card is unchanged (`self_action_blocked`, no hint).
 - When `allowed: true`, `unlock_hint` is `null` (not omitted — explicit `null` so client typing is uniform).
 - When a gate is **structurally impossible** for this viewer (e.g., viewing your own card → `can_watch: false`, you can't follow yourself), `unlock_hint` is `null` and the frontend hides the action UI per §N7's "structurally impossible" carve-out (the always-visible rule applies to *gates a viewer could resolve*, not to nonsensical actions).
 
@@ -3554,14 +3556,14 @@ Claimer uploads a custom image for a claimed page (validator/project/creator),
 overriding the auto-imported logo. Gated by the card's `can_edit_image`
 permission.
 
-- **Auth:** Bearer; caller MUST hold a **verified `page` claim** on `:id`.
+- **Auth:** Bearer; on a validator page the caller MUST be the page's **one verified operator** (the same decision as `page_stream.can_post`, so a page with two verified operators refuses both), on any other page the verified creator of its collection. *(v1.367, page picture)*
 - **Path:** `id` (the `peepso-page` post id)
 - **Body:** `multipart/form-data` with field `avatar` (JPEG/PNG/WebP/GIF, ≤8 MiB; MIME validated from file magic, not the header).
 - **Response 200:**
   ```json
   { "page_id": 1842, "image_url": "https://…/wp-content/uploads/…png" }
   ```
-- **Errors:** `bcc_unauthorized` (401, not signed in), `bcc_forbidden` (403, not the verified claimer), `bcc_not_found` (404), `bcc_invalid_request` (400, missing/oversized/wrong-type file), `bcc_rate_limited` (429), `bcc_unavailable` (503, storage failure).
+- **Errors:** `bcc_unauthorized` (401, not signed in), `bcc_forbidden` (403, not the verified operator or creator), `bcc_not_found` (404), `bcc_invalid_request` (400, missing/oversized/wrong-type file), `bcc_rate_limited` (429), `bcc_unavailable` (503, storage failure).
 - **Cache:** `Cache-Control: no-store`.
 - **Mapping:** persists via `BlogCoverImageWriter` (uploader-owned attachment) → `set_post_thumbnail`. The crest resolver ranks the page thumbnail **above** the auto-imported `bcc_onchain_validators.logo_url`, so the upload wins. Refetch the card (or `/cards/:type/:id`) to get the updated `crest.image_url`.
 
@@ -3570,14 +3572,16 @@ permission.
 Claimer removes their uploaded image, reverting to the auto-imported logo (or
 the initials crest).
 
-- **Auth:** Bearer; verified `page` claimer only (same gate as POST).
+- **Auth:** Bearer; same gate as POST.
 - **Response 200:** `{ "page_id": 1842, "image_url": null }`
 - **Errors:** same gate errors as POST (`bcc_unauthorized`, `bcc_forbidden`, `bcc_not_found`).
 - **Mapping:** `delete_post_thumbnail`; the next card read falls back through the crest precedence (auto logo → initials).
 
 **Permission note (`can_edit_image`):** present on every Card's `permissions`.
-`{allowed:true}` only for the verified claimer of a validator/project/creator
-page; `{allowed:false, reason_code:"not_claimer"}` for other authenticated
+On a validator card it gives the routes' own answer *(v1.367, page picture)*:
+`{allowed:true}` only for the page's one verified operator. On a
+project/creator card `{allowed:true}` goes to the page's verified claimer;
+`{allowed:false, reason_code:"not_claimer"}` for other authenticated
 viewers, `signin_required` when anonymous, and `not_applicable` on member cards
 (member self-avatars use `POST /me/profile/avatar`).
 
@@ -6682,7 +6686,7 @@ Anonymous-readable per §J trust-graph doctrine: attestation data is public-by-d
       "page_id": 4521,
       "page_title": "Validator name or page title",
       "page_url": "https://site/p/some-page",
-      "avatar_url": "https://… (page-owner avatar; empty string if unresolvable)",
+      "avatar_url": "https://… (the page's own picture, or the member's for a vouch for a member; empty string if there is none)",
       "trust_score": 67,
       "tier": "trusted",
       "weight": 1.25,
@@ -6695,6 +6699,7 @@ Anonymous-readable per §J trust-graph doctrine: attestation data is public-by-d
   ```
   - `created_at` is MySQL UTC datetime (`YYYY-MM-DD HH:MM:SS`); frontend normalizes at the boundary via `formatRelativeTime`.
   - `total` is the count of `items` actually returned (not a paginated grand total).
+  - `avatar_url` *(v1.366)*: for a page it is the picture on the page's own card (its upload, then its operator branding, then its imported logo), never its owner's profile picture. For a member it is the member's own.
   - `tier` is the *current* reputation tier of the endorsed page, snapshotted from `bcc_page_read_model` at request time — not the tier at the moment of endorsement.
   - `trust_score` may be `null` when the page has no read-model row (e.g., a stub created by claim flow before the first scoring tick). Frontend should not display the score per the §J anti-leaderboard posture; it's exposed for non-UI consumers.
 - **Errors:**
@@ -7240,6 +7245,7 @@ The feed highlight strip — "what to care about RIGHT NOW" (§O2 / §O2.1). Rea
   ```
   - `items` — 0–3 entries in strict §O2.1 slot order (negative → positive → external); empty slots collapse.
   - `slot` — string ∈ `negative | positive | external`. `category` — per-slot signal key. `title`/`body` are server-rendered §A2 strings. `cta` — `{ label, href }`.
+  - `cta.href` of an `external` item *(v1.366)* is the frontend route of the page it is about (`/v/:slug`, `/p/:slug` or `/c/:slug`), never its owner's profile; `/` when the page has no route.
 - **V1.0/V1.5 reality:** POSITIVE + EXTERNAL slot scorers are live; NEGATIVE is a production stub (returns `null`). `BCC_HIGHLIGHTS_DEMO` (never defined in prod) returns contract-shaped placeholders.
 - **Errors:** `bcc_unauthorized` 401
 - **Cache:** `Cache-Control: private, no-store`
@@ -11045,6 +11051,32 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.368 — 2026-12-29 — behaviour change — who can review a page
+
+Ships with bcc-trust #1207. No new route, field or error code.
+
+- **§3.2 validator cards:** `can_review` is `{ allowed: false, unlock_hint: null, reason_code: "unclaimed" }` for every viewer while nobody has claimed the page.
+- **§3.2 validator, project and creator cards:** `can_review` is refused to the page's owner with `reason_code: "self_action_blocked"` and a sentence.
+- **Clients:** the shape is unchanged and `unclaimed` and `self_action_blocked` are existing reason codes. A client that offers a review by `can_review.allowed` needs no change.
+- **What does NOT change:** existing reviews, their removal, `POST /posts`, and member and community cards.
+
+### v1.367 — 2026-12-29 — behaviour change — the page's verified operator decides about its picture
+
+Ships with the bcc-trust PR of the same name. No new route, field or error code.
+
+- **`POST` and `DELETE /pages/:id/avatar`** on a validator page ask the operator decision that posting for the page uses, however the page is tied to its validator. A page with two verified operators refuses both.
+- **`permissions.can_edit_image`** on a validator card gives the same answer as the routes.
+- Pages that are no validator page keep their rule. **Clients:** nothing to change.
+
+### v1.366 — 2026-12-29 — behaviour change — a page shows its own picture and link
+
+Ships with the bcc-trust PR "a page shows its own picture and link, not its owner's". No new route, field, type or error code.
+
+- **`GET /users/:handle/endorsements`:** `avatar_url` of a vouched-for page is the picture on the page's own card, `""` when it has none. A vouch for a member keeps the member's picture.
+- **`GET /me/highlights`:** `cta.href` of an `external` item is the page's own route.
+- **Why:** a page and the member who runs it are two separate things. The rule is the same for every page and every viewer.
+- **Clients:** nothing to change. Keep the fallback for an empty `avatar_url`; it is more common now.
 
 ### v1.365 — 2026-12-29 — additive — bell `bcc_validator_team_ended`: a member whose role on a validator team ends is told
 
