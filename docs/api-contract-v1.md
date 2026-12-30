@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.381 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.382 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -4971,7 +4971,7 @@ Groups vertical — separate cache + rate-limit bucket. Returns PeepSo group row
   ```
 - **`kind` (v1.70)** ∈ {`hall`, `nft`, `validator`, `system`, `user`} — the §3.2.4 community-kind vocabulary, resolved from `_bcc_group_kind` post-meta (raw values `hall` / `holders` / `delegators` / `system`; absent → `user`).
 - **`kind_label` (v1.70)** — the pre-rendered §A2 display string, exactly the §3.2.4 kicker vocabulary (`HOLDER GROUP` and `DELEGATOR GROUP` as of v1.244, `SYSTEM COMMUNITY`, `COMMUNITY`, and a Hall by its kind as of v1.NEXT: `CHAIN HALL`, `TOPIC HALL`, or `HALL` when its kind is unknown). Frontend renders it verbatim, never maps `kind` → words.
-- **`group_url`** is a **relative** Next.js route (rendered verbatim by the frontend; an absolute URL would navigate off the headless app) and **`/communities/{slug}` for every kind**, Halls included *(v1.248, F-594; v1.70 to F-594 sent `hall` to `/halls/{slug}`)*, matching `CardUrlMap::groupUrl`'s canonical mapping (v1.68). The slug is in it as stored, not encoded a second time *(v1.NEXT)*. *(Supersedes v1.68's "not hall-aware" caveat — that release fixed the absolute-URL drift but had no kind projected; now the vertical projects `kind`, halls route to their flavored surface. Non-hall kinds still resolve on the cross-kind `/communities/[slug]` page.)*
+- **`group_url`** is a **relative** Next.js route (rendered verbatim by the frontend; an absolute URL would navigate off the headless app) and **`/communities/{slug}` for every kind**, Halls included *(v1.248, F-594; v1.70 to F-594 sent `hall` to `/halls/{slug}`)*, matching `CardUrlMap::groupUrl`'s canonical mapping (v1.68). The slug is in it as stored, not encoded a second time *(v1.382)*. *(Supersedes v1.68's "not hall-aware" caveat — that release fixed the absolute-URL drift but had no kind projected; now the vertical projects `kind`, halls route to their flavored surface. Non-hall kinds still resolve on the cross-kind `/communities/[slug]` page.)*
 - **Inner error codes:**
   - `bcc_rate_limited` (HTTP 429)
   - `bcc_upstream_unavailable` (HTTP 503; `Retry-After: 5`)
@@ -8004,7 +8004,7 @@ Backfills the `####` endpoint headers the contract already cross-references (§4
 Cross-kind single-group detail view-model (`nft`/`hall`/`system`/`user`). Powers `/communities/[slug]` header, membership pill, join/leave controls, and the `feed_visible` + `permissions.can_read_feed` gate consumed by `<GroupFeedSection>`.
 
 - **Auth:** Anonymous OR Bearer. Anonymous → public slice (`viewer_membership: null`); authed → `viewer_membership` + viewer-resolved `permissions`.
-- **Path:** `slug`, required: the community's stored address, exactly as the API sends it. *(v1.NEXT)* Up to 200 characters of `a-z`, `0-9`, `_`, `-` and percent-encoded characters (an emoji, a letter outside ASCII), e.g. `node_runners` or `solana-%f0%9f%9a%80`. It is URL-safe already: `/communities/` + `slug` is the page, with no further encoding. A request may also carry it encoded once more (`encodeURIComponent(slug)`). Any other address answers 404: `bcc_not_found`, or WordPress' own `rest_no_route` when it holds a character no stored address has (a dot, a space) or starts with `-`.
+- **Path:** `slug`, required: the community's stored address, exactly as the API sends it. *(v1.382)* Up to 200 characters of `a-z`, `0-9`, `_`, `-` and percent-encoded characters (an emoji, a letter outside ASCII), e.g. `node_runners` or `solana-%f0%9f%9a%80`. It is URL-safe already: `/communities/` + `slug` is the page, with no further encoding. A request may also carry it encoded once more (`encodeURIComponent(slug)`). Any other address answers 404: `bcc_not_found`, or WordPress' own `rest_no_route` when it holds a character no stored address has (a dot, a space) or starts with `-`.
 - **Response 200:**
   ```json
   { "id": 4231, "slug": "holders-bored-apes", "name": "Holders: Bored Apes", "type": "nft", "privacy": "closed", "description": "…", "image_url": "https://…", "image_fallback_url": null, "member_count": 87, "verification": { "kind": "on_chain", "label": "On-Chain Verified" }, "activity": { "posts_last_7d": 14, "active_members_7d": 5, "last_activity_at": "2026-05-04T14:22:00Z", "heat": "warm", "heat_label": "Warm" }, "collection_stats": { "...": "§4.7.4 block, NFT-type only else null" }, "viewer_membership": { "is_member": true, "joined_at": "2026-01-12T00:00:00Z" }, "permissions": { "can_join": { "allowed": false, "unlock_hint": null, "reason_code": "already_member" }, "can_leave": { "allowed": true, "unlock_hint": null, "reason_code": null }, "can_read_feed": { "allowed": true, "unlock_hint": null, "reason_code": null } }, "feed_visible": true, "members_visible": true, "can_use_public_all": true, "can_manage_public_all_policy": false, "public_all_members_enabled": false, "chain_tag": "ethereum", "trust_min": null, "links": { "self": "/groups/holders-bored-apes" }, "card": { "...": "community Card view-model per §3.2.4 — card_kind: \"community\", community_dossier populated" } }
@@ -11087,7 +11087,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-28 — accepts more, same shape — a community opens by every address it can have
+### v1.382 — 2026-12-29 — accepts more, same shape — a community opens by every address it can have
 
 Ships with bcc-trust and bcc-search. No new route, field or error code.
 
