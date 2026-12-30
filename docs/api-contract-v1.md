@@ -11059,7 +11059,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 Ships with the bcc-trust PR of the same name. No new route or error code; status and message stay the same.
 
 - **`PATCH /me/account/email`, `PATCH /me/account/password`, `DELETE /me/account`:** the 422 for a wrong current password carries `error.data.field: "current_password"`, the form the staff routes already use.
-- **Clients:** mark the password box when the field is there. Without it, the refusal is about another value, or the server is older.
+- **Clients:** mark the password box when the field is there. Without it, the refusal is about another value, no current password was sent, or the server is older.
 - **What does NOT change:** sign-in, sign-up and password reset name no field.
 
 ### v1.368 — 2026-12-29 — behaviour change — who can review a page
