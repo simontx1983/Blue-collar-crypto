@@ -5009,9 +5009,9 @@ PeepSo's `peepso_notifications` table is the storage layer (§I1 "extend, don't 
 - `link` is a server-built relative path. Per type:
   - `bcc_reaction` → `/post/<act_id>` (the permalink of the post that was reacted to) *(v1.140 — was `/?focus=<act_id>`, which no client route reads)*
   - `bcc_review` → `/v/<page-handle>` etc. (the reviewed page, route prefix per kind); *(v1.378)* for a review of the recipient's own profile, `/u/<recipient-handle>/reviews`
-  - `bcc_holder_community_live` *(v1.378)* → `/communities/<slug>`, or `/communities` when the group is no longer published
+  - `bcc_holder_community_live` *(v1.378)* → `/communities/<slug>`, or `/communities` when the group is no longer published or the reader may not see it
   - `bcc_divergence_state_warning` *(v1.378)* → `/me/reliability`
-  - `bcc_claim_badge_removed` *(v1.378)* → the page the claim was for, as with `bcc_review`, or `/` when no published page belongs to it
+  - `bcc_claim_badge_removed` *(v1.378)* → the page the claim was for, as with `bcc_review`, or `/` when no published page the reader may see belongs to it
   - `bcc_card_watched` → `/u/<actor-handle>` (the watcher's profile) — legacy `bcc_card_watched` resolves identically during deprecation
   - `bcc_rank_up` → `/me/progression` *(v1.64 — was `/u/<recipient-handle>`; the standing page is where promotion detail lives)*
   - the other rank/finding self-notices *(v1.64)* — `bcc_rank_demoted`, `bcc_rank_recovery_started`, `bcc_rank_recovery_reminder`, `bcc_rank_decay_warning`, `bcc_rank_finding_issued`, `bcc_rank_appeal_outcome`, `bcc_rank_finding_reversed` → `/me/progression` (previously fell to the `/` default)
@@ -11079,7 +11079,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
   - `bcc_holder_community_live`: the community.
   - `bcc_divergence_state_warning`: `/me/reliability`, as §J.7 says for its push.
   - `bcc_claim_badge_removed`: the page the claim was for.
-- **Stored rows are covered too:** the link is made when the bell is read. A community or claimed page that is no longer published isn't linked.
+- **Stored rows are covered too:** the link is made when the bell is read. A community or claimed page that is no longer published, or that the reader may not see, isn't linked.
 - **Push:** the `url` of a `review` push is now the path its bell has. It was the WordPress permalink of the page.
 - **Unchanged:** the messages, every other bell type, and the `url` of every other push.
 
