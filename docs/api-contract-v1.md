@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.381 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.382 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -5334,7 +5334,7 @@ Push deliveries fan out via `PushDispatcher::enqueue` (5-minute debounce + count
 
 ### 4.11 Celebrations (§O1.2 out-of-band path)
 
-Heavy celebrations whose trigger runs through an async §A3 subscriber (today: rank-up; reserved: level-up, tier-upgrade) can't ship inline on the originating request — the listener hasn't run yet. These two endpoints provide the out-of-band delivery path. *(v1.NEXT)* `GET /me/badges` (§4.27) carries the same `celebration`, so a client that polls badges needs no second poll.
+Heavy celebrations whose trigger runs through an async §A3 subscriber (today: rank-up; reserved: level-up, tier-upgrade) can't ship inline on the originating request — the listener hasn't run yet. These two endpoints provide the out-of-band delivery path. *(v1.382)* `GET /me/badges` (§4.27) carries the same `celebration`, so a client that polls badges needs no second poll.
 
 Single-slot stash per user. A second celebration that lands before the first is consumed overwrites it — stacking Heavy moments would dilute the moment per §O1.2.
 
@@ -5355,7 +5355,7 @@ Read the pending celebration without clearing it. The two-step read+consume spli
   }
   ```
   Or `{ "celebration": null }` when nothing is stashed.
-  *(v1.NEXT)* `id` (string, opaque) stands for this one celebration: the same on every read, in every tab, and different for the next one, also when the words are the same.
+  *(v1.382)* `id` (string, opaque) stands for this one celebration: the same on every read, in every tab, and different for the next one, also when the words are the same.
 - **Errors:** `bcc_unauthorized`
 - **Cache:** `Cache-Control: private, no-store`
 - **Mapping:** Reads `wp_usermeta.bcc_pending_celebration` (JSON-encoded). Clients that read it from `GET /me/badges` don't need this route.
@@ -5365,7 +5365,7 @@ Read the pending celebration without clearing it. The two-step read+consume spli
 Clear the stash after the toast renders.
 
 - **Auth:** Bearer (required)
-- **Body (JSON), optional** *(v1.NEXT)*: `id`, the `id` of the celebration that was shown. Only that one is cleared, and a newer one stays pending. Without it, whatever is pending is cleared.
+- **Body (JSON), optional** *(v1.382)*: `id`, the `id` of the celebration that was shown. Only that one is cleared, and a newer one stays pending. Without it, whatever is pending is cleared.
 - **Response 200:**
   ```json
   { "ok": true }
@@ -7300,9 +7300,9 @@ Coalesced per-viewer badge payload. Replaces three previously-uncached polling e
   ```
   *(v1.237, structure A row 18)* `disputes_open` (`int | null`): the number of disputes the viewer filed that are still open (status `reviewing`), the same cases `/disputes` lists; `null` when the count couldn't be read (never `0` on a failure, and not cached), and the frontend then shows no dot and no number. Fresh after the viewer files a dispute or one changes status.
   `open_thread_hints` lets an open conversation refetch only when `latest_message_id` advances. `polled_at` refreshes even on a cache hit (counts may be up to 15s older than `polled_at`).
-  *(v1.NEXT)* `celebration` (`{ id, kind, label, icon } | null`): the viewer's pending celebration, the same object as `GET /me/celebrations/pending` (§4.11). `null` when there is none, and also when it could not be read; the counts are answered either way. It is read on every request, never from the payload cache, and stays pending until `POST /me/celebrations/consume`.
+  *(v1.382)* `celebration` (`{ id, kind, label, icon } | null`): the viewer's pending celebration, the same object as `GET /me/celebrations/pending` (§4.11). `null` when there is none, and also when it could not be read; the counts are answered either way. It is read on every request, never from the payload cache, and stays pending until `POST /me/celebrations/consume`.
 - **Errors:** `bcc_unauthorized` 401
-- **Cache:** `Cache-Control: private, max-age=10`, or `private, no-store` when the answer holds a `celebration` *(v1.NEXT)* · `Vary: Authorization, Cookie` *(v1.283)*. Server-side: 15s payload cache via the §5 generation-counter pattern (group `bcc_badges`), bumped on bell-row create, mark-read, DM send, DM view.
+- **Cache:** `Cache-Control: private, max-age=10`, or `private, no-store` when the answer holds a `celebration` *(v1.382)* · `Vary: Authorization, Cookie` *(v1.283)*. Server-side: 15s payload cache via the §5 generation-counter pattern (group `bcc_badges`), bumped on bell-row create, mark-read, DM send, DM view.
 - **Mapping:** `MeBadgesEndpoint::get` (route `MeBadgesEndpoint.php:50`) → `BadgesService::getBadges` (← `MessagesService` + `NotificationRepository` + `PeepSoMessageRepository`). Relates to §4.19.
 
 #### `POST /bcc/v1/me/reports`
@@ -11091,7 +11091,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-25 — additive — `GET /me/badges` carries the pending celebration
+### v1.382 — 2026-12-29 — additive — `GET /me/badges` carries the pending celebration
 
 Ships with bcc-trust #1171. No new route or error code.
 
