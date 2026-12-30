@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.387 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.388 · 2026-12-29 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1590,7 +1590,7 @@ Feed items share an envelope and vary by `post_kind`.
   - ⚠ **Nothing records views until a client sends the beacon.** The figure comes from `POST /bcc/v1/posts/:id/view` (§4, v1.153), whose only caller is the client itself, so on a deployment where no client fires it every post is under the floor and the key is absent everywhere. That is the expected state, not a fault.
   - ⚠ **Contrast with `comment_count` above, which is `0` when empty wherever it is sent.** A zero comment count is a true and harmless figure, so that field sends it; a zero view count on a post someone is reading is visibly false, which is why this one withholds instead. (Both are optional, for different reasons: `comment_count` is omitted only for `announcement`, while `view_count` is omitted whenever the figure may not be shown.)
 - `permissions.can_view_analytics` *(v1.NEXT, F-324)* — may this viewer open the post's stats (`GET /me/posts/:id/analytics`, §4)? `allowed: true` for the post's **author only**: there is no administrator bypass (unlike `can_delete`). Everyone else, anonymous included, gets `{ "allowed": false, "unlock_hint": null }`, with no "Sign in to …" hint, because signing in would not unlock another member's stats. It is the same owner rule the route enforces, read from one server-side predicate, so the two cannot disagree. A client shows the stats panel only on `allowed`. It never compares the author with the viewer itself, and never fires the request just to learn the answer from a 404. Like every FeedItem permission it is the post-local 2-key entry, with **no `reason_code`** (the map stays homogeneous; decided 2026-11-24, see `can_repost` / `can_quote`). ⚠ On the shared, anonymously hydrated `/feed/hot` page it is `false` for every reader, as `can_report` and `can_delete` are there. The panel lives on the post's own page (`GET /feed/:id`, by act id or shortcode), which is answered for the viewer. ⚠ The profile Blog tab (`GET /users/:handle/blog`) emits default permissions, so the key is absent there and reads as `false`, like `can_report` and `can_delete`.
-- `permissions.can_interact` *(v1.NEXT)* — may this reader react to and comment on a community's post? Sent **only** on a post inside a community and **only** to a signed-in reader. A missing key means "not known", never "no": the client then behaves as it did before the key existed.
+- `permissions.can_interact` *(v1.388)* — may this reader react to and comment on a community's post? Sent **only** on a post inside a community and **only** to a signed-in reader. A missing key means "not known", never "no": the client then behaves as it did before the key existed.
   - `allowed` is `true` for an active member of a published community, the membership rule of the reaction routes (`/feed/:id/stoke`, `/feed/:id/helpful`). Otherwise it is `false`.
   - `unlock_hint` is `"Join to comment and react."` when joining would change the answer: the reader has no membership, left, or holds an invitation. It is `null` when `allowed` is `true`, while a request to join is waiting, for a banned reader, in a secret community, and when the community is not published.
   - **Absent** on a post outside any community, for a signed-out reader (so on the shared `/feed/hot` page for everybody), when the membership could not be read, and on the profile Blog tab, which does not run the feed pipeline.
@@ -11113,7 +11113,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-29 — additive — a community's post says whether the reader may take part
+### v1.388 — 2026-12-29 — additive — a community's post says whether the reader may take part
 
 Ships with the bcc-trust PR of the same name.
 
