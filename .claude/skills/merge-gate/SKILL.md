@@ -39,7 +39,7 @@ Below, `R` is `simontx1983/<repo>` and `N` is the PR number.
    - `ready` doesn't judge the Handoff: at `handoff_stale=yes`, have it brought up to date first.
    - Blocking is every check that isn't `pass`, **Vercel** included. **`ready` doesn't stop at a skipped check:** read `skipping=` in the `checks` line yourself. Above 0 is fine in one case only: CodeQL on a diff of only lockfiles or manifests.
    - **`ready` doesn't notice a check that never started** when GitHub doesn't require it. Look for these two by name (`gh pr checks N -R R`); don't merge while one is missing, running or red:
-     - **bcc-core:** "Plugins that use bcc-core", the tests of bcc-trust and bcc-search against this change (about 17 minutes). Missing means the last run is older than the check: refresh it (step 6).
+     - **bcc-core:** "Plugins that use bcc-core", the tests of bcc-trust and bcc-search against this change (about 17 minutes). Missing means the last run is older than the check: refresh it (step 6). For a member of a group it may be missing, because the group's own PR carries it; red on a member still stops that member. Red can also mean that the plugin's own `main` is red: the run's summary shows how its last run ended.
      - **bcc-frontend:** "CodeQL". A PR that was built on another branch gets no scan by being pointed at `main`, and closing and reopening doesn't start one; the next commit does. So point it at `main` first, then push one commit (`main` merged in, or a small change that waits anyway), and get the delta reviews at that head.
    - `ready` runs the record check without `--two-reviews`: step 5 decides that.
    - A PR that changes only documents owes no scan report. There `scan_report=no` may be the one thing missing.
