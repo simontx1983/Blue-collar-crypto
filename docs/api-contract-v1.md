@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.389 · 2026-12-31 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.390 · 2026-12-31 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -340,7 +340,8 @@ Every response carries a `Cache-Control` header. The Next.js app uses React Quer
   - **3–20 characters**
   - allowed character set: `[a-z0-9-]`, no leading/trailing hyphens, no consecutive hyphens
   - **unique** (case-insensitive)
-  - reserved handles blocked (server-managed list: `admin`, `bcc`, `support`, `system`, `api`, `null`, etc.)
+  - reserved handles blocked (server-managed list: `bcc`, `system`, `api`, `null`, etc.)
+  - *(v1.390)* `admin` and `support` are blocked **anywhere** in a handle, with look-alike digits read as letters and hyphens not hiding a word (`ad-min`, `supp0rt`, and also `badminton`). A word that only comes about where two others meet, inside both, is fine (`nomad-mint`, `nomad-miner`). A member who already has such a handle keeps it.
   - **required before any posting/reacting/pulling/vouching/dispute-signing.** Endpoints that gate on posting MUST return `bcc_permission_denied` with `unlock_hint: "Pick a handle to start posting."` if the authenticated user has no `bcc_handle`.
 - **Slugs:** strings, lowercase, kebab-case, no leading slash. **Immutable post-creation** — once assigned, a slug never changes. Admins rename via display name only (e.g., a Hall's `name` updates, the slug does not). This guarantees `links.self` URLs stay stable forever.
   - **Feed-item nuance (v1.39):** a post's `links.self` is `/u/{handle}/post/{shortcode}`. The **shortcode** is the immutable, canonical resolver key (8 letters, `wp_bcc_post_shortcodes`); the **handle prefix is display context only** and follows the author's current handle — after a handle change the old URL's shortcode still resolves, and the frontend redirects to the canonical handle. Immutability attaches to the shortcode, not the full string.
@@ -2398,7 +2399,7 @@ Verifies a signed nonce, creates a new user (placeholder email if none supplied)
   ```
 - **Errors:**
   - `bcc_invalid_request` 400 — missing field, bad address; a typed `email` that isn't a valid address (*since v1.209 (F-458)*, including any address on the reserved `@noreply.bcc.local` domain); no live challenge for the address (expired, never issued, or already used).
-  - `bcc_invalid_handle` 400 / `bcc_handle_reserved` 409 / `bcc_conflict` 409 — handle validation per §B6.
+  - `bcc_invalid_handle` 422 / `bcc_handle_reserved` 422 / `bcc_conflict` 409 — handle validation per §B6 *(the two 422s corrected in v1.390)*.
   - `bcc_signature_invalid` 401 — signature verification failed.
   - `bcc_wallet_already_linked` 409 — wallet is already bound to an account. Frontend should route to `/login`.
   - `bcc_conflict` 409 — the supplied email already has an account. *(Since v1.175, F-294: checked **before** the challenge is consumed, so the same signature can be retried with another email; it used to spend the signature first. Since v1.182, an address another wallet sign-up holds **pending** is not "taken" and does not answer this.)*
@@ -7181,9 +7182,9 @@ Update text profile fields. Registered as `WP_REST_Server::EDITABLE` (also accep
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized 401`.
 - **Body (JSON):**
   - `bio` (optional, string) — `sanitize_textarea_field` (strips all tags), length-capped at **500**; stored to `wp_users.description`.
-  - `display_name` (optional, string, v1.74) — `sanitize_text_field`, **1–60 chars**, stored to `wp_users.display_name`. **Hygiene gate:** values containing `@` (email-shaped) or starting with the reserved internal-login prefix `u_` (§B3) are rejected with 422 — a public display name must never carry non-public identity. Unlike the signup paths (which silently fall back to the handle), an explicit choice here fails loudly.
+  - `display_name` (optional, string, v1.74) — `sanitize_text_field`, **1–60 chars**, stored to `wp_users.display_name`. **Hygiene gate:** values containing `@` (email-shaped) or starting with the reserved internal-login prefix `u_` (§B3) are rejected with 422 — a public display name must never carry non-public identity. Unlike the signup paths (which silently fall back to the handle), an explicit choice here fails loudly. **Reserved words** *(v1.390)*: a name with `admin`, `admins`, `administrator`, `administrators`, `support`, `bccadmin`, `bccadministrator` or `bccsupport` as a whole word (a capital starts a word: `SupportTeam`) is rejected with `bcc_display_name_reserved` 422 *"Display names can't use the words "admin" or "support"."*, unless the account is a site administrator. Look-alike letters and digits, and letters written apart, count too; `Badminton Ben` and `Supporter of Atoms` are fine. The name the member already has may be sent again.
 - **Response 200:** the full updated **User view-model** (§3.1, own variant).
-- **Errors:** `bcc_unauthorized` (401) · `bcc_invalid_request` (422 — both fields omitted / wrong type / `bio` > 500 / `display_name` empty, > 60, or hygiene-rejected) · `bcc_internal_error` (500)
+- **Errors:** `bcc_unauthorized` (401) · `bcc_invalid_request` (422 — both fields omitted / wrong type / `bio` > 500 / `display_name` empty, > 60, or hygiene-rejected) · `bcc_display_name_reserved` (422, *v1.390*) · `bcc_internal_error` (500)
 - **Mapping:** `MyProfileEndpoint::patch` (route `MyProfileEndpoint.php:92`, EDITABLE) → `UserViewService::getUser($userId, $userId)`. FE `profile-endpoints.ts:patchProfile`.
 - **Completeness interplay (v1.74):** `complete_profile` (§3.1 `verifications.profile_complete`, the same verdict Apprentice readiness reads) now **requires a chosen display name** before any completeness path can pass — empty, email-shaped, `u_`-shaped, and the backfill placeholder `Member <n>` all hold the gate closed. Fresh signups default `display_name` to the user-chosen handle, which counts as chosen. Signup inputs (§4.1 password / wallet / oauth) that fail the hygiene gate silently fall back to the handle rather than erroring.
 
@@ -11206,6 +11207,16 @@ One text for the bcc-trust and bcc-search changes named below. No new route. The
 #### A community's link in search (bcc-search #71)
 
 - **`GET /search/groups`** (bcc-search): `group_url` holds the slug as stored.
+
+### v1.390 — 2026-12-31 — behaviour change + new error code — "admin" and "support" are kept for staff
+
+Ships with the bcc-trust PR of the same name. No new route or field.
+
+- **Handles (§B6):** `admin` and `support` are refused anywhere in a handle, for everybody: `bcc_handle_reserved` 422, as for any reserved handle. This holds for all sign-ups and `PATCH /me/handle`. A handle the server gives out itself never holds one either.
+- **Display names:** `PATCH /me/profile` refuses them as a whole word (a capital starts a word: `SupportTeam`) with the new code `bcc_display_name_reserved` 422, except for site administrators. A sign-up with such a name succeeds and takes the handle as the name, as it does for an email address.
+- **Existing handles and names** stay until their owner changes them.
+- **Corrected:** `POST /auth/wallet-signup` answers `bcc_invalid_handle` and `bcc_handle_reserved` with 422, not 400 and 409.
+- **Clients:** give `bcc_display_name_reserved` a sentence of its own beside the name field.
 
 ### v1.389 — 2026-12-31 — behaviour change — one rule for the name a validator is shown under
 
