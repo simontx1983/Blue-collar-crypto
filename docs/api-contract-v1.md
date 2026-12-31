@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.386 · 2026-12-30 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.387 · 2026-12-30 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -2577,6 +2577,7 @@ Completes an OAuth (Google/X/GitHub) signup for a first-time user: exchanges the
 - **Errors:** `bcc_invalid_request` 400 (missing provider_token) · `bcc_invalid_oauth_token` 400 (provider_token expired (15 min) or consumed — restart the OAuth flow) · `bcc_invalid_handle` 422 / `bcc_handle_reserved` 422 (§B6) · `bcc_invalid_email` 422 (email missing/invalid when the provider supplied none or supplied an unusable one; *since v1.209 (F-458)*, including any address on the reserved `@noreply.bcc.local` domain. A typed address is never taken as provider-verified) · `bcc_conflict` 409 (handle or email already taken; *(v1.302)* also "That account is already linked to a member. Sign in to that member first.": a member already has this provider account, so no second account is created and the `provider_token` stays valid; *(v1.375)* when Google or GitHub confirmed the address, `error.data.reason_code` says which of the two is taken: `"handle_taken"` or `"email_taken"`. Without a confirmed address (always with X), and for a provider account that is already linked, there is no `reason_code`. It never says what state the other account is in) · `bcc_rate_limited` 429 · `bcc_unavailable` 503 *(since v1.182, F-294)* "Your sign-up is still being completed. Please try again." (another submit with the same `provider_token` is still being processed; nothing was created by this submit; retry the same request; *(v1.302)* also sent when the provider account's own lock cannot be taken, or its records cannot be read, with the same meaning; *(v1.380)* also sent when another request is using the same address right now) · `bcc_internal_error` 500. Validation errors leave the provider_token intact so the user corrects and retries in place.
 - **A typed address waits for its owner *(v1.380)*:** an address the provider did not confirm is held **pending**, exactly as after `POST /auth/wallet-signup` → "held pending": the account carries a stand-in address on `@noreply.bcc.local` until the code or link from the mail comes back, and a pending address blocks nobody. An address that already belongs to an account is still refused (`bcc_conflict` 409). An address Google or GitHub confirmed is the account's at once.
 - **A retry is the same sign-up (since v1.182, F-294):** submits with one `provider_token` are processed one at a time (a submit waits up to 5 seconds, then answers the 503 above). After a successful create, **one** retry of the same request signs in as **that** account: a fresh token, the same 201 shape, no second account and no second mail. It counts only if it comes within **2 minutes**, carries the **same `handle`** (compared trimmed and lowercased, as the create does), and arrives before any "sign out everywhere" on the account. Anything else answers the spent-token `bcc_invalid_oauth_token` 400 "Session expired. Please sign in again.": a second retry, a later one, one with another handle (which also uses up the one retry), or one after the account's sessions were revoked. A double submit or a retry after a lost response used to answer "That handle is already taken." or "Session expired." for an account that existed. The narrow window is there because the token sits in the `/signup/complete-profile?pt=…` URL, where browser history keeps it. **Clients:** resend the same request once; after a 201, drop the `provider_token` (and strip it from the URL).
+- **An X or GitHub account a member has disconnected *(v1.387)*:** a new account can be made with it, except while that member is suspended or banned. That answers the `bcc_conflict` "That account is already linked to a member. Sign in to that member first.", as for any account a member has: it does not tell which it is.
 - **Rate limit:** IP-bucketed, 5 / 60s
 - **Cache:** `Cache-Control: no-store`
 - **Mapping:** peeks the provider_token without consuming; creates a `subscriber` `wp_users` row (`wp_insert_user`, login `u_<handle>`, random 64-char password), sets `bcc_handle` + `_bcc_oauth_<provider>` meta. Email-verified flag depends on the email's origin: **provider-verified** → `_bcc_email_verified='1'` + welcome email immediately — since v1.88 that means only a Google email the signed `/auth/oauth` bridge payload explicitly marked `email_verified: true` (a JSON boolean), carried server-side on the provider_token; a stored email without that bit (including any provider_token minted before v1.88) counts as unverified; **user-typed** (X) or unverified → `'0'` + the standard verification email (same OTP/link machinery as `/auth/signup`; the welcome email arrives via `finalizeVerification`). **Anti-pre-registration gate (tightened in v1.88):** the `/auth/oauth` bridge links a sign-in into an existing account by email **only when the bridge payload marks the email provider-verified (`provider: "google"` and `email_verified: true`) AND that account's `_bcc_email_verified` is exactly `'1'`** — `'0'` (pending), `''` (legacy, never verified) and any other value fail closed and the sign-in falls through to `handle_required`. On that first link-by-email, every earlier bearer token for the account is revoked before the session token is minted. A `'0'` account also cannot password-login until verified — provider sign-in is unaffected (provider-ID match). Consumes the provider_token only after the user row commits, mints the JWT, emits the `user_signup` audit log (`via: oauth`), fires `do_action('bcc_user_signup', …)`. Handler `AuthEndpoint::oauthComplete` (route `AuthEndpoint.php:621`). Standard envelope per §1.4.
@@ -6994,11 +6995,12 @@ Finish a GitHub link after the provider redirect. The callback (below) parks the
   - `rest_missing_callback_param` (400) — the `ticket` argument is absent (WordPress argument validation, before the handler).
   - `bcc_invalid_ticket` (400) — the ticket is malformed or wrong while a result is parked for this member. Nothing is consumed.
   - `bcc_no_pending_link` (400) — nothing is parked for this member, it expired (5 minutes) or it was already used.
-  - `bcc_conflict` (409) — that GitHub account is already linked to another member. The parked result is spent.
+  - `bcc_conflict` (409) — that GitHub account is already linked to another member. The parked result is spent. See **An account a member has disconnected** below *(v1.387)*.
   - `bcc_rate_limited` (429) — 10 attempts per minute per member.
-  - `bcc_unavailable` (503) — the parked token could not be read back (encryption unavailable).
+  - `bcc_unavailable` (503) — the parked token could not be read back (encryption unavailable), or it could not be read whether the account is free *(v1.387)*.
   - `bcc_internal` (500)
 - **Single use:** the claim is one conditional delete; a second call with the same ticket gets `bcc_no_pending_link`.
+- **An account a member has disconnected *(v1.387)*:** another member can connect it. It stays with the member who disconnected it while they are suspended or banned, or while they still sign in with it. That answer is the same `bcc_conflict`, same words, as for an account that is connected: it does not tell which it is.
 - **Side effects:** the same as a completed connect: stores the connection, applies the trust boost / fraud reduction to owned pages, fires the `verify_github` quest signal.
 - **Cache:** none; responses are per-member and side-effecting.
 - **Mapping:** `GitHubController::complete` → `OAuthLinkCallback::complete` → `GitHubVerificationService::bind`. FE `oauth-endpoints.ts:completeGitHub` (`GitHubCompleteResponse`).
@@ -7033,6 +7035,7 @@ Disconnect the current user's GitHub account. Re-locks the `verify_github` quest
 - **Response 200:** `{ "success": true, "data": { "disconnected": true, "username": string|null } }`
 - **Errors:** `bcc_internal` (500)
 - **Side effects:** revokes `verify_github` quest signal; reverses trust-boost / fraud-reduction on owned pages.
+- **What stays *(v1.387)*:** the account's id and the dates of our own record. The tokens, name, picture and statistics are deleted. The id goes too once another member gets the account.
 - **Mapping:** `GitHubController::disconnect` (route `GitHubController.php:54`) → `GitHubVerificationService::disconnect`. FE `oauth-endpoints.ts:disconnectGitHub`.
 
 #### `POST /bcc-trust/v1/github/refresh`
@@ -7042,7 +7045,7 @@ Re-fetch the current user's GitHub stats, persist them, and recompute the trust-
 - **Auth:** Bearer **required**
 - **Body:** none (ignored)
 - **Response 200:** `{ "success": true, "data": { "refreshed": true, "username": string, "trust_boost": number, "fraud_reduction": number } }`
-- **Errors:** `bcc_internal` (500 — covers "GitHub not connected" / token-missing, plus unexpected)
+- **Errors:** `bcc_internal` (500 — covers "GitHub not connected" / token-missing, plus unexpected). *(v1.387)* An account disconnected while GitHub was being asked answers "GitHub not connected"; nothing is stored.
 - **Side effects:** overwrites the stored GitHub connection row; re-applies trust/fraud delta; clears transient `bcc_trust_github_{userId}`.
 - **Mapping:** `GitHubController::refreshData` (route `GitHubController.php:60`) → `GitHubVerificationService::refresh`. FE `oauth-endpoints.ts:refreshGitHub`.
 
@@ -7084,6 +7087,7 @@ Disconnect the current user's X account. Bearer JWT is the CSRF guard.
 - **Body:** none (ignored)
 - **Response 200:** `{ "success": true, "data": { "disconnected": true, "username": string|null } }`
 - **Errors:** `bcc_internal` (500)
+- **What stays *(v1.387)*:** the account's id and the dates of our own record, as for `/github/disconnect`. The tokens, name, picture and email are deleted.
 - **Mapping:** `XController::disconnect` (route `XController.php:54`) → `XVerificationService::disconnect`. FE `oauth-endpoints.ts:disconnectX`.
 
 #### `POST /bcc-trust/v1/x/verify-share`
@@ -11097,6 +11101,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.387 — 2026-12-30 — changed meaning, same shape — an X or GitHub account a member has disconnected can go to another member
+
+Ships with bcc-trust #1268. No new route, field, error code or message.
+
+- **`POST /github/complete`, `POST /x/complete`, `POST /auth/oauth-complete`:** a disconnected account can be connected by another member, or used for a new account. While the member who disconnected it is suspended or banned the answer is `bcc_conflict` 409, with the words used for any account that is taken; it does not tell which it is. The first step of a sign-in (`/auth/oauth`) already answers so, before a new account is offered.
+- **The same routes:** `bcc_unavailable` 503 when it could not be read whether the account is free.
+- **`POST /github/disconnect`, `POST /x/disconnect`:** the row keeps the account's id and the dates of our own record. Tokens, name, picture, statistics and email are deleted.
+- **`POST /github/refresh`:** writes only to an account that is still connected.
+- **Clients:** nothing to change.
 
 ### v1.386 — 2026-12-30 — documentation, and one changed answer — a holder group that can't be checked
 
