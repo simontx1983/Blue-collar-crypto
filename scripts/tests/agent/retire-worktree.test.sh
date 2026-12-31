@@ -114,7 +114,7 @@ if [[ "$(uname -s)" == Linux* || "$(uname -s)" == Darwin* ]]; then
   answers "[$(pr 7 "$h"),$(pr 8 "$h")]";   try --open-pr; refused "2 open pull requests" "two PRs on one branch"
   answers "[$(pr 7 "$h"),$(pr 8 "$old")]"; try --open-pr; refused "2 open pull requests" "two PRs, one at an older version"
   answers "[$(pr 9 "$h" true)]";           try --open-pr; refused "another repository" "a fork's PR from a branch of the same name"
-  for a in '' 'null' 'oops' '[{"number":7}]' "[$(pr 7 "$h")" '{"message":"rate limit"}'; do
+  for a in '' 'null' '{}' '""' 'oops' '[{"number":7}]' "[$(pr 7 "$h")" '{"message":"rate limit"}'; do
     answers "$a";                          try --open-pr; refused "could not read" "an answer that says nothing: '$a'"
   done
   answers "[$(pr 7 "$h")]"
@@ -124,18 +124,26 @@ if [[ "$(uname -s)" == Linux* || "$(uname -s)" == Darwin* ]]; then
                                            try --open-pr; refused "branch topic on GitHub is at" "a branch that is gone on GitHub"
   git -C "$S" update-ref refs/heads/topic "$h"
   echo x >> "$W/c/file.txt";               try --open-pr; refused "uncommitted or untracked" "changed file, with the switch"
+  PATH="$tmp/bin:$PATH" tool "$W/c" --open-pr; refused "uncommitted or untracked" "a dry run must say so too"
   git -C "$W/c" stash -q;                  try --open-pr; refused "stashed work of branch topic" "stashed work"
   git -C "$W/c" stash drop -q
   git -C "$W/c" commit -q --allow-empty -m local
                                            try --open-pr; refused "not on GitHub" "unpushed commit, with the switch"
   git -C "$W/c" reset -q --hard "$h"
   # changed after the comparison: the stand-in for gh changes it when it is asked
-  for change in "git -C '$W/c' commit -q --allow-empty -m late" "echo x > '$W/c/late.txt'" "git -C '$W/c' checkout -q --detach"; do
+  for change in "git -C '$W/c' commit -q --allow-empty -m late" "echo x > '$W/c/late.txt'" "git -C '$W/c' checkout -q --detach" \
+      "mkdir -p '$W/c/notes'; echo x > '$W/c/notes/n.md'" "git -C '$W/c' update-index --assume-unchanged file.txt; echo x >> '$W/c/file.txt'"; do
     printf '#!/bin/sh\n%s\ncat "%s/prs"\n' "$change" "$tmp" > "$tmp/bin/gh"
                                            try --open-pr; refused "changed while" "a late change: $change"
-    git -C "$W/c" checkout -q topic; git -C "$W/c" reset -q --hard "$h"; rm -f "$W/c/late.txt"
+    git -C "$W/c" update-index --no-assume-unchanged file.txt
+    git -C "$W/c" checkout -q topic; git -C "$W/c" reset -q --hard "$h"; rm -rf "$W/c/late.txt" "$W/c/notes"
   done
   printf '#!/bin/sh\necho "$*" >> "%s/calls"\ncat "%s/prs"\n' "$tmp" "$tmp" > "$tmp/bin/gh"
+  # a list of branches that can't be read; the rest of the run is still looked at
+  printf '#!/bin/sh\ncase "$*" in *ls-remote*) echo broken;; *) exec "%s" "$@";; esac\n' "$(command -v git)" > "$tmp/bin/git"; chmod +x "$tmp/bin/git"
+                                           try --open-pr "$W/nope"; refused "GitHub's list of branches" "an unreadable list of branches"
+  [[ "$out" == *"2 refused"* ]] && ok || bad "the next worktree must still be looked at"
+  rm "$tmp/bin/git"
   # another branch's stash is no reason to keep this one
   new "$F" e; git -C "$W/e" checkout -q -b topic-two; echo x >> "$W/e/file.txt"; git -C "$W/e" stash -q
   PATH="$tmp/bin:$PATH" tool "$W/c" --open-pr; [[ $rc -eq 0 && "$out" == *"#7"*"Dry run"* && -e "$W/c" ]] && ok || bad "dry run with the switch"

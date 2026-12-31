@@ -187,7 +187,10 @@ def on_server(home):
     """What GitHub lists now, as {ref: commit}: every branch and pull request head. A
     tracking ref proves nothing, because it outlives a branch deleted there."""
     out = run(["git", "-C", home, "ls-remote", "origin", "refs/heads/*", "refs/pull/*/head"])
-    refs = {ref: sha for sha, ref in (l.split("\t") for l in out.splitlines())}
+    lines = [l.split("\t") for l in out.splitlines()]
+    if any(len(l) != 2 for l in lines):
+        stop("could not read GitHub's list of branches")
+    refs = {ref: sha for sha, ref in lines}
     if not refs:
         stop("GitHub listed no branch; cannot tell what is saved there")
     return refs
@@ -199,7 +202,10 @@ def open_prs(home, branch):
     slug = re.sub(r"(\.git)?/?$", "", re.split(r"github\.com[:/]", url)[-1])
     raw = run(["gh", "pr", "list", "-R", slug, "--head", branch, "--state", "open", "--json", "number,headRefOid,isCrossRepository"])
     try:
-        return [(pr["number"], pr["headRefOid"], pr["isCrossRepository"]) for pr in json.loads(raw)]
+        answer = json.loads(raw)
+        if not isinstance(answer, list):  # {} and "" would loop like an empty list
+            raise TypeError
+        return [(pr["number"], pr["headRefOid"], pr["isCrossRepository"]) for pr in answer]
     except (ValueError, KeyError, TypeError):
         stop(f"could not read GitHub's answer about open pull requests of {branch}")
 
@@ -243,6 +249,23 @@ def only_here(home, wt, server):
     return out
 
 
+def nothing_unsaved(home, wt):
+    """Stops when a file here is saved nowhere else: changed, untracked, ignored or
+    hidden from git. Asked at the start and again right before the removal."""
+    hidden = [l[2:] for l in run(["git", "-C", wt, "ls-files", "-v"]).splitlines() if l[:1] == "S" or l[:1].islower()]
+    if hidden:
+        stop("git is told not to report changes in:\n  " + "\n  ".join(hidden[:15]))
+    status = ["git", "-C", wt, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"]
+    dirty = run(status)
+    if dirty:
+        stop("uncommitted or untracked files:\n  " + "\n  ".join(dirty.splitlines()[:15]))
+    ignored = [l[3:].strip('"') for l in run(status + ["--ignored"]).splitlines() if l[:2] == "!!"]
+    odd = [i for i in ignored if not OK_IGNORED.search(i) and not same_env(home, wt, i)]
+    real_odd = [i for i in odd if holds_files(lp(os.path.join(wt, i.rstrip("/").replace("/", os.sep))))]
+    if real_odd:
+        stop("ignored files that may be notes or work; move them first:\n  " + "\n  ".join(real_odd[:15]))
+
+
 def retire(path, apply, links_everywhere, open_pr=False):
     wt = os.path.abspath(path)
     if not norm(wt).startswith(norm(WT_ROOT) + os.sep):
@@ -279,18 +302,7 @@ def retire(path, apply, links_everywhere, open_pr=False):
     busy = [n for n in IN_PROGRESS if os.path.exists(os.path.join(gitdir, n))]
     if busy:
         stop(f"a merge, rebase or similar is unfinished ({busy[0]})")
-    hidden = [l[2:] for l in run(["git", "-C", wt, "ls-files", "-v"]).splitlines() if l[:1] == "S" or l[:1].islower()]
-    if hidden:
-        stop("git is told not to report changes in:\n  " + "\n  ".join(hidden[:15]))
-    status = ["git", "-C", wt, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"]
-    dirty = run(status)
-    if dirty:
-        stop("uncommitted or untracked files:\n  " + "\n  ".join(dirty.splitlines()[:15]))
-    ignored = [l[3:].strip('"') for l in run(status + ["--ignored"]).splitlines() if l[:2] == "!!"]
-    odd = [i for i in ignored if not OK_IGNORED.search(i) and not same_env(home, wt, i)]
-    real_odd = [i for i in odd if holds_files(lp(os.path.join(wt, i.rstrip("/").replace("/", os.sep))))]
-    if real_odd:
-        stop("ignored files that may be notes or work; move them first:\n  " + "\n  ".join(real_odd[:15]))
+    nothing_unsaved(home, wt)
 
     run(["git", "-C", home, "fetch", "-q", "origin"])
     head = run(["git", "-C", wt, "rev-parse", "HEAD"])
@@ -342,9 +354,13 @@ def retire(path, apply, links_everywhere, open_pr=False):
             os.rename(probe, wt)
         stop(f"a program still uses it ({e})")
     # The search above can take minutes, and `git worktree remove` stops for a changed
-    # file but not for a new commit.
-    if run(["git", "-C", wt, "rev-parse", "HEAD"]) != head or run(["git", "-C", wt, "branch", "--show-current"]) != branch or run(status):
+    # file but not for a new commit, an ignored file or one hidden from git.
+    if run(["git", "-C", wt, "rev-parse", "HEAD"]) != head or run(["git", "-C", wt, "branch", "--show-current"]) != branch:
         stop("it changed while it was being checked; run this again")
+    try:
+        nothing_unsaved(home, wt)
+    except Refused as e:
+        stop(f"it changed while it was being checked: {e}")
     for l in links:
         if os.name == "nt" and os.path.isdir(l):
             os.rmdir(l)  # removes the link itself, never the target
