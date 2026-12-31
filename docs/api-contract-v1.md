@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.384 · 2026-12-30 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.388 · 2026-12-31 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -149,7 +149,7 @@ Branch on `code`, not status, to decide whether a retry can succeed:
 | Auth | `bcc_unauthorized`, `bcc_token_expired`, `bcc_token_invalid` | Refresh first (see §1.4.3), then retry once |
 | Client error | `bcc_invalid_request`, `bcc_permission_denied`, `bcc_blocked`, `bcc_forbidden` | No — the request is wrong; show UX, do not retry |
 | Resource state | `bcc_not_found`, `bcc_conflict` | No — state has changed; refetch |
-| Configuration | `bcc_push_not_configured`, `x_not_configured`, `github_not_configured` | No — the SERVER must be reconfigured |
+| Configuration | `bcc_push_not_configured`, `x_not_configured`, `github_not_configured`, `bcc_gate_not_configured` *(v1.386)* | No — the SERVER must be reconfigured |
 
 Clients SHOULD treat any unknown `bcc_*` code as **non-retryable** by default. Retry-on-unknown is unsafe.
 
@@ -219,6 +219,7 @@ User-relationship errors (blocked, muted) use `bcc_blocked` (403). The frontend 
 | `bcc_push_not_configured` | 503 | Push subscribe | Server lacks VAPID keys |
 | `x_not_configured` | 503 | OAuth / X | Server lacks X (Twitter) OAuth config |
 | `github_not_configured` | 503 | OAuth / GitHub | Server lacks GitHub OAuth config |
+| `bcc_gate_not_configured` | 503 | NFT holder group join | *(v1.386)* The group's collection record is missing or incomplete, so nobody can be checked until an operator repairs it |
 | `invalid_nonce` | 400 | OAuth callbacks | Stale or mismatched nonce |
 | `share_not_found` | 404 | OAuth / X verify | No tweet found that links this site |
 | `bcc_nft_not_owned` | 403 | NFT showcase | Selected NFT isn't in the viewer's linked wallets |
@@ -2290,7 +2291,7 @@ Verifies a signed nonce and links the wallet to the authenticated user.
 - **Errors** *(corrected in v1.256, F-524)*:
   - `bcc_unauthorized` 401 — not signed in.
   - `bcc_invalid_request` 400 — `wallet_address` or `signature` missing; no live challenge for this address (expired, never issued, or already used: request a new one from `GET /auth/nonce`); the challenge's chain no longer exists.
-  - `bcc_conflict` 409 — the wallet is already linked, to this account or to another one.
+  - `bcc_conflict` 409 — the wallet is already linked, to this account or to another one. *(since v1.385)* Sent only after the signature has verified, and the challenge is used up by then; without a valid signature the answer is one of the others.
   - `bcc_forbidden` 403 — the signature did not verify.
   - A suspended account gets `403` `account_suspended` (`503` `bcc_unavailable` when that can't be read), as for every account-identity write (see `GET /auth/session`).
   - `bcc_rate_limited` 429.
@@ -2300,7 +2301,7 @@ Verifies a signed nonce and links the wallet to the authenticated user.
 
 **No celebration** *(corrected in v1.256, F-524)*: the response carries none, on the first link or any other. The first-link celebration described in §7 (decision 9) was never built; nothing writes `wp_usermeta.bcc_first_wallet_link`.
 
-**Mapping:** verifier → existing `bcc-core` `WalletVerifier`. Storage → `bcc_wallet_links` table. Nonce → the `GET /auth/nonce` challenge for (member, address): peeked to resolve the chain, consumed atomically when the link is made.
+**Mapping:** verifier → existing `bcc-core` `WalletVerifier`. Storage → `bcc_wallet_links` table. Nonce → the `GET /auth/nonce` challenge for (member, address): peeked to resolve the chain, consumed atomically before the signature is checked, so a refused link uses it up too.
 
 **Supported `chain_type` values:** `evm` (MetaMask / any EIP-1193 EVM wallet), `solana` (Phantom), `cosmos` (Keplr — ADR-036 secp256k1; covers Cosmos Hub / Osmosis / Injective / Juno / THORChain — Stargaze removed v1.30 with the chain's 2026 shutdown), `polkadot` (Polkadot.js / Talisman / SubWallet / Nova — sr25519 default, ed25519 / ecdsa accepted). Polkadot signature verification is delegated to the bcc-frontend Next.js app's `@polkadot/util-crypto` via an internal authenticated route (PHP has no native schnorrkel); same trust domain, same `WalletVerifier::verify` surface to callers.
 
@@ -2582,6 +2583,7 @@ Completes an OAuth (Google/X/GitHub) signup for a first-time user: exchanges the
 - **Errors:** `bcc_invalid_request` 400 (missing provider_token) · `bcc_invalid_oauth_token` 400 (provider_token expired (15 min) or consumed — restart the OAuth flow) · `bcc_invalid_handle` 422 / `bcc_handle_reserved` 422 (§B6) · `bcc_invalid_email` 422 (email missing/invalid when the provider supplied none or supplied an unusable one; *since v1.209 (F-458)*, including any address on the reserved `@noreply.bcc.local` domain. A typed address is never taken as provider-verified) · `bcc_conflict` 409 (handle or email already taken; *(v1.302)* also "That account is already linked to a member. Sign in to that member first.": a member already has this provider account, so no second account is created and the `provider_token` stays valid; *(v1.375)* when Google or GitHub confirmed the address, `error.data.reason_code` says which of the two is taken: `"handle_taken"` or `"email_taken"`. Without a confirmed address (always with X), and for a provider account that is already linked, there is no `reason_code`. It never says what state the other account is in) · `bcc_rate_limited` 429 · `bcc_unavailable` 503 *(since v1.182, F-294)* "Your sign-up is still being completed. Please try again." (another submit with the same `provider_token` is still being processed; nothing was created by this submit; retry the same request; *(v1.302)* also sent when the provider account's own lock cannot be taken, or its records cannot be read, with the same meaning; *(v1.380)* also sent when another request is using the same address right now) · `bcc_internal_error` 500. Validation errors leave the provider_token intact so the user corrects and retries in place.
 - **A typed address waits for its owner *(v1.380)*:** an address the provider did not confirm is held **pending**, exactly as after `POST /auth/wallet-signup` → "held pending": the account carries a stand-in address on `@noreply.bcc.local` until the code or link from the mail comes back, and a pending address blocks nobody. An address that already belongs to an account is still refused (`bcc_conflict` 409). An address Google or GitHub confirmed is the account's at once.
 - **A retry is the same sign-up (since v1.182, F-294):** submits with one `provider_token` are processed one at a time (a submit waits up to 5 seconds, then answers the 503 above). After a successful create, **one** retry of the same request signs in as **that** account: a fresh token, the same 201 shape, no second account and no second mail. It counts only if it comes within **2 minutes**, carries the **same `handle`** (compared trimmed and lowercased, as the create does), and arrives before any "sign out everywhere" on the account. Anything else answers the spent-token `bcc_invalid_oauth_token` 400 "Session expired. Please sign in again.": a second retry, a later one, one with another handle (which also uses up the one retry), or one after the account's sessions were revoked. A double submit or a retry after a lost response used to answer "That handle is already taken." or "Session expired." for an account that existed. The narrow window is there because the token sits in the `/signup/complete-profile?pt=…` URL, where browser history keeps it. **Clients:** resend the same request once; after a 201, drop the `provider_token` (and strip it from the URL).
+- **An X or GitHub account a member has disconnected *(v1.387)*:** a new account can be made with it, except while that member is suspended or banned. That answers the `bcc_conflict` "That account is already linked to a member. Sign in to that member first.", as for any account a member has: it does not tell which it is.
 - **Rate limit:** IP-bucketed, 5 / 60s
 - **Cache:** `Cache-Control: no-store`
 - **Mapping:** peeks the provider_token without consuming; creates a `subscriber` `wp_users` row (`wp_insert_user`, login `u_<handle>`, random 64-char password), sets `bcc_handle` + `_bcc_oauth_<provider>` meta. Email-verified flag depends on the email's origin: **provider-verified** → `_bcc_email_verified='1'` + welcome email immediately — since v1.88 that means only a Google email the signed `/auth/oauth` bridge payload explicitly marked `email_verified: true` (a JSON boolean), carried server-side on the provider_token; a stored email without that bit (including any provider_token minted before v1.88) counts as unverified; **user-typed** (X) or unverified → `'0'` + the standard verification email (same OTP/link machinery as `/auth/signup`; the welcome email arrives via `finalizeVerification`). **Anti-pre-registration gate (tightened in v1.88):** the `/auth/oauth` bridge links a sign-in into an existing account by email **only when the bridge payload marks the email provider-verified (`provider: "google"` and `email_verified: true`) AND that account's `_bcc_email_verified` is exactly `'1'`** — `'0'` (pending), `''` (legacy, never verified) and any other value fail closed and the sign-in falls through to `handle_required`. On that first link-by-email, every earlier bearer token for the account is revoked before the session token is minted. A `'0'` account also cannot password-login until verified — provider sign-in is unaffected (provider-ID match). Consumes the provider_token only after the user row commits, mints the JWT, emits the `user_signup` audit log (`via: oauth`), fires `do_action('bcc_user_signup', …)`. Handler `AuthEndpoint::oauthComplete` (route `AuthEndpoint.php:621`). Standard envelope per §1.4.
@@ -3982,12 +3984,17 @@ Explicit user-initiated join. Verifies eligibility server-side, clears any activ
     the membership write itself failed (PeepSo unavailable). A banned row is
     refused as a moderator eviction above since v1.129, not here.
     *(Since v1.215, H7)* also when the member's group opt-out state could
-    not be read, or *(v1.329)* whether the group is published. Retryable, like the rest.
+    not be read, or *(v1.329)* whether the group is published, or *(v1.386)* the
+    group's collection record. Retryable, like the rest.
     Transient; retry with backoff. The join **fails closed** — the user is NOT
     added when ownership can't be confirmed, so an outage never grants access.
     (Mirrors the §J read-time 503 precedent; the §1.4.6 standard-codes table
     lists this code at 502, but holder-gating emits 503 — both are valid for
     this code.)
+  - `bcc_gate_not_configured` (503) — *(listed since v1.386; the route sent it before)* the group's
+    collection record is missing or incomplete: "This community is not fully set up yet, so we
+    could not check your access." `error.data.reason` is `collection_identity_unresolved`. **Not
+    retryable**: only an operator's repair changes it. No provider was asked and the user is NOT added.
 - **Mapping:** `NftGroupGateService::joinIfEligible` → `PeepSoGroupWriter::join` (which fires `peepso_action_group_user_join` and recomputes `peepso_group_members_count`). A provider-verification failure short-circuits to `bcc_upstream_unavailable` before any join write; a `false` writer return maps to the same code (fail-closed, opt-out untouched, no audit row).
 
 #### `POST /bcc/v1/me/holder-groups/:id/leave`
@@ -6995,11 +7002,12 @@ Finish a GitHub link after the provider redirect. The callback (below) parks the
   - `rest_missing_callback_param` (400) — the `ticket` argument is absent (WordPress argument validation, before the handler).
   - `bcc_invalid_ticket` (400) — the ticket is malformed or wrong while a result is parked for this member. Nothing is consumed.
   - `bcc_no_pending_link` (400) — nothing is parked for this member, it expired (5 minutes) or it was already used.
-  - `bcc_conflict` (409) — that GitHub account is already linked to another member. The parked result is spent.
+  - `bcc_conflict` (409) — that GitHub account is already linked to another member. The parked result is spent. See **An account a member has disconnected** below *(v1.387)*.
   - `bcc_rate_limited` (429) — 10 attempts per minute per member.
-  - `bcc_unavailable` (503) — the parked token could not be read back (encryption unavailable).
+  - `bcc_unavailable` (503) — the parked token could not be read back (encryption unavailable), or it could not be read whether the account is free *(v1.387)*.
   - `bcc_internal` (500)
 - **Single use:** the claim is one conditional delete; a second call with the same ticket gets `bcc_no_pending_link`.
+- **An account a member has disconnected *(v1.387)*:** another member can connect it. It stays with the member who disconnected it while they are suspended or banned, or while they still sign in with it. That answer is the same `bcc_conflict`, same words, as for an account that is connected: it does not tell which it is.
 - **Side effects:** the same as a completed connect: stores the connection, applies the trust boost / fraud reduction to owned pages, fires the `verify_github` quest signal.
 - **Cache:** none; responses are per-member and side-effecting.
 - **Mapping:** `GitHubController::complete` → `OAuthLinkCallback::complete` → `GitHubVerificationService::bind`. FE `oauth-endpoints.ts:completeGitHub` (`GitHubCompleteResponse`).
@@ -7034,6 +7042,7 @@ Disconnect the current user's GitHub account. Re-locks the `verify_github` quest
 - **Response 200:** `{ "success": true, "data": { "disconnected": true, "username": string|null } }`
 - **Errors:** `bcc_internal` (500)
 - **Side effects:** revokes `verify_github` quest signal; reverses trust-boost / fraud-reduction on owned pages.
+- **What stays *(v1.387)*:** the account's id and the dates of our own record. The tokens, name, picture and statistics are deleted. The id goes too once another member gets the account.
 - **Mapping:** `GitHubController::disconnect` (route `GitHubController.php:54`) → `GitHubVerificationService::disconnect`. FE `oauth-endpoints.ts:disconnectGitHub`.
 
 #### `POST /bcc-trust/v1/github/refresh`
@@ -7043,7 +7052,7 @@ Re-fetch the current user's GitHub stats, persist them, and recompute the trust-
 - **Auth:** Bearer **required**
 - **Body:** none (ignored)
 - **Response 200:** `{ "success": true, "data": { "refreshed": true, "username": string, "trust_boost": number, "fraud_reduction": number } }`
-- **Errors:** `bcc_internal` (500 — covers "GitHub not connected" / token-missing, plus unexpected)
+- **Errors:** `bcc_internal` (500 — covers "GitHub not connected" / token-missing, plus unexpected). *(v1.387)* An account disconnected while GitHub was being asked answers "GitHub not connected"; nothing is stored.
 - **Side effects:** overwrites the stored GitHub connection row; re-applies trust/fraud delta; clears transient `bcc_trust_github_{userId}`.
 - **Mapping:** `GitHubController::refreshData` (route `GitHubController.php:60`) → `GitHubVerificationService::refresh`. FE `oauth-endpoints.ts:refreshGitHub`.
 
@@ -7085,6 +7094,7 @@ Disconnect the current user's X account. Bearer JWT is the CSRF guard.
 - **Body:** none (ignored)
 - **Response 200:** `{ "success": true, "data": { "disconnected": true, "username": string|null } }`
 - **Errors:** `bcc_internal` (500)
+- **What stays *(v1.387)*:** the account's id and the dates of our own record, as for `/github/disconnect`. The tokens, name, picture and email are deleted.
 - **Mapping:** `XController::disconnect` (route `XController.php:54`) → `XVerificationService::disconnect`. FE `oauth-endpoints.ts:disconnectX`.
 
 #### `POST /bcc-trust/v1/x/verify-share`
@@ -8002,8 +8012,8 @@ Public cold-start three-block bridge for the home-feed empty state — a civic m
   ```json
   { "halls": [ { "slug": "cosmos-hall", "name": "Cosmos Hall", "chain_slug": "cosmos", "member_count": 88 } ], "recent_operators": [ { "handle": "ramona", "display_name": "Ramona V.", "avatar_url": "https://…", "reputation_tier": "trusted", "reputation_tier_label": "Trusted", "rank_label": "Journeyman", "recent_action": "REVIEWED a card", "link": "/u/ramona" } ], "hot_posts": [ /* §3.3 FeedItem[] */ ] }
   ```
-  `recent_operators` are ordered by a stable daily shuffle (NOT ranked); `recent_action` uses a locked past-tense verb allowlist with a `Recently on the floor.` fallback. `reputation_tier` is always a real band. `hot_posts` (v1.180, F-276): for an **anonymous** viewer, the first items of the shared `/feed/hot` page verbatim. For a **signed-in** viewer, the same posts read and hydrated **for that viewer** (`FeedRankingService::getHotFeedForViewer`, the tag feed's path without a hashtag), so `viewer_reaction`, the Stoke state, the author's vouch state and `is_followed_by_viewer`, and `permissions.can_report` / `can_delete` / `can_view_analytics` *(v1.NEXT)* are the viewer's own, not a stranger's. Visibility is the hot feed's gates read **as this viewer**, the same as on `GET /feed/tag`, so three kinds of post can appear here that `/feed/hot` withholds: the viewer's **own** restricted posts (F-269), members-only posts (level 20) by any member, and friends-only posts (level 30) by the viewer's friends. Nothing at level 40 (`private`) by anyone else can. The friend list is empty in production today (peepso-friends is not installed), so in practice no other member's friends-only post appears; see `GET /feed/tag`.
-- **Errors:** `bcc_unavailable` **503** *(v1.188)* when the hot-posts block could not be read: the whole panel answers 503 rather than a panel with a silently empty `hot_posts`. *(v1.197)* The same when a listed operator's `recent_action` could not be read: the panel answers 503 rather than putting the `Recently on the floor.` fallback on a member whose last action is unknown. The fallback is unchanged for a member with no activity, or whose last action is outside the verb allowlist. See [Feed read failure](#feed-read-failure-vnext).
+  `recent_operators` are ordered by a stable daily shuffle (NOT ranked); `recent_action` uses a locked past-tense verb allowlist with a `Recently on the floor.` fallback. *(v1.388)* It names the newest post **this viewer** may see among that member's last few, by the rules of `GET /users/:handle/activity`, signed out included; when none of them may be seen it is the fallback. `reputation_tier` is always a real band. `hot_posts` (v1.180, F-276): for an **anonymous** viewer, the first items of the shared `/feed/hot` page verbatim. For a **signed-in** viewer, the same posts read and hydrated **for that viewer** (`FeedRankingService::getHotFeedForViewer`, the tag feed's path without a hashtag), so `viewer_reaction`, the Stoke state, the author's vouch state and `is_followed_by_viewer`, and `permissions.can_report` / `can_delete` / `can_view_analytics` *(v1.NEXT)* are the viewer's own, not a stranger's. Visibility is the hot feed's gates read **as this viewer**, the same as on `GET /feed/tag`, so three kinds of post can appear here that `/feed/hot` withholds: the viewer's **own** restricted posts (F-269), members-only posts (level 20) by any member, and friends-only posts (level 30) by the viewer's friends. Nothing at level 40 (`private`) by anyone else can. The friend list is empty in production today (peepso-friends is not installed), so in practice no other member's friends-only post appears; see `GET /feed/tag`.
+- **Errors:** `bcc_unavailable` **503** *(v1.188)* when the hot-posts block could not be read: the whole panel answers 503 rather than a panel with a silently empty `hot_posts`. *(v1.197)* The same for a listed operator's `recent_action` when the viewer's lists, the member's posts or a page filter could not be read *(v1.388)*: the panel answers 503 rather than putting the `Recently on the floor.` fallback on a member whose posts are unknown. The last steps (a review's or claim's record, a repost's original) answer a failed read as they do on the activity list. The fallback is for a member with no post this viewer may see *(v1.388)*, or whose newest such post is outside the verb allowlist. See [Feed read failure](#feed-read-failure-vnext).
 - **Cache:** `Cache-Control: private, no-store` (per-viewer per-day stable-randomization).
 - **Mapping:** `FeedColdStartEndpoint::handle` (route `FeedColdStartEndpoint.php:45`) → `FeedColdStartService::getColdStart`; operator hydration reuses the `MemberSummaryPrefetcher` bundle. FE `cold-start-endpoints.ts:getColdStart`.
 
@@ -11107,6 +11117,36 @@ Ships with bcc-trust #1195. No new route, field or error code.
 - **`moniker`** in `validator_stats`, in the operator's own validator list and in the operator profile is always a string; it could be `null`. In the Hall preview it is never empty.
 - **Unchanged:** stored titles, handles, links and search.
 - **Clients:** one that recognises a validator without a name by its bare short address must now look for `Unnamed validator` in front of it. A `null` check on these fields does no harm.
+
+### v1.388 — 2026-12-31 — behaviour change — `recent_action` follows the viewer rules of the activity list
+
+No new route, field or error code; same shape.
+
+- **`GET /feed/cold-start`:** a member's `recent_action` names the newest post the viewer may see on that member's own activity list (`GET /users/:handle/activity`), for signed-out visitors too. With no such post among the member's last few, it is the `Recently on the floor.` fallback.
+- **503:** when the viewer's lists, the member's posts or a page filter could not be read, the answer is `bcc_unavailable`, not the fallback. The last steps (a review's or claim's record, a repost's original) answer a failed read as they do on the activity list.
+- **Clients:** nothing to change; show the line as it comes.
+
+### v1.387 — 2026-12-30 — changed meaning, same shape — an X or GitHub account a member has disconnected can go to another member
+
+Ships with bcc-trust #1268. No new route, field, error code or message.
+
+- **`POST /github/complete`, `POST /x/complete`, `POST /auth/oauth-complete`:** a disconnected account can be connected by another member, or used for a new account. While the member who disconnected it is suspended or banned the answer is `bcc_conflict` 409, with the words used for any account that is taken; it does not tell which it is. The first step of a sign-in (`/auth/oauth`) already answers so, before a new account is offered.
+- **The same routes:** `bcc_unavailable` 503 when it could not be read whether the account is free.
+- **`POST /github/disconnect`, `POST /x/disconnect`:** the row keeps the account's id and the dates of our own record. Tokens, name, picture, statistics and email are deleted.
+- **`POST /github/refresh`:** writes only to an account that is still connected.
+- **Clients:** nothing to change.
+
+### v1.386 — 2026-12-30 — documentation, and one changed answer — a holder group that can't be checked
+
+- **`POST /me/holder-groups/:id/join` (§4.7.1):** `bcc_gate_not_configured` 503 is now listed here and in §1.4. The route already sent it when the group's collection record is missing or incomplete. Its message no longer says that an administrator was notified.
+- **Changed:** when that record could not be **read**, the join answers the existing retryable `bcc_upstream_unavailable` 503 instead. Nobody is added on either answer.
+- **Clients:** branch on the code. Offer another try only for `bcc_upstream_unavailable`.
+
+### v1.385 — 2026-12-30 — behaviour change — a wallet link checks the signature first
+
+- **`POST /auth/wallet-link` (§4.1):** `bcc_conflict` 409 ("already linked") now comes only after the challenge and the signature have been checked. A request without a valid signature gets `bcc_invalid_request` 400 or `bcc_forbidden` 403, whether the wallet is linked or not.
+- A 409 now uses up the challenge, as a successful link does. Request a new one from `GET /auth/nonce` before asking for another signature.
+- No code, status, field or message changes.
 
 ### v1.384 — 2026-12-30 — behaviour change — a comment or reply bell is only sent for a post its receiver can open
 
