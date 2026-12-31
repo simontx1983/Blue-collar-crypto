@@ -34,7 +34,7 @@ Removed as finished: Topic Halls cards and archive, the Halls admin screen, card
 | My Groups home tab | [IN PROGRESS: FE#330, draft] | The backend is live (`GET /feed?scope=groups`); waits for the owner's go |
 | Mobile wallet connect, later stages | [IDEA] | "Open in wallet app" is merged (FE#401) |
 | Solana validator vote-account use | [IN PROGRESS: trust#1281, umbrella#729] | Approved; lands alone, after the combined candidate |
-| Dependency updates | [IN PROGRESS: FE#868; trust#1240, core#281, search#70, umbrella#702] | The last four change CI and need the owner's yes |
+| Dependency updates | [IN PROGRESS] | Those that change CI need the owner's yes |
 
 ## Product ideas (spec first, owner decides)
 
