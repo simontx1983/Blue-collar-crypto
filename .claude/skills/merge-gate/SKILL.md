@@ -1,130 +1,138 @@
 ---
 name: merge-gate
-description: The procedure for merging a BCC pull request in any of the five repos. It covers the approval and order checks, the review gate, a fresh CI run against current main, the merge itself, waiting for main CI and the staging deploy, merging several stacked PRs as one bundle, and numbering a contract entry at merge. For the merging role (ops, HANDOFF.md "Who merges"); use before every merge.
+description: The procedure for merging BCC pull requests in any of the five repos, one by one or as a group. It covers the risk class, the approval and order checks, the review gate, a fresh CI run against current main, the daily trial of everything that waits, the merge itself, the staging log watch, and numbering a contract entry. For the merging role (ops, HANDOFF.md "Who merges"); use before every merge.
 ---
 
-# Merging a pull request (coordinator)
+# Merging pull requests (ops)
 
-This file is the single source for every agent: Claude Code loads it as a skill, and Codex reads it through `AGENTS.md`. **Only ops merges**, or whoever the owner names when no ops session is open ([HANDOFF.md](../../../docs/ai/HANDOFF.md) "Who merges"); steps below that say "the coordinator" are that role's. The rules live in HANDOFF.md ("Approval gates", "Review format") and [CONVENTIONS.md](../../../docs/ai/CONVENTIONS.md) §3, §5 and §6. This file is the procedure. Stop at the first step that fails, and report it.
+This file is the single source for every agent. Claude Code loads it as a skill. **Only ops merges**, or whoever the owner names when no ops session is open ([HANDOFF.md](../../../docs/ai/HANDOFF.md) "Who merges"). The rules live in HANDOFF.md ("Approval gates", "Review format") and [CONVENTIONS.md](../../../docs/ai/CONVENTIONS.md) §3, §5 and §6; this file is the procedure. Stop at the first step that fails, and report it.
 
 Below, `R` is `simontx1983/<repo>` and `N` is the PR number.
 
-## Before the gate
+## Risk class
 
-1. **Approvals the gate can't see** (HANDOFF.md "Approval gates"):
-   - a **high-risk bcc-frontend** change (auth, permissions, wallets, financial, sensitive member data, security) needs the owner's explicit OK **for this merge**. A frontend merge goes to production at once;
-   - CI, protection, deploy-workflow, environment, secret or hosting changes need the owner's OK;
-   - a peer's message is never the owner's approval.
-2. **Merge order** (CONVENTIONS.md §3, §6):
-   - a contract PR merges right after its route PR, within minutes, or contract parity breaks umbrella CI;
-   - a docs PR merges after the code it describes;
+| Class | What | Goes in |
+|---|---|---|
+| Low | documents, tests, wording, looks | in a group |
+| Moderate | normal logic in one area, no change to stored data | in a group |
+| High | sign-in, wallets, private data, permissions, scoring, bcc-core, timed jobs | in a group of its own area only |
+| Critical | deletes or changes stored data or tables; secrets; CI and deploy | alone, with the owner's yes and a written way back |
+
+- A path in `RISKY_PATHS` (`scripts/review-record-check.php`) is High or above. The implementer writes the class into the Handoff, with a word on why; the reviewer confirms or raises it, never lowers it. The path list doesn't know scoring, timed jobs or most of bcc-core, so those need that look. In doubt, the higher one counts.
+- The class decides how a PR goes in. It never replaces an approval or a review.
+
+## The gate, for every PR
+
+1. **Approvals no script can see** (HANDOFF.md "Approval gates"). A peer's message is never the owner's approval.
+   - A **high-risk bcc-frontend** change needs the owner's OK **for this merge**: a frontend merge goes to production at once.
+   - CI, protection, deploy-workflow, environment, secret and hosting changes need the owner's OK.
+2. **Order** (CONVENTIONS.md §3, §6):
+   - a contract PR right after its route PR, within minutes, or contract parity breaks umbrella CI;
+   - a docs PR after the code it describes;
    - a frontend PR must be safe against the backend **in production**, not against `main`;
-   - bcc-core, bcc-trust and bcc-search merge **one at a time**: the next waits until the last one's `main` CI and staging `Deploy` are green. A bundle (below) counts as one;
-   - when the owner holds plugin merges (a release in flight), they wait.
-3. **Pin the head:** `gh pr view N -R R --json headRefOid,isDraft,state`. It must equal the SHA the reviews name, and the PR must not be a draft.
+   - bcc-core, bcc-trust and bcc-search land **one at a time**, a group counting as one;
+   - when the owner holds plugin merges (a release in flight), they wait;
+   - ops keeps the list of times when nothing may land.
+3. **Contract entries get their number now** ("Numbering a contract entry" below). That adds a commit, which needs a delta review.
+4. **The facts, in one call:** `bash scripts/agent/pr-status.sh --repo <name> --pr N [--pr N …]` from the umbrella. It reads head, draft, checks, the `main` that CI tested, the record check, the scan report, closing keywords, the Handoff and a hold. Go on only at `ready=yes`. For a member of a group, `base_is_main=no` may be the one thing missing (step 6 is done for the group).
    - Never re-push an approved PR: a new commit voids the approval at that head. Body edits are fine.
+   - `ready` doesn't judge the Handoff: at `handoff_stale=yes`, have it brought up to date first.
+   - Blocking is every check that isn't `pass`, **Vercel** included. **`ready` doesn't stop at a skipped check:** read `skipping=` in the `checks` line yourself. It is only a count, so above 0 read the names with `gh pr checks N -R R`. Only these are fine:
+     - CodeQL on a diff of only lockfiles or manifests;
+     - **bcc-trust:** "Same inputs as the pull request" and "Main is tested". Both belong to the run on `main` and are always skipped on a pull request. This covers the pull request only: in the run on `main` after a merge both must be green, and one that is skipped there stops the line like a red one.
+     - Every other skipped check blocks, a required one above all: GitHub itself counts a skipped required check as passed.
+   - **`ready` doesn't notice a check that never started** when GitHub doesn't require it. Look for these two by name (`gh pr checks N -R R`); don't merge while one is missing, running or red:
+     - **bcc-core:** "Plugins that use bcc-core", the tests of bcc-trust and bcc-search against this change (about 17 minutes). Missing means the last run is older than the check: refresh it (step 6). For a member of a group it may be missing, because the group's own PR carries it; red on a member still stops that member. Red can also mean that the plugin's own `main` is red: the run's summary shows how its last run ended.
+     - **bcc-frontend:** "CodeQL". A PR that was built on another branch gets no scan by being pointed at `main`, and closing and reopening doesn't start one; the next commit does. So point it at `main` first, then push one commit (`main` merged in, or a small change that waits anyway), and get the delta reviews at that head.
+   - `ready` runs the record check without `--two-reviews`: step 5 decides that.
+   - A PR that changes only documents owes no scan report. There `scan_report=no` may be the one thing missing.
+5. **Reviews:** `php scripts/review-record-check.php <repo> N` must print **PASS**; exit 1 or 2 means don't merge. It prints the merge command.
+   - Pass `--two-reviews` for a change to sign-in, wallets, money, private member data or security outside the listed paths. If in doubt, pass it.
+   - Such a change needs a **security** review at the current head as its second one, or the owner's explicit sign-off. The script counts reviewers and doesn't ask for that kind: read the comments yourself.
+   - Any other REST, on-chain writer, cron or user-input change has one review, and that review says what it found on input, permissions, throttling and what the answer reveals. Read it, and stop if that is missing.
+6. **CI against current `main`:** `base_is_main=yes` in step 4. If not, close and reopen the PR at once (`gh pr close N -R R`, `gh pr reopen N -R R`).
+   - That is allowed only to refresh CI (owner ruling, 2026-12-15); closing a PR for real needs the owner's approval (HANDOFF.md gate 4).
+   - Re-running a job doesn't help against an old `main`: GitHub tests the old merge again. It is right when the base is current and a job hangs or dies on GitHub's machine: cancel the run and re-run only the failed job.
 
-## The gate
+**A Dependabot PR** has no sections of ours. Add to its body a `## CROSS-CODEBASE SCAN REPORT` (N/A, with the changed files) and a `## Handoff` with `- **Implementer:** Dependabot (GitHub)`. Its rules are in CONVENTIONS.md §5.
 
-4. **Contract entries get their number now,** before the gate ("Numbering a contract entry" below). That adds a commit, which needs a delta review.
-5. **Reviews:** `php scripts/review-record-check.php <repo> N` from the umbrella must print **PASS**. Exit 1 or 2 means don't merge. It prints the merge command to use in step 8. Add `--two-reviews` when the change touches sign-in, wallets, money, private member data or security and isn't caught by a listed frontend path (every backend PR of that kind).
-   - **The security review.** A change to sign-in, wallets, money, private member data or security needs one as its second review (CONVENTIONS.md §6): a `**Review: security · … · APPROVE @ <head>**` comment at the current head, or the owner's explicit sign-off. If in doubt, ask for it. Any other REST, on-chain writer, cron or user-input change needs one review, and that review says what it found on input, permissions, throttling and what the answer reveals. The record check accepts a security review as the second reviewer but never asks for one by kind, so its PASS says nothing about this: read the comments yourself, and stop if it's missing.
-6. **Body and commits.** Each check must exit non-zero on failure (a check that only prints can't stop a merge):
+## A group: several PRs, one run, one landing
 
-   ```bash
-   # a code PR carries its §11 scan report
-   gh pr view N -R R --json body --jq '.body | test("CROSS-CODEBASE SCAN REPORT")' | grep -qx true \
-     || { echo "STOP: no §11 scan report"; false; }
-   # no closing keyword anywhere
-   gh pr view N -R R --json closingIssuesReferences --jq '.closingIssuesReferences | length' | grep -qx 0 \
-     || { echo "STOP: closing keyword"; false; }
-   # bcc-frontend only: no Co-Authored-By trailer in its commits
-   gh pr view N -R simontx1983/bcc-frontend --json commits --jq '[.commits[].messageBody | test("co-authored-by"; "i")] | any' | grep -qx false \
-     || { echo "STOP: trailer"; false; }
-   ```
+A group branch starts at the newest `main` and merges approved heads **unchanged**. The members get no new commits, so their reviews stay valid. Groups are meant for the plugins. On bcc-frontend a group is one step onto the live site: the owner's yes must name every member.
 
-   Also check the Handoff section is current: its head, "Reviewers so far" and "Exact next action".
+**What may be in it:** one subject, one class. No Critical PR. Nothing that needs a step before the next one (a count, a look, a dry run, a switch, a wait), and nothing that would block the next production release ("live only together with …").
 
-   **A Dependabot PR** has neither section, so the record check can't pass until the coordinator adds both to its body:
-   - a `## CROSS-CODEBASE SCAN REPORT` that says N/A and lists the changed files from `gh pr diff N -R R --name-only`;
-   - a `## Handoff` with `- **Implementer:** Dependabot (GitHub)`.
-
-   Its merge rules are in CONVENTIONS.md §5 "Dependency updates". A deploy workflow change always needs the owner's OK.
-7. **A fresh CI run against current `main`.**
-   - A PR run tests a merge commit built when it started. Find its base in the job log: `gh run view <run> -R R --job <job> --log | grep -m1 "HEAD is now at"` prints `Merge <head> into <base>`.
-   - If `<base>` is not `origin/main`, refresh the run: `gh pr close N -R R` and then, at once, `gh pr reopen N -R R`. That starts a new `pull_request` run on today's `main`, and keeps the head and its reviews.
-     - Close and reopen **only to refresh CI**, never to close a PR for real: closing someone else's PR needs the owner's approval (HANDOFF.md gate 4). Whether close-and-reopen counts as that is with the owner. Until he rules, it is used for CI refreshes only.
-   - **Re-running a job does not help:** GitHub re-runs with the original commit, so it tests the old merge again.
-   - Wait until every check in `gh pr checks N -R R` reports `pass`, including **Vercel** for bcc-frontend. A cancelled run is not green.
-     - The one exception: CodeQL reporting `skipping` on a lockfile or manifest-only diff is not blocking. A diff that also touches a workflow is not covered, because CodeQL analyses workflows. Any other `skipping`, `fail` or `pending` is blocking.
-   - Do this for every merge, and again for any PR that shares a collaborator with one just merged.
-
-## Merge
-
-8. **Merge** with the command the gate printed:
-   - `gh pr merge N -R R --merge --match-head-commit <full sha>`;
-   - never `--admin` (the command guard blocks it);
-   - no `--delete-branch` when a `*/dev-*` personal branch is the head, or when another PR is stacked on this branch. Retarget the child to `main` first.
-
-## A bundle: several stacked PRs in one merge
-
-When PRs are stacked, the last one's branch already contains the others. Merging the last one lands them all, with one CI refresh, one staging deploy and one log watch. Every step on this page still counts; a bundle adds these conditions. If one of them doesn't hold, merge the PRs one by one, or end the bundle earlier.
-
-**What may be in it**
-- One subject, about four PRs at most, and one bundle per staging deploy.
-- No PR that needs something done before the next one: a count, a look-up, a dry run, a switch, a waiting time. The bundle ends before that step. Read each PR's text and the merge order for it.
-- Nothing that would block the next production release. A release takes everything on `main`, so check every contained PR for a condition such as "goes live only together with …" or "only after …".
-- A PR that deletes data or changes a table goes alone. So does a CI change.
-
-**Before the merge**
-1. **Each contained PR passes steps 1 to 6 on its own,** at its own current head: the owner's approval where one is needed, the record check, the security review where the subject asks for one, the scan report, no closing keyword. The last PR's approval doesn't cover the others.
-2. **All of them are marked ready and point at `main`** (`gh pr edit N -R R --base main`). GitHub then marks the contained ones as merged by itself.
-3. **Git confirms that every approved head is inside the last one, and that nothing else is.** A PR in the middle of the stack that nobody named would land without its reviews being checked. The merged result also has no broken PHP file. Two PRs, or a PR and `main`, can add the same method at different places: git merges that without a conflict, and PHP refuses the file.
+1. **Every member passes steps 1 to 5 by itself,** at its own head, marked ready and pointing at `main`. The group never stands in for a member's approval.
+2. **Name its reviewers first, then build it right after the previous merge;** its run and its review go side by side. From then on nothing else merges into that repo: if `main` moves, the group is built again and needs a new review.
+   Build in a worktree of your own: `git switch -c group/<topic> origin/main`, then for each member in order `git merge --no-ff -m "group: #N" <full head sha>`. **A conflict means no group:** solving it would be code that nobody reviewed.
+3. **Prove it.** `R` as above, `HEADS` the members' full SHAs in merge order, `G` the group's head, after a fetch of `main`:
 
    ```bash
-   # after a fetch of main and the heads; R is simontx1983/<repo>, HEADS (the contained ones) and LAST are full SHAs
    (
      stop() { echo "STOP: $*"; exit 1; }
-     HEADS=$(echo $HEADS); [ -n "$HEADS" ] && [ -n "$LAST" ] || stop "HEADS or LAST is empty"
-     n=0; php=0; bad=0; tmp=$(mktemp)
-     for h in $HEADS; do n=$((n+1)); git merge-base --is-ancestor "$h" "$LAST" || stop "$h is not inside"; done
-     # and the other way round: every open PR that is inside has to be named
+     HEADS=$(echo $HEADS); c=$(git rev-parse origin/main); n=0; php=0; tmp=$(mktemp)
+     [ -n "$HEADS" ] && [ "$(git merge-base "$c" "$G")" = "$c" ] || stop "no HEADS, or the group is not on the newest main"
+     # 1. merging the approved heads again gives exactly the group's files
+     for h in $HEADS; do n=$((n+1))
+       t=$(git merge-tree --write-tree "$c" "$h") || stop "$h conflicts"; c=$(git commit-tree "$t" -p "$c" -p "$h" -m check)
+     done
+     [ "$(git rev-parse "$c^{tree}")" = "$(git rev-parse "$G^{tree}")" ] || stop "the group is not the sum of its members"
+     # 2. its only own commits are the n merges
+     [ "$(git rev-list --count "$G" --not origin/main $HEADS)" = "$n" ] || stop "the group has a commit of its own"
+     # 3. no open PR is inside without being named
      open=$(gh pr list -R "$R" --state open --limit 500 --json headRefOid --jq '.[].headRefOid') && [ -n "$open" ] || stop "the open PRs can't be read"
      for h in $open; do
-       [ "$h" != "$LAST" ] && git cat-file -e "$h" 2> /dev/null || continue
-       git merge-base --is-ancestor "$h" "$LAST" && ! git merge-base --is-ancestor "$h" origin/main || continue
-       case " $HEADS " in *" $h "*) ;; *) stop "an open PR is inside but not named: $h" ;; esac
+       case " $HEADS $G " in *" $h "*) continue ;; esac
+       git cat-file -e "$h" 2> /dev/null || continue
+       git merge-base --is-ancestor "$h" "$G" && ! git merge-base --is-ancestor "$h" origin/main && stop "an open PR is inside but not named: $h"
      done
-     tree=$(git merge-tree --write-tree origin/main "$LAST") || stop "the merge conflicts"
-     # every PHP file the bundle changes, as it will be on main (a file, not a pipe: php -l can cut long input)
+     # 4. every changed PHP file still parses (two members can add the same method without a conflict)
      while IFS= read -r f; do php=$((php+1))
-       git show "$tree:$f" > "$tmp" && php -l "$tmp" > /dev/null 2>&1 || { echo "broken: $f"; bad=1; }
-     done < <(git diff --name-only --diff-filter=d origin/main "$tree" -- '*.php')
-     rm -f "$tmp"; [ "$bad" = 0 ] || stop "broken PHP files"
-     echo "bundle OK: $n contained heads, $php PHP files; the last PR's own commits:"
-     git log --oneline "$LAST" --not origin/main $HEADS
+       git show "$G:$f" > "$tmp" && php -l "$tmp" > /dev/null 2>&1 || stop "broken: $f"
+     done < <(git diff --name-only --diff-filter=d origin/main "$G" -- '*.php')
+     rm -f "$tmp"; echo "group OK: $n members, $php PHP files"
    )
    ```
 
-   Compare the two numbers with the bundle: too few means the check looked at too little. Compare the commits with what the last PR's review covered: a commit that isn't its own belongs to a PR whose head has moved since.
-4. **The last PR has a fresh, fully green run against current `main`** (step 7). Pointing a PR at `main` starts no run by itself, so this always means a refresh.
-5. **Its contract PRs are numbered and approved,** in the order they will merge, each with the one before it merged in, so none needs a new commit in between. They go right after the bundle, each with its own fresh run on current `main`, and nothing else merges into the umbrella until they are in.
-6. **The way back is written down first,** in the coordination thread: `git revert -m 1 <merge commit>` in a PR of its own. It takes back the whole bundle, never one PR of it, and it doesn't bring back data. A PR that may have to be taken back by itself doesn't belong in a bundle.
+4. **One PR for the group:** its members with their heads, a scan report ("only the members' code"), a Handoff, and the way back. It gets **one narrow review, or two when any member needed two** (then pass `--two-reviews`, and the second is a security review if a member's was), by people who didn't build it: step 3 passes, and `git show --remerge-diff <merge>` shows no change for any merge. The record check applies to it as to any PR.
+5. **Its full run** on current `main` counts for the group only, not for the members one by one. Red, and the test doesn't point to a member within 15 minutes: halve the group and run both halves.
+   - **High risk:** the run also covers every area that uses the changed one. For bcc-core that is the check "Plugins that use bcc-core" on the group's PR (step 4 of the gate).
+6. **Its contract PRs** are numbered and approved beforehand, each with the one before it merged in. Their fresh run starts only after the group's merge: before it, contract parity can be red, because it also fails on an endpoint that isn't on the plugin's `main` yet. They go in one after the other, each with its own run, and nothing else merges into the umbrella until they are in.
+7. **After the merge** GitHub marks the members as merged. Check that it shows all of them.
 
-**After the merge:** check that GitHub shows every contained PR as merged, then go on with step 9.
+**Way back:** `git revert -m 1 <the group's merge on main>` takes back the whole group; `git revert -m 1 <a member's merge inside it>` takes back that member alone, if no later one builds on it. Either is a PR with its own run. Neither brings back data. GitHub keeps showing the PR as merged, and merging its branch again brings nothing: it comes back through a new PR that first reverts the revert.
+
+**When groups stop:** one fault on staging or in production that a skipped or delayed test would have caught, or two groups taken back within a week. From then on PRs of that class go in one by one, each with its own full run, until the cause is known.
+
+**Seven bundles planned before this text** (December 2026) may still go in the earlier way: only the last PR of the stack is merged, because its branch contains the others. All conditions and the proof of that time apply: section "A bundle" of [the skill as it stood](https://github.com/simontx1983/Blue-collar-crypto/blob/d35ec8d3642e1feaa03579511113d06fd35af21e/.claude/skills/merge-gate/SKILL.md), or `git show d35ec8d3642e1feaa03579511113d06fd35af21e:.claude/skills/merge-gate/SKILL.md`. They are, by their last bcc-trust PR: #1096 (step 5), #1217 (8), #1153 (10), #1215 (11), #1207 (13), #1212 (14) and #1224 (15). When they are in, this paragraph goes.
+
+## The daily trial
+
+Once a day, when plugin PRs wait, all of them are put on today's `main` as one tree, in their planned order, for one full run. It shows clashes between green PRs while there is still time. Not on a release night, and not when nothing changed since the last one.
+
+- It covers the plugins, not the website.
+- It lives in one lasting draft PR per plugin, "TRIAL: never merge", from the branch `trial` into the branch `trial-base` (a copy of `main`), **never into `main`**. The members get no commit from it.
+- A PR that conflicts is left out and named. Clashes go to the authors of both sides.
+- Its green counts for nothing at the gate.
+
+## Merge
+
+- `gh pr merge N -R R --merge --match-head-commit <full sha>`, as the record check printed it. Never `--admin`.
+- No `--delete-branch` when the head is a `*/dev-*` branch or another PR is stacked on it. Retarget the child to `main` first.
 
 ## After the merge
 
-9. **Plugins:**
-   - watch `main` CI and then the staging `Deploy`, which runs from `workflow_run` on CI: `gh run list -R R --branch main --limit 4`;
-   - then the staging log watch. After each staging deploy, the coordinator asks the ops session to watch the staging BCC logs for about 10 minutes, and waits for its all-clear. This is the coordinator's routine, not yet a written rule elsewhere; skip it only when no ops session is live, and say so in the report;
-   - only when CI, `Deploy` and the log watch are all clear does the next plugin PR start at step 3;
-   - a production deploy is a separate `workflow_dispatch`, and only the owner approves it (HANDOFF.md gate 1).
-10. **bcc-frontend:** the merge deploys to production.
-    - Check the production deployment succeeded, then that the key routes load.
-    - Hold the next frontend merge until both are true.
-11. **Umbrella:** fast-forward the shared umbrella checkout (CONVENTIONS.md §8), but only when it is on `main`, clean and has no local commits.
-12. **Report** to the owner, or in the coordination thread: what merged, at which SHA, and what waits. Update the ledger, and the private tracker row if one exists.
+- **Plugins:** `main` CI, then the staging `Deploy` (`gh run list -R R --branch main --limit 4`), then ops watches the staging logs: **15 minutes for bcc-trust, 10 for bcc-core and bcc-search**, never shorter.
+  - Every error must belong to one deployed version, so the next PR may **land** on staging only after the watch. bcc-core and bcc-search land 2 to 3 minutes after the merge: merge only after the watch. So does bcc-trust when its `main` skips a run it already had (next point), and nobody knows that before the merge: merge only after the watch there too.
+  - **bcc-trust's `main` doesn't repeat a run on the same inputs.** The job "Same inputs as the pull request" says which it is: "NOT TESTED AGAIN" with a link to the pull request's run, or "Tested again in full" with the reason. Skipped test jobs are right only with the first. "Main is tested" must be green in both cases. When it is red, nothing is deployed; repeat it with "Re-run all jobs", not "Re-run failed jobs", which keeps the bcc-core of the first attempt. Start no run of `main` by hand while merges are going in.
+  - Nothing overlaps with a Critical PR: before and after it, the watch runs to its end before the next merge.
+  - The watch counts only if the log has at least one line from after the deploy. If not, keep waiting.
+  - Never merge before the last one's `Deploy` has finished: a new merge cancels the running CI on `main`, and with it the deploy.
+  - An error in the log stops the line. If the next one is already merged, cancel its CI run on `main` first: the staging deploy follows only a successful run. Then take the faulty PR or group back; the next one reaches staging together with that. Look for the cause after it.
+  - Production is a separate `workflow_dispatch`, and only the owner approves it (HANDOFF.md gate 1).
+- **bcc-frontend:** the merge deploys to production. Hold the next one until the deployment succeeded and the key routes load.
+- **Umbrella:** fast-forward the shared checkout (CONVENTIONS.md §8), only when it is on `main`, clean and without local commits.
+- **Report** in the coordination thread: what merged, at which SHA, what waits. Update the ledger, and the private tracker row if one exists.
 
 ## Numbering a contract entry (umbrella, at merge)
 
@@ -151,6 +159,6 @@ Whoever merges numbers contract entries in merge order, one at a time (CONVENTIO
    - `v1.NEXT` occurs as often on the head as on `main`;
    - `v1.K` occurs once per edited line;
    - the new entry sits directly above the previous top entry.
-5. **Commit** `docs(contract): number the <topic> entry v1.K` with `Relates to umbrella #N`. Push it as a new commit (never force) with `git push origin HEAD:<branch>`, and add a `## Numbering` note to the PR body: the number, the commit and the lines it changed. Get a delta review of it (the [pr-review](../pr-review/SKILL.md) skill, "Delta reviews after a coordinator commit"), and continue at step 5 of the gate.
+5. **Commit** `docs(contract): number the <topic> entry v1.K` with `Relates to umbrella #N`. Push it as a new commit (never force) with `git push origin HEAD:<branch>`, and add a `## Numbering` note to the PR body: the number, the commit and the lines it changed. Get a delta review of it (the [pr-review](../pr-review/SKILL.md) skill, "Delta reviews after a coordinator commit"), and go on with step 4 of the gate.
 
 Earlier numbering commits to copy: `3df18be` (v1.267) and `64b300a7` (v1.268).

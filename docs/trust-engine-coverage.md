@@ -26,8 +26,9 @@ is a full resync rather than a diff. Present-tense reality:
 - **Attestation cutover (Slice E).** The endorsement *write* path is retired.
   `/bcc-trust/v1/endorse` and `/revoke-endorsement` now cast/revoke a
   `kind=vouch` **attestation** via `AttestationService::cast()` /
-  `revokeByTarget()`; the response shape is preserved byte-compatibly so
-  `EndorseButton` is unchanged. `EndorsementService` survives only as read-only
+  `revokeByTarget()`; the response shape is preserved byte-compatibly.
+  The website's `EndorseButton`, the last caller of the two routes, was removed
+  by bcc-frontend #804. `EndorsementService` survives only as read-only
   eligibility. A first-class **Attestations** domain (`/me/attestations*`,
   `/entities/:kind/:id/attestations`) is now FE-wired.
 - **Watch eradication.** The "Binder" → "Watching" rename is complete. The
@@ -99,6 +100,7 @@ is a full resync rather than a diff. Present-tense reality:
 | `/bcc/v1/auth/logout-everywhere` | POST | `account-endpoints.logoutEverywhere` | ✅ | revoke every outstanding token |
 | `/bcc/v1/me/account/recovery-email` | POST | `account-endpoints.requestRecoveryEmail` | ✅ | settings wallets banner (wallet-only lockout recovery) |
 | `/bcc/v1/me/account/recovery-email/verify` | POST | `account-endpoints.verifyRecoveryEmail` | ✅ | same banner, code-entry step |
+| `/bcc/v1/me/account/email` | GET | — | ❌ | the member's own address and its state, for Settings → Account; the website part follows |
 | `/bcc/v1/me/account/email` | PATCH | `account-endpoints.patchAccountEmail` | ✅ | requires current password |
 | `/bcc/v1/me/account/password` | PATCH | `account-endpoints.patchAccountPassword` | ✅ | requires current password |
 | `/bcc/v1/me/account` | DELETE | `account-endpoints.deleteAccount` | ✅ | requires current password |
@@ -137,7 +139,8 @@ attestation on an entity card synchronously re-folds that entity's trust score.
 | `/bcc/v1/entities/{kind}/{id}/attestations` | GET | `getAttestationRoster` | ✅ | `AttestationRoster` / `BackingPanel` |
 
 **Impact**: the per-author **Vouch** byline toggle (`AuthorVouchButton`) and the
-entity **Endorse** button both cast attestations through this domain. There is
+**Vouch** and **Back** buttons in a page's or member's header
+(`AttestationActionCluster`) all cast attestations through this domain. There is
 no separate GET `/me/attestations` list — the roster read is the entity route
 above.
 
@@ -147,8 +150,8 @@ above.
 
 | Route | Method | Frontend wrapper | Status | Notes |
 |---|---|---|---|---|
-| `/bcc-trust/v1/endorse` | POST | `endorse-endpoints.endorsePage` | ✅ | Slice E: casts a `kind=vouch` attestation via `AttestationService::cast()`; response shape preserved so `EndorseButton` / `EntityProfile` are unchanged |
-| `/bcc-trust/v1/revoke-endorsement` | POST | `endorse-endpoints.revokeEndorsement` | ✅ | revokes the vouch attestation (`revokeByTarget`) |
+| `/bcc-trust/v1/endorse` | POST | — | ❌ | Slice E: casts a `kind=vouch` attestation via `AttestationService::cast()`. The website vouches through `POST /bcc/v1/me/attestations`; wrapper, `useEndorse` and `EndorseButton` removed by bcc-frontend #804 |
+| `/bcc-trust/v1/revoke-endorsement` | POST | — | ❌ | revokes the vouch attestation (`revokeByTarget`). The website uses `DELETE /bcc/v1/me/attestations/{id}` |
 
 **Impact**: `EndorsementService` is now read-only eligibility
 (`getEndorseEligibility` — auth + self-block + identity-quest + account-age +
@@ -437,7 +440,7 @@ in wp-admin — rendered server-side via `AdminDashboardRepository`.
 | Auth (core + recovery + account mgmt) | ✅ | — |
 | Auth (X / GitHub / fingerprint) | ✅ all | — |
 | Attestations | ✅ cast + revoke + reaffirm + roster | — |
-| Endorsements (vouch alias) | ✅ give + revoke | own-list — V2 |
+| Endorsements (vouch alias) | — vouching goes through Attestations | `endorse` + `revoke-endorsement` have no caller; own-list — V2 |
 | Voting | 🚧 review-fused only | slim vote, vote reporting, score breakdown — copy-fix / V2 |
 | Disputes | ✅ open + panel + vote + participation + report-user | resolve (admin), health — V2 |
 | Reviews & posts | ✅ full (review/status/blog/photo/gif/alt) | — |

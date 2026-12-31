@@ -189,7 +189,7 @@ State at the snapshot. The work named under "In flight" is not repeated here, an
 | trust#913, #914; FE#440; umbrella#435, #437 | Signup age eligibility | drafts |
 | FE#438, #439; umbrella#433, #436 | Copyright links and privacy disclosures | drafts |
 | FE#441 | Sentry 11 upgrade with telemetry privacy kept | draft |
-| FE#326, #330 | Reposts, My Groups tab | drafts; each waits on a backend |
+| FE#326, #330 | Reposts, My Groups tab | drafts; the backend is live, each waits for the owner's go |
 | FE#304 | Dependency update (Dependabot) | needs review |
 | umbrella#518, #519 | Agent hooks (output logger, session state) | changes requested |
 | umbrella#520, #521 | Agent scripts (`wait-ci.sh`, `show-at-main.sh`) | needs review |
@@ -247,9 +247,7 @@ Fix these opportunistically in small, separate PRs. The PR that added this page 
 - `proposal-cohort-overlap-dampener.md`, `proposal-reciprocity-attestation-dampener.md`: they say "unmerged", but they merged on 2026-10-13 at multiplier 1.00.
 - `v2-roadmap.md` (as of 2026-07-19) is stale; see [ROADMAP.md](ROADMAP.md).
 - `rollback-procedure.md` and `testnet-deploy-checklist.md`: "production frozen pre-launch" is historical.
-- `environment.md`:
-  - it says CI runs trust and search on PHP 8.2 (CI pins 8.3);
-  - its staging REST cache claim conflicts with `testnet-deploy-checklist.md` and with the staging cache probe.
+- `environment.md`: its staging REST cache claim conflicts with `testnet-deploy-checklist.md` and with the staging cache probe.
 - `dev-setup.md`: its local PHP version conflicts with `environment.md`.
 - `deploy-runbook.md`: omits the deploy variable that bcc-search's production deploy requires.
 - `domain-cutover-runbook.md`: its historical frontend `staging` branch reference is stale; no current staging branch is known or confirmed.

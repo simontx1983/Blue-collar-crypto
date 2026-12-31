@@ -67,7 +67,7 @@ echo "Expected: 604800 (7 days) for V1." . PHP_EOL;
 
 **Expected:** `JWT TTL_SECONDS = 604800 (7.0 days)`.
 
-**Failure means:** Someone tightened or relaxed the JWT lifetime without filing a refresh-flow plan. Per `AuthSupport::JWT_TTL_SECONDS` docblock, tightening requires (a) `/auth/refresh` endpoint, (b) NextAuth silent-refresh, (c) rotating refresh-token store. None of those exist in V1.
+**Failure means:** Someone tightened or relaxed the JWT lifetime without filing a refresh-flow plan. Per `AuthSupport::JWT_TTL_SECONDS` docblock, tightening requires (a) `/auth/refresh` endpoint, (b) NextAuth silent-refresh, (c) rotating refresh-token store. The first two exist (see 1.3 and 1.5); the third does not.
 
 ### 1.2 Sign in via the SPA
 
@@ -81,7 +81,7 @@ Browser steps:
 
 **Failure means:** Either `/auth/login` is broken, `JwtToken::encode` is failing, or the NextAuth credentials provider's `authorize()` callback is shape-mismatched against `AuthTokenResponse`. Investigate `bcc-frontend/src/lib/auth.ts:47-114` and `app/Domain/Core/REST/AuthEndpoint.php`'s login handler.
 
-### 1.3 Confirm token expiry blanks correctly
+### 1.3 Confirm how the sign-in stands
 
 Run in browser devtools after sign-in:
 
@@ -89,12 +89,12 @@ Run in browser devtools after sign-in:
 const s = await (await fetch('/api/auth/session', { credentials: 'include' })).json();
 const remainingMs = (s.bccTokenExpiresAt ?? 0) - Date.now();
 const remainingDays = remainingMs / 86400000;
-console.log({ remainingDays, bccTokenIsEmpty: s.bccToken === '' });
+console.log({ remainingDays, standing: s.bccSignIn, bccTokenIsEmpty: s.bccToken === '' });
 ```
 
-**Expected:** `remainingDays ≈ 7.0`, `bccTokenIsEmpty: false`.
+**Expected:** `remainingDays ≈ 7.0`, `standing: 'live'`, `bccTokenIsEmpty: false`. From a day after sign-in `standing` is `'renew-soon'`, until the next call has renewed the token in the background.
 
-**Failure means:** NextAuth's `jwt` callback (`bcc-frontend/src/lib/auth.ts:215-220`) blanked the token. That is correct behavior IF `bccTokenExpiresAt` has actually passed. If `bccTokenIsEmpty: true` and `remainingDays > 0`, the expiry math diverged.
+**Failure means:** `signInStanding()` in `bcc-frontend/src/lib/auth.ts` judged the token wrongly. An empty `bccToken` is correct only once the token has ended: `'renew-now'` in the first 24 hours after that (the token is then in `bccEndedToken`), `'over'` later. If `bccTokenIsEmpty: true` and `remainingDays > 0`, the expiry math diverged, or this computer's clock is wrong (`standing` goes by the server's clock). The four states are described in [pattern-registry.md](pattern-registry.md), "NextAuth token-refresh path".
 
 ### 1.4 Bearer auth round-trip
 
@@ -153,7 +153,7 @@ console.log({ missing: r2.status, malformed: r3.status });
 **Failure means:**
 - 200 with `tokenChanged: false` → endpoint returned the original token. Decoder isn't reaching `JwtToken::encode`. Check the handler at `AuthEndpoint::refresh`.
 - 401 on happy path with valid bearer → either the bearer is already past `REFRESH_GRACE_SECONDS + TTL_SECONDS` (real expiry; re-login required), or signature / revocation / suspended-user gate blocked. Check `wp-content/debug.log`.
-- 429 → Throttle bucket exhausted. The endpoint is per-IP at 30/60s; an integration smoke shouldn't trip it unless re-run rapidly.
+- 429 → Throttle bucket exhausted. The limit is 30/60s: per member while the token is live, per network once it has ended; an integration smoke shouldn't trip it unless re-run rapidly.
 
 ### 1.6 Full SPA refresh-on-401 chain
 
@@ -162,7 +162,7 @@ Verifies the client.ts retry-on-401 + NextAuth session-update merge end-to-end. 
 1. Body must include `csrfToken` from `GET /api/auth/csrf`.
 2. Payload must be wrapped under `data:` — NextAuth unwraps that and passes it as `session` to the jwt callback when `trigger === 'update'`.
 
-Both gotchas are documented in `bcc-frontend/src/lib/api/client.ts`'s `tryRefresh` helper.
+Both gotchas are documented in `bcc-frontend/src/lib/auth/session-update.ts`, which writes the session for the renewal, a new password, an email change and removing a wallet.
 
 Browser steps (signed in):
 
@@ -206,7 +206,7 @@ console.log({
 **Failure means:**
 - `tokenChanged: true` but `sessionCarriesFreshToken: false` → NextAuth received the update but didn't merge. Most likely cause: missing `csrfToken` OR missing `data:` wrapper. Both are required.
 - `tokenChanged: false` → refresh endpoint is broken (see Section 1.5).
-- `expAdvanced: false` → jwt callback in `auth.ts` isn't reading `session.bccTokenExpiresAt` from the merge payload. Check the `trigger === 'update'` branch.
+- `expAdvanced: false` → the jwt callback in `auth.ts` isn't taking over the new end. It reads it from the token itself, and uses `session.bccTokenExpiresAt` from the merge payload only when the token can't be read. Check the `trigger === 'update'` branch.
 
 ---
 

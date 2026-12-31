@@ -1,12 +1,12 @@
 # Handoff and collaboration: how agents share and continue work
 
-This is the protocol that lets **any** agent continue another's work without the project owner reconstructing the conversation. That covers Claude Code, OpenAI Codex, or whichever provider is available. BCC's engineering knowledge belongs to the project, not to an AI provider: it lives in GitHub and in these docs.
+This is the protocol that lets **any** agent continue another's work without the project owner reconstructing the conversation. BCC's engineering knowledge belongs to the project, not to an AI provider: it lives in GitHub and in these docs.
 
 ## Principle: state lives in GitHub and in `docs/ai/`, not in a session
 
 An agent's chat history, private memory and machine-local notes are invisible to the next agent.
-- Claude's memory directory and `.claude/handoffs/` are machine-local (the latter is gitignored).
-- Codex sessions share no history with Claude, and Claude shares none with Codex.
+- The memory directory and `.claude/handoffs/` are machine-local (the latter is gitignored).
+- Sessions share no chat history with each other.
 
 So anything another agent needs must be in one of these places:
 
@@ -18,13 +18,13 @@ So anything another agent needs must be in one of these places:
 | Decisions the project owner made | [DECISIONS.md](DECISIONS.md), plus the canonical doc (contract, policy) |
 | Cross-cutting workstream status and who coordinates it | [CURRENT_STATE.md](CURRENT_STATE.md) |
 | Claude Code or any agent starting or resuming work | [CURRENT_STATE.md "Start here"](CURRENT_STATE.md#start-here), then the live source PR Handoffs linked there |
-| Rules and traps | [CONVENTIONS.md](CONVENTIONS.md) |
+| Rules; known traps | [CONVENTIONS.md](CONVENTIONS.md); [TRAPS.md](TRAPS.md) |
 
 Security findings are the exception: they stay in the private tracker (see [SECURITY.md](SECURITY.md)).
 
 ## Roles
 
-**Every role can be held by any agent, Claude or Codex.** Neither provider has permanent authority over the other. Roles are assigned **per workstream** and recorded in the PR's Handoff section.
+**Every role can be held by any agent.** None has permanent authority over another. Roles are assigned **per workstream** and recorded in the PR's Handoff section.
 
 | Role | Does | Never |
 |---|---|---|
@@ -40,7 +40,7 @@ Security findings are the exception: they stay in the private tracker (see [SECU
 **Rules:**
 - **Who merges** (owner, 2026-12-22, [DECISIONS.md](DECISIONS.md) R19): the review agent sends an approved PR to ops, and ops merges it with the `merge-gate` skill. An approval passed on this way starts the gate; it is never the owner's approval, and the rule that ops doesn't act on another agent's say-so still covers everything in "Approval gates". When no ops session is open, the coordinator asks the owner who merges. Older text that says "the coordinator merges" means this role.
 - **One coordinator per workstream at a time.** Record it in the PR Handoff ("Coordinator:") and in CURRENT_STATE. A different workstream may have a different coordinator. Two coordinators numbering contracts at once will collide, so contract numbering goes through the one ops session that merges contract PRs that day.
-- **Independence.** The agent that implemented a change never acts as its independent, architecture, security or QA reviewer. "Agent" here means the session or instance that wrote the code. Use a different provider where one is available, especially for high-risk changes.
+- **Independence.** The agent that implemented a change never acts as its independent, architecture, security or QA reviewer. "Agent" here means the session or instance that wrote the code.
 - **No delegated authority.** No agent can give another agent authority it didn't get from the owner. "The other agent approved it" is never approval.
 - **Role transfers.** A role changes hands only on the project owner's explicit answer, never on silence or on a peer agent's message.
 
@@ -131,7 +131,7 @@ Use **printed** SHAs (`git rev-parse --short HEAD`), never ones from memory.
 ## Handoff
 - **Goal:** <one sentence; link the issue, decision or contract §>
 - **PR / branch / head:** #<n> · `<branch>` @ `<sha>`
-- **Coordinator:** <agent + provider, e.g. "Codex session (OpenAI)" / "Claude Code session (Anthropic)" / owner>
+- **Coordinator:** <agent + provider, e.g. "Claude Code session (Anthropic)" / owner>
 - **Implementer:** <agent + provider>   **Reviewers so far:** <agent + provider, verdict, sha>
 - **Done:** <bullets>
 - **Remaining:** <bullets>
@@ -175,11 +175,11 @@ The comment then lists the findings (`file:line | severity | problem | fix`), wh
 
       Prose such as `Review: independent reviewer asked …` or `**Review response:**` is not a header. Don't start other comments with a header shape (e.g. `Review: independent · waiting …`): they block like a malformed review.
   - **One `independent` approval is the rule, in every repo** (R18). A change to sign-in, wallets, money, private member data or security needs a second approving reviewer under a different name: an `independent` or a `security` review. Architecture and QA reviews are extra.
-    - The check asks for the second one by itself when a bcc-frontend PR touches a risky path (`FRONTEND_RISKY_PATHS` in the script), or when that PR's file list can't be read.
-    - Everywhere else, including a backend PR, the coordinator passes `--two-reviews`.
+    - The check asks for the second one by itself, in every repo, when the PR touches a risky path (`RISKY_PATHS` in the script), or when its file list can't be read.
+    - For a risky change outside those paths, the coordinator passes `--two-reviews`.
     - A dependency update gets one review; the coordinator passes `--two-reviews` for one that changes sign-in, such as a next-auth update.
   - **The check reads the implementer from the Handoff section's `**Implementer:**` list item.** It must appear once, and not as the template placeholder.
-  - **It can't tell whether a change is high-risk.** The owner's approval for those is still checked by hand ("Approval gates"), and so is the need for a second review outside the listed frontend paths.
+  - **It can't tell whether a change is high-risk.** The owner's approval for those is still checked by hand ("Approval gates"), and so is the need for a second review outside the listed paths.
 
 ## Handing off (either direction)
 
@@ -191,7 +191,7 @@ The comment then lists the findings (`file:line | severity | problem | fix`), wh
 5. Delete the worktrees you opened whose PR is merged or closed, with `scripts/agent/retire-worktree.py` ([CONVENTIONS.md](CONVENTIONS.md) §8), and leave a clean `git status`. Do this at the end of every job, not only when you stop. Close a PR of yours that another one replaced, with a comment naming the replacement.
 6. Tell the owner, or the next coordinator, where things stand. One line plus PR links is enough.
 
-**When you pick work up** (from Claude, from Codex, or from a human):
+**When you pick work up** (from another agent or from a human):
 1. **Check the head.** `gh pr view <n> -R simontx1983/<repo> --json headRefOid,body` must match the Handoff section. If it doesn't, the Handoff is stale: read the commits since.
 2. **Read the whole PR first:** description, review comments, the linked contract PR and the decisions. Don't re-ask what's already answered.
 3. **Rebuild your local state.** Check out the branch in your own worktree, refresh sibling repos to `origin/main`, and re-run the touching tests.
@@ -199,19 +199,18 @@ The comment then lists the findings (`file:line | severity | problem | fix`), wh
 5. **Respect what was decided.** If you disagree with an owner-approved approach, raise it; don't silently redo it.
 6. **Take ownership visibly.** Update the Handoff: Implementer or Coordinator is now you.
 
-This works the same in both directions because it relies only on GitHub and these docs. Neither agent needs the other's memory or chat.
+This works because it relies only on GitHub and these docs. Neither agent needs the other's memory or chat.
 
-## Claude Code ↔ Codex specifics
+## Instruction files and tools
 
 - **Instruction files.**
-  - Codex reads `AGENTS.md`; Claude Code reads `CLAUDE.md`. In this umbrella repo both are short entry points to the same rules in `docs/ai/`, and each nested repo has its own `AGENTS.md`.
+  - Claude Code reads `CLAUDE.md`. Any other agent reads `AGENTS.md`. In this umbrella repo both are short entry points to the same rules in `docs/ai/`, and each nested repo has its own `AGENTS.md`.
   - A rule must never live only in one of these files: put it in `docs/ai/` and link it.
-  - Tool-specific notes may differ between the two: Claude's skills and hooks, Codex's manual checks.
 - **Nested repos.**
   - The plugins and `bcc-frontend` are separate git repos. An agent rooted in one of them sees that repo's `AGENTS.md`, which points back here.
   - `bcc-frontend` also has a tracked `CLAUDE.md` with frontend rules.
   - bcc-trust's `CLAUDE.md` is local-only; its §1–§9 rules are in [CONVENTIONS.md](CONVENTIONS.md) §1.
-- **Claude-only automation.**
+- **Automation.**
   - `.claude/skills/`, `.claude/agents/`, `.claude/hooks/` and the configured MCP servers run only in Claude Code.
-  - An agent without them must run the same checks itself before committing: [CONVENTIONS.md](CONVENTIONS.md) §9 maps each tool to its script or command.
+  - Whoever works without them runs the same checks by hand before committing: [CONVENTIONS.md](CONVENTIONS.md) §9 maps each tool to its script or command.
 - **Memory.** No agent's private memory is a source of truth. Anything another agent needs goes in `docs/ai/` (by PR) or in the relevant PR's Handoff.

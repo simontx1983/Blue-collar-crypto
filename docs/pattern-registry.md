@@ -145,9 +145,10 @@ should point at exactly one source-of-truth class or method per concept.
   post-on-wall default + hide-birthday-year →
   `BCC\Trust\Core\REST\MyProfilePrefsEndpoint`
   ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/REST/MyProfilePrefsEndpoint.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/REST/MyProfilePrefsEndpoint.php)).
-  Reads/writes through `PeepSoUser::get_profile_accessibility` /
-  `update_peepso_user(['usr_profile_acc'])` — PeepSo's user-search joins
-  on this column.
+  Reads through `PeepSoUser::get_profile_accessibility`, writes that one
+  column through `UserSyncRepository::writeProfileAccess()`. PeepSo's
+  user-search joins on it. Do NOT save a setting with PeepSo's
+  `update_peepso_user()`: it writes the whole row as it was read.
 - **Account changes** (email + password + delete) →
   `BCC\Trust\Core\REST\MyAccountEndpoint`
   ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/REST/MyAccountEndpoint.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/REST/MyAccountEndpoint.php)).
@@ -228,8 +229,7 @@ should point at exactly one source-of-truth class or method per concept.
   not see, and leaves those out of BOTH the count and the page
   (`page_id NOT IN (…)`), so the totals agree; a failed read or more than
   `PageAccess::HIDDEN_LIST_CAP` secret pages fails closed. A page-OWNERSHIP
-  count or owner list (rows of `peepso_page_members` /
-  `peepso_page_categories`) puts
+  count or owner list (rows of `peepso_page_members`) puts
   `PeepSoPageRepository::listablePageSql('pm.pm_page_id')` in its WHERE:
   published and not secret, for every viewer. Never hand-roll a
   `LEFT JOIN … peepso_page_privacy … <> 2`: that form lets a two-row page
@@ -325,6 +325,10 @@ contract, regardless of how many backends back it.
 ## Maps & lookups
 
 - **Card-kind ↔ peepso-page type** → `BCC\Trust\Core\Support\PageTypeMap`
+- **How many pages of a kind a member owns, and who owns one** →
+  `BCC\Core\Repositories\PeepSoPageRepository` (`getOwnedPageTypeCountsForUsers()`,
+  `getUserIdsOwningPagesOfType()`): by the stored `_bcc_page_type`, never by a
+  PeepSo page category
 - **Card-kind → URL prefix** → `BCC\Trust\Core\Support\CardUrlMap`
 - **Rank slug → display label** → `BCC\Trust\Core\Support\RankCatalog`
   (label/description strings live in `bcc-trust/includes/config/ranks.php`;
@@ -728,7 +732,7 @@ The platform is intentionally resilient — fail-closed throttles, fail-open cac
 
   - **`helius_dedup` / 3 events** (2026-05-26; +2 on 2026-07-20) — `replay_skipped`: Helius webhook replay-protection activations. Recorded inside [`HeliusWebhookEndpoint::handle`](../app/public/wp-content/plugins/bcc-trust/app/Domain/Onchain/REST/HeliusWebhookEndpoint.php) every time `HeliusSeenSignaturesRepository::markSeen` returns `false` (signature already seen). `ingest_failed_unmarked`: a delivery's batch ingest threw and its just-marked signatures were unmarked so Helius can redeliver (recovered, no loss). `unmark_failed`: same ingest failure but the unmark was incomplete — the batch is lost and its resend is refused as a replay (P1, manual replay needed). The dedup itself is **working** — the replay was correctly refused — but sustained nonzero activation is operationally interesting:
     - `replay_skipped` — signature was already processed; bumped alongside the existing `bcc_helius_signature_seen_total` wp_options counter (which drives the admin Helius tile). Distinct surface: the admin tile is for operators inspecting Helius volume; `/system/health` is the canonical degradation surface.
-    - **Sustained activation** can be either legitimate (Helius double-sent — appears in their dashboard) or hostile (auth header stolen, attacker replaying known signatures against the always-200 endpoint). Operators discover the second case here.
+    - **Sustained activation** can be either legitimate (Helius double-sent — appears in their dashboard) or hostile (auth header stolen, attacker replaying known signatures against the endpoint). Operators discover the second case here.
 
   - **`cron_dispatch` / 1 event** (2026-05-26) — soft enqueue failures on the trust async surface. `wp_schedule_single_event` returning `false` (or AS returning 0) means the worker never fires. Most post-mutation paths recover via a reconciliation sweep (e.g. `DisputeScheduler::doReconcile`, the recurring graph/recalc/stats sweeps). The two events below are the surfaces where loss is **unrecoverable** without manual replay:
     - ~~`endorsement_fraud_analyzer`~~ — RETIRED 2026-11-24 (simontx1983/bcc-core#187). Its only writer, `EndorsementFraudAnalyzer::schedule`, was removed with the Endorse→Attestation cutover (bcc-trust b4a8c6ae), so the counter could never move. Found by bcc-trust's `DegradationMetricsCoreMapTest`.
@@ -1372,7 +1376,7 @@ work).
 | Short name | FQCN A | FQCN B | Relationship |
 |---|---|---|---|
 | ~~`LockRepository`~~ | ~~`BCC\Trust\Onchain\Repositories\LockRepository`~~ (was a no-op extension-point alias; deleted) | `BCC\PeepSo\Repositories\LockRepository` (advisory-lock primary, `wp_options` UNIQUE-KEY fallback when AdvisoryLock unavailable) | **RESOLVED.** V-02 of the Constitutional Violation Scan. The Onchain alias was deleted; its 7 callers now call `BCC\Core\DB\AdvisoryLock::` (which they were always ultimately calling through the alias). The short name `LockRepository` now belongs solely to peepso-integration. |
-| ~~`PeepSoPageRepository`~~ | `BCC\Core\Repositories\PeepSoPageRepository` (page ownership + categorization; reads `peepso_page_members` + `peepso_page_categories`) | `BCC\PeepSo\Repositories\PeepSoCategoryRepository` (shadow-CPT category-relation reads on `peepso_page_categories` only — *renamed from PeepSoPageRepository*) | **RESOLVED.** V-03 of the Constitutional Violation Scan. peepso-integration's class was renamed to `PeepSoCategoryRepository` to match its single-table responsibility. The short name `PeepSoPageRepository` now belongs solely to bcc-core. No autocomplete collision remains. |
+| ~~`PeepSoPageRepository`~~ | `BCC\Core\Repositories\PeepSoPageRepository` (page ownership per kind of page; reads `peepso_page_members` and the page's stored `_bcc_page_type`) | `BCC\PeepSo\Repositories\PeepSoCategoryRepository` (shadow-CPT category-relation reads on `peepso_page_categories` only — *renamed from PeepSoPageRepository*) | **RESOLVED.** V-03 of the Constitutional Violation Scan. peepso-integration's class was renamed to `PeepSoCategoryRepository` to match its single-table responsibility. The short name `PeepSoPageRepository` now belongs solely to bcc-core. No autocomplete collision remains. |
 | ~~`CircuitBreaker`~~ | `BCC\Trust\Core\Support\CircuitBreaker` (transient-backed, named-key, generic external dependencies — keeps the short name) | `BCC\Trust\Onchain\Support\OnchainCircuitBreaker` (`wp_cache`-backed with transient fallback, per-chain int-keyed, 6h TTL, HALF-OPEN probe-lock state machine, atomic DB counter, stale-chain detection, rate-limited corruption logging — *renamed from CircuitBreaker*) | **RESOLVED.** V-04 of the Constitutional Violation Scan. The Onchain class was renamed to `OnchainCircuitBreaker` to remove the autocomplete trap. The two breakers stay separate by design — they are NOT API-compatible (Core: string-keyed `allow/recordSuccess/recordFailure`; Onchain: int-keyed `isOpen/recordSuccess/recordFailure/releaseProbe/getAllStatus/getStaleChains`) and Onchain's hardening must NOT be ported into Core's HTTP-endpoint path. |
 
 ## REST namespace file-pattern rule
@@ -1448,7 +1452,7 @@ isLoading, error}`-compatible (a superset is fine):
 
 1. **`useQuery` wrappers** — return the React Query result unchanged
    (e.g., [useFeed.ts](../bcc-frontend/src/hooks/useFeed.ts) returns
-   `useInfiniteQuery(...)` directly; [useEndorse.ts](../bcc-frontend/src/hooks/useEndorse.ts)
+   `useInfiniteQuery(...)` directly; [useAttestations.ts](../bcc-frontend/src/hooks/useAttestations.ts)
    returns `useMutation(...)` directly). 47 of 50 hooks.
 2. **Composed multi-mutation results** — explicitly typed return
    objects that bundle React Query mutations with browser-API state
@@ -1468,7 +1472,7 @@ isLoading, error}`-compatible (a superset is fine):
 | Feed / Posts | `useFeed`, `useGroupFeed`, `useCreatePost`, `useReactions`, `useComments`, `useHighlights`, `useReportContent`, `useSetPhotoAlt`, `useUserActivity` |
 | Watching | `useWatching`, `useWatch` (legacy `useBinder`, `useBinderPull` retired 2026-05-13) |
 | Communities / Groups | `useGroup`, `useGroupMembers`, `useMyGroups`, `useHolderGroups`, `useHallsPrimary` |
-| Disputes / Endorsements | `useDisputes`, `useEndorse` |
+| Disputes / Attestations | `useDisputes`, `useCastAttestation`, `useRevokeAttestation` |
 | Messaging | `useConversations`, `useConversation`, `useStartConversation`, `useReplyInConversation`, `useMarkConversationRead`, `useUnreadMessageCount` |
 | Notifications / Push | `useNotifications`, `useNotificationPrefs`, `usePushSubscription` |
 | Onboarding / Discovery | `useOnboardingSuggestions`, `useCompleteOnboarding`, `useDirectory`, `useMembers`, `useMentionSearch`, `useGlobalSearch` |
@@ -1494,7 +1498,6 @@ isLoading, error}`-compatible (a superset is fine):
 | Creator / NFT | 4 | `CreatorGallery`, `NftPieceDetail`, `NftPickerModal`, `NftShowcaseSettings`. |
 | Directory | 2 | `DirectoryGrid`, `DirectoryFilters`. |
 | Disputes | 5 | `DisputeCallout`, `DisputeDetail`, `DisputesRoom`, `MyDisputesList`, `OpenDisputeModal`. (`PanelQueue`, `PanelVoteModal` retired with the §D5 panel — Rank Phase 6.) |
-| Endorse | 1 | `EndorseButton`. |
 | Entity | 3 | `EntityProfile`, `ChainTabs`, `LockedStreamPanel`. |
 | Feed | 7 | `FeedView`, `FeedItemCard`, `FeedTabs`, `CommentDrawer`, `HighlightStrip`, `ReactionRail`, `ReportButton`. |
 | Groups | 11 | `GroupActionButton`, `GroupAboutPanel`, `GroupCard`, `GroupDetailShell`, `GroupFeedSection`, `GroupGatedNotice`, `GroupMembersStrip`, `GroupMembershipStrip`, `GroupTabs`, `HeatBadge`, `VerificationBadge`. |
@@ -1504,7 +1507,7 @@ isLoading, error}`-compatible (a superset is fine):
 | Messages | 4 | `ConversationList`, `MessageComposer`, `MessagesBadge`, `ThreadView`. |
 | Notifications | 1 | `NotificationBell`. |
 | Onboarding | 1 | `OnboardingWizard`. |
-| Profile | 12 | `LivingHeader`, `LiveShift`, `ShiftLog`, `MemberHeroCard`, `MemberIdentity`, `MemberBio`, `ProfileTabs`, `RankChip`, `SectionHead`, `StatsStrip`, `BlockToggle`, `GoodStandingRibbon` + 5 panels under `panels/` (`ActivityPanel`, `ComingSoonPanel`, `DisputesPanel`, `GroupsPanel`, `ReviewsPanel`). |
+| Profile | 11 | `LivingHeader`, `LiveShift`, `ShiftLog`, `MemberHeroCard`, `MemberIdentity`, `MemberBio`, `ProfileTabs`, `RankChip`, `SectionHead`, `StatsStrip`, `GoodStandingRibbon` + 5 panels under `panels/` (`ActivityPanel`, `ComingSoonPanel`, `DisputesPanel`, `GroupsPanel`, `ReviewsPanel`). |
 | Review | 1 | `ReviewCallout`. |
 | Search | 1 | `GlobalSearch`. |
 | Settings | 13 | `SettingsNav`, `BlocksList`, `CommunitiesList`, `ConnectionsSection`, `IdentitySettingsForm`, `MessagesPrefsForm`, `NotificationPrefsForm`, `PrivacySettingsForm`, `WalletsSection` + 4 under `settings/profile/` (`AccountSection`, `ProfileFieldsList`, `ProfileHero`, `ProfilePrefsSection`). |
@@ -1525,28 +1528,45 @@ If a future feature lands a hook returning a non-canonical shape, an
 component, those become Phase D follow-ups at that point — but none
 exist today.
 
-## NextAuth token-refresh path (V-30 §5.6 verification — 2026-05-09)
+## NextAuth token-refresh path: a sign-in renews itself while in use
 
-The `bcc-frontend/src/lib/auth.ts` `jwt` callback at
-[auth.ts:196–207](../bcc-frontend/src/lib/auth.ts) is the
-authoritative refresh path. There is no auto-refresh — the strategy is
-**fail-fast on expiry**:
+The BCC bearer lives seven days, and the server exchanges it until 24 hours
+after its end (`JwtToken::REFRESH_GRACE_SECONDS`). The website renews it on
+its own, so a member who uses the site stays signed in.
 
-1. On every NextAuth session check, the `jwt` callback fires.
-2. If `Date.now() >= token.bccTokenExpiresAt`, `token.bccToken` is
-   blanked (set to `""`).
-3. `bccFetchAsClient` consumes `session.bccToken`; an empty token
-   means subsequent fetches send unauth'd.
-4. Protected endpoints `401` with a typed `BccApiError`; route
-   boundaries / auth-gated layouts redirect the user back to `/login`
-   (which initiates a fresh NextAuth credential flow).
+**How the sign-in stands** is decided on our server, on every session read
+(`signInStanding()` in `bcc-frontend/src/lib/auth.ts`), and sent along as
+`session.bccSignIn`:
 
-Implications for stabilization: this is **structurally sound**. Adding
-a silent-refresh path would re-introduce the security tradeoff of
-holding refresh tokens client-side, which the current architecture
-deliberately avoids (the BCC bearer JWT lives only inside the
-NextAuth-signed session JWT — not in localStorage). Stabilization Plan
-§5.6 is **closed**: no monitoring action remains.
+| `bccSignIn` | When | What the browser does |
+|---|---|---|
+| `live` | younger than a day | uses the token |
+| `renew-soon` | a day old or more | uses it, and renews it in the background |
+| `renew-now` | ended less than 24 hours ago | renews first, then sends the call |
+| `over` | later than that, or no token | ends the session with a notice (not on sign-in pages or pages opened from an email) |
+
+In `renew-now` and `over`, `session.bccToken` is empty. An ended token that
+can still be renewed is in `session.bccEndedToken`; it goes to the renewal
+and the sign-out, never to another route.
+
+**Canonical pieces. Reuse them; don't read the token or call the renewal in
+a new way:**
+- `bearerForRequest()` (`lib/api/client.ts`): the one place where a browser
+  call gets its token. All three API clients use it. It throws rather than
+  send a member's call as a guest's.
+- `renewOnce()` (`lib/auth/sign-in-renewal.ts`): one renewal for all calls
+  and tabs, with pauses after a try without an answer.
+- `withSessionLock()` (`lib/auth/session-lock.ts`): whoever writes the
+  session on purpose takes this lock first. It is not reentrant. Across tabs
+  it works where the browser has Web Locks, else within one tab.
+- `updateSessionBearer()` (`lib/auth/session-update.ts`): puts a new token in
+  the session (renewal, new password, email change, removing a wallet).
+
+**No answer is not a refusal.** Offline, 429 and server faults never sign
+anybody out; only a definite refusal, or `over`, does.
+
+There is still no separate refresh token: the bearer itself is exchanged. It
+stays inside the NextAuth session, never in localStorage.
 
 ## Phase B inventory addendum (V-18 / V-25 / V-27 — 2026-05-09)
 
