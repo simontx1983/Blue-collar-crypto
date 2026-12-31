@@ -199,6 +199,11 @@ should point at exactly one source-of-truth class or method per concept.
   ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CardViewService.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CardViewService.php))
 - **Permission shape** (`{allowed, unlock_hint, reason_code}`) →
   `CardViewService::allow()` / `CardViewService::deny()` (same file)
+- **Words kept for staff in a handle or display name** →
+  `BCC\Trust\Core\Support\ReservedWords`: `inHandle()` through
+  `HandleService::validate()`, `inName()` through
+  `AuthSupport::sanitizePublicDisplayName()` and `PATCH /me/profile`.
+  ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Support/ReservedWords.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Support/ReservedWords.php))
 - **List-hydration batch prefetch (member cards)** →
   `BCC\Trust\Core\Support\MemberSummaryPrefetcher::primeFor($userIds)` —
   keyed bundle consumed by `UserViewService::getSummary(..., $prefetched)`
