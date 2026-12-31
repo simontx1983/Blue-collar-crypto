@@ -105,7 +105,7 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_trust_finding_decisions | 0 | Append-only decision history per finding (Rank Phase 8, §15.5; issued + upheld/reduced/reversed/remanded rows; no update, no delete — original penalty snapshot survives in the issued row) | TableRegistry::findingDecisions / schema-finding-decisions.php / FindingDecisionsRepository | Active |
 | wp_bcc_trust_helpful_marks | 0 | Deliberate "Mark helpful" endorsements on posts/comments (Rank helping emitters, 2026-08-04; §9.2 credible-Helpful-mark route — a credible marker credits the content author's `helping` evidence; UNIQUE(act_id,user_id) = one mark per person per act; distinct from cosmetic reactions/stoke) | TableRegistry::helpfulMarks / schema-helpful-marks.php / HelpfulMarkRepository | Active |
 | wp_bcc_trust_attestations | 9 | §J attestation layer (Vouch / Back); successor to the retired endorsements table | TableRegistry::trustAttestations / schema-trust-attestations.php | Active |
-| wp_bcc_attestor_reliability_cache | 4 | Nightly recompute cache of AttestationOutcomeClassifier per attestor (PK user_id); cron owns writes, reads fall back to live compute | TableRegistry::attestorReliabilityCache / schema-attestor-reliability-cache.php | Active |
+| wp_bcc_attestor_reliability_cache | 4 | Nightly recompute cache of AttestationOutcomeClassifier per attestor (PK user_id); cron saves rows, account deletion deletes the account's row, reads fall back to live compute | TableRegistry::attestorReliabilityCache / schema-attestor-reliability-cache.php | Active |
 | wp_bcc_trust_stokes | 7 | One row per (act_id,user_id) stoke; feeds feed heat_stage + public stoke_count (never scores) | TableRegistry::stokes / schema-stokes.php | Active |
 | wp_bcc_trust_activity | 571 | Recent trust-action activity log (rate-limit + fraud signal) | TableRegistry::activity | Active |
 | wp_bcc_trust_activity_archive | 115 | Aged-out rows from trust_activity | TableRegistry::activityArchive | Active |
@@ -467,7 +467,7 @@ the user), `transfer_out` (the user transferred ownership away) —
 `create`). Every event (re)arms the actor's 30-day GLOBAL custody
 cooldown, which the CapabilityResolver reads **live** as
 `MAX(created_at)` per user
-(`CommunityOwnershipLogRepository::lastCustodyEventAt`) — nothing is
+(`CommunityOwnershipLogRepository::lastCustodyEventAtOrFail`) — nothing is
 materialized, and rows are NEVER updated or deleted. Currently-owned
 group counts (the per-rank caps 2/5/10) are read **live from the
 PeepSo owner rows** (`PeepSoGroupRepository::countOwnedUserGroups`),
@@ -744,7 +744,7 @@ One row per (act_id, user_id) stoke (`schema-stokes.php`, `TableRegistry::stokes
 - Indexes: PRIMARY (id) [uq]; uq_act_user (act_id,user_id) [uq]; idx_act_id (act_id); idx_last_stoked_at (last_stoked_at)
 
 #### wp_bcc_attestor_reliability_cache
-§J.3.2 per-attestor memoization of `AttestationOutcomeClassifier::classifyForAttestor` (`schema-attestor-reliability-cache.php`, `TableRegistry::attestorReliabilityCache`). This is a RECOMPUTE CACHE, not a source of truth. The daily `bcc_attestor_reliability_sweep` cron owns every write. Readers (`/me/reliability`, `ReliabilityStandingComputer`) fall back to a live compute on a miss and never write.
+§J.3.2 per-attestor memoization of `AttestationOutcomeClassifier::classifyForAttestor` (`schema-attestor-reliability-cache.php`, `TableRegistry::attestorReliabilityCache`). This is a RECOMPUTE CACHE, not a source of truth. The daily `bcc_attestor_reliability_sweep` cron saves every row; deleting an account deletes its row. Readers (`/me/reliability`, `ReliabilityStandingComputer`) fall back to a live compute on a miss and never write.
 - user_id · bigint unsigned · NO · PK — the attestor
 - operator_reliability / consensus_reliability / early_read_accuracy · decimal(4,3) · NO — the two §J.3.2.1 sub-tracks (`consensus_reliability`, `early_read_accuracy`) stay at their defaults until Slice 4 populates them
 - reliability_standing · varchar(20) · NO — default `newly_active`

@@ -191,6 +191,19 @@ To run a repair on prod:
 
 If you see `BCC_REPAIR_ENABLED` accidentally left on prod overnight, treat as a P1 — remove and confirm with the other engineer what was run.
 
+### §8a — Finishing the deletion of an account
+
+When the database fails while an account is being deleted, its vouches can stay behind and keep counting. The log then says `user-delete attestation purge skipped` or `purge failed`. Nothing finishes this by itself:
+
+| Step | Action |
+|---|---|
+| 1 | `wp bcc-trust attestations prune-orphans`: a dry run. It prints how many accounts and rows are left, and a token. |
+| 2 | Get the owner's yes for the deletion. |
+| 3 | Run the command it printed, with `--apply`, the token and an administrator's id. |
+| 4 | Run the dry run again. It should find nothing. |
+
+The log line `user-delete reliability row was not deleted` needs no action: the nightly job sets that row to zero, and then it holds no figures.
+
 ---
 
 ## §9 — A key, or a copy of the database, suspected compromised
