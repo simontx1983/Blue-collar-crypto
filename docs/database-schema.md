@@ -17,7 +17,7 @@
 > inventory now matches code-declared == live. Row counts below remain the 2026-06-25
 > snapshot unless noted.
 
-Prefix: `wp_`. Engine: InnoDB. **65** `wp_bcc_*` tables live — all active; no orphans.
+Prefix: `wp_`. Engine: InnoDB. **66** `wp_bcc_*` tables live — all active; no orphans.
 (Recounted 2026-08-04: the prior "48" was the 2026-07-23 reconcile snapshot and had
 gone stale as Rank Phases 1–5, validator messaging, and search analytics appended
 rows without bumping it. Rank Phase 6 itself is a net-zero swap —
@@ -33,8 +33,9 @@ Rank helping emitters (2026-08-04) added `wp_bcc_trust_helpful_marks`,
 messages (2026-12-24) added `wp_bcc_no_more_messages`, 62 → 63. The
 feedback form (2026-12-28) added `wp_bcc_feedback`, 63 → 64. The
 credit history of Solana vote accounts (2026-12-30) added
-`wp_bcc_onchain_solana_votes`, 64 → 65. The
-inventory below holds 64 Active rows + 1 RETIRED marker (`wp_bcc_user_ranks`).)
+`wp_bcc_onchain_solana_votes`, 64 → 65. The former addresses of
+validators (2026-12-31) added `wp_bcc_onchain_former_addresses`, 65 → 66. The
+inventory below holds 65 Active rows + 1 RETIRED marker (`wp_bcc_user_ranks`).)
 
 Row counts are exact (`SELECT COUNT(*)`) for orphan candidates and ambiguous
 tables; the rest are the InnoDB `information_schema` estimate (≈), adequate for a
@@ -161,6 +162,7 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_onchain_collection_pieces | 0 | Individual NFT pieces within a collection (TTL) | schema-collection-pieces.php | Active |
 | wp_bcc_onchain_validators | 3060 | Validator registry + enrichment (Cosmos/etc.) | schema-validators.php | Active |
 | wp_bcc_onchain_solana_votes | 0 | Per Solana validator: the last finished epoch and credit total seen on its vote account, and its open case if there is one | schema-solana-votes.php / SolanaVoteRepository | Active |
+| wp_bcc_onchain_former_addresses | 0 | The operator addresses a stored validator had before | schema-former-addresses.php / FormerAddressRepository | Active |
 | wp_bcc_onchain_delegations | 0 | Per-wallet validator delegations (TTL) | schema-delegations.php | Active |
 | wp_bcc_validator_msg_activation | 0 | Validator-messaging first-activation record (one row per validator page; the pre-claim backlog belongs to the first verified operator claim) | schema-validator-msg-activation.php | Active |
 | wp_bcc_validator_msg_queue | 0 | Validator-messaging pre-claim message queue (messages to a not-yet-claimed validator; delivered to the first verified operator on claim) | schema-validator-msg-queue.php | Active |
@@ -2654,11 +2656,20 @@ One row per Solana validator: what proves that its vote account is still the sam
 - vote_account · varchar(64) · YES — whose history this is
 - epoch / credits · bigint unsigned · YES — the last finished epoch seen and the credit total at its end
 - case_kind · varchar(20) · YES — `new_identity`, `identity_taken`, `history`, `other_vote`, `names_many`, `no_vote`; NULL without an open case
-- case_state · varchar(12) · YES · K — `waiting` (staff decide; its figures go on), `suspected` (two services are asked), `held` (it takes nothing)
+- case_state · varchar(12) · YES · K — `waiting` (its figures go on; the index run gives a proven `new_identity` its address, everything else is for staff), `suspected` (two services are asked), `held` (it takes nothing)
 - seen_identity / seen_vote · varchar(64) · YES — what the validator list showed for the case
 - case_since(K) / unclear_since / checked_at · datetime · YES — UTC
 - keep_name · tinyint(1) · NO — the stored name stays until the new identity publishes one
 - Indexes: PRIMARY (validator_id) [uq]; idx_case (case_state,case_since)
+
+#### wp_bcc_onchain_former_addresses
+One row for each time a stored validator got a new operator address: the address it had until then. The present one is in `wp_bcc_onchain_validators` only. Written in the transaction that changes the address (`SolanaIdentityChange`), and kept for good. Public chain data only.
+- validator_id · bigint unsigned · NO · PK — `wp_bcc_onchain_validators.id`
+- address · varchar(128) · NO · PK, K
+- changed_at · datetime · NO · PK — UTC
+- chain_id · bigint unsigned · NO · K
+- changed_by · varchar(8) · NO — `staff` (the button) or `run` (the validator index)
+- Indexes: PRIMARY (validator_id,address,changed_at) [uq]; idx_chain_address (chain_id,address)
 
 #### wp_bcc_onchain_delegations
 Per-wallet validator delegations (TTL).
