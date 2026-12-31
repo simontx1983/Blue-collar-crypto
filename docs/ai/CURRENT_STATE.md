@@ -1,8 +1,6 @@
 # Current state
 
-**Snapshot: 2026-12-31, about 16:00 UTC.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
-
-> **DRAFT for the handoff on 1 January 2027.** Places marked **[GAP]** are filled right before it is merged, and again when the combined candidate stands on staging.
+**Snapshot: 2026-12-31, about 21:00 UTC.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 **Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes". Two exceptions (owner): the Articles page (2026-12-22, [DECISIONS.md](DECISIONS.md) P26), and the staff tools in the app (2026-12-23, A20, P29, P30).
 
@@ -18,7 +16,7 @@
 
 ## Who coordinates
 
-One coordinator ("Leader agent", Claude Code) holds every open workstream until the handoff: site speed, security, plugin releases, Articles, disputes and the platform audit. **[GAP: the new coordinator, and when they took over.]** After that, record a change of hands here ([HANDOFF.md](HANDOFF.md) "Roles").
+One coordinator ("Leader agent", Claude Code) holds every open workstream until the handoff: site speed, security, plugin releases, Articles, disputes and the platform audit. The current coordinator stays until the handoff is done. The project owner names the next one. After that, record a change of hands here ([HANDOFF.md](HANDOFF.md) "Roles").
 
 | Job | Does |
 |---|---|
@@ -37,15 +35,15 @@ Role definitions: [ENGINEERING_TEAM.md](ENGINEERING_TEAM.md). Nobody merges, dep
 
 ## Where `main` is
 
-Source tips, not deployment records. The API contract is at v1.386.
+Source tips, not deployment records. The API contract is at v1.390.
 
 | Repo | main tip |
 |---|---|
-| umbrella | `2802ffcb` **[GAP: tip at the merge of this page]** |
+| umbrella | `24a3ac7f`, before this page |
 | bcc-core | `262558e5` |
 | bcc-search | `dfd70377` |
-| bcc-trust | `ba86c193` **[GAP: tip at the merge of this page]** |
-| bcc-frontend | `303bb66f` **[GAP: tip at the merge of this page]** |
+| bcc-trust | `c4b4f2d9` |
+| bcc-frontend | `677cdc2f` |
 
 - **Website:** a merge to `main` goes live at once, so its `main` is what visitors see.
 - **Plugins:** a merge reaches staging only. **What is in production, and what is merged but not released yet, is deliberately not recorded in this public repo.** It is in the handoff notes; ask ops. The release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
@@ -72,9 +70,9 @@ bcc-core, bcc-trust and bcc-search land one at a time, a group counting as one. 
 
 | Step | What | State |
 |---|---|---|
-| 1 | trust#1292 with umbrella#731 ("admin" and "support" are kept for staff), alone | approved; its website part, FE#897, is merged |
-| 2 | The combined candidate: 39 approved PRs (bcc-trust 26, bcc-core 12, bcc-search 1), one landing per plugin and one joined contract PR. Full tests on the joined code, two reviews, a day on staging | **[GAP: stands on staging since …; asked for production on …]** |
-| 3 | trust#1281 with umbrella#729 (a Solana validator is recognised by its vote account), alone and with a release of its own | approved; FE#895 must be live first |
+| 1 | trust#1292 with umbrella#731 ("admin" and "support" are kept for staff), alone | merged on 31 December, with its website part, FE#897 |
+| 2 | The combined candidate: approved PRs of bcc-trust, bcc-core and bcc-search, one landing per plugin and one joined contract PR. Full tests on the joined code, two reviews, a day on staging | It is tried on staging first. There is no production date; that needs the project owner's approval |
+| 3 | trust#1281 with umbrella#729 (a Solana validator is recognised by its vote account), alone and with a release of its own | approved; FE#895, which had to go first, is live |
 | 4 | A second group: the communities and Halls row, then what is left of the smaller groups | needs the owner's word, or goes in groups by area |
 | 5 | The PRs that need the newest `main` merged in after step 4 | see the table below |
 | 6 | Critical PRs, one by one | each with the owner's yes |
@@ -92,7 +90,6 @@ Contract PRs go in right after the plugin change they describe.
 
 | Group | PRs | Waits for |
 |---|---|---|
-| A disconnected X or GitHub account can go to another member; the recent line on an empty feed; the name a validator is shown under | trust#1268, #1290; umbrella#670, #724, #730 | next in the line **[GAP: merged]** |
 | Communities and Halls: reads that failed say so, one visibility rule, names and texts | core#251, #257, #260, #261, #263, #268, #277; trust#1126, #1127, #1131, #1154, #1157, #1164, #1183, #1221; umbrella#633, #634, #638, #649 | core#251, #257, #277 and trust#1127 are in the candidate. trust#1154 owes a repair; core#260, #261, #263 and #268 go live only together with it |
 | A community opens by every address it can have | trust#1253; search#71; umbrella#712; FE#844 | search#71 is in the candidate; trust#1253 waits for the row above |
 | A delegator group's owner follows the page | core#278; trust#1223; umbrella#692 | changes requested on trust#1223 |
@@ -101,7 +98,7 @@ Contract PRs go in right after the plugin change they describe.
 | Disputes: members vote, staff confirm ([DECISIONS.md](DECISIONS.md) T11) | trust#1106 to #1109, #1128, #1130, #1132, #1146 to #1148, #1155, #1162; umbrella#618 to #620, #635, #637, #644, #645, #650, #655; FE#718, #742, #743, #759 | the reviews row and the scores row; one stack, trust#1162 holds the others |
 | After the disputes: no vouch for an own page, "Well regarded" | trust#1139, #1163; umbrella#640, #656 | trust#1162 |
 | Comments: helpful marks, reports, hiding, deleting by staff | trust#1137, #1141, #1149, #1150; umbrella#639, #646, #647 | #1137 and #1141 in the candidate; #1149 owes a test repair, #1150 follows it |
-| What others see of a member | trust#1092, #1100, #1129; umbrella#610, #612, #636 | #1100 and #1129 are in the candidate; #1092 needs a fresh run |
+| What others see of a member | trust#1092, #1100, #1129; umbrella#610, #612, #636 | #1129 is in the candidate; #1100 has a repair to review; #1092 needs a fresh run |
 | Account and refusals: a reason for each | trust#1166, #1226, #1265; umbrella#657, #693, #720 | in the candidate; umbrella#720 also holds #709 and #713 |
 | Messages | core#245, #284, #287; trust#1194; umbrella#669 | in the candidate, except core#287 |
 | A post on another member's profile | core#259 | a doubled test helper has to go first |
@@ -119,8 +116,7 @@ One to close once trust#1252 is merged, with the owner's yes: trust#1142 with um
 
 | PRs | What | Waits for |
 |---|---|---|
-| FE#888, #895, #856, #886, #900 | "Pages you run" note; the way by hand for a claim; editing and archiving an announcement; "Read more" on introductions; 39 Solana introductions | their turn **[GAP: which are live]** |
-| FE#899 | Four guides on crypto wallets | the last fact check, one review |
+| FE#886, #901, #904 | "Read more" on introductions; the light design shows from the first moment; 38 more Solana introductions | their turn |
 | FE#852 | Report and Block in a conversation | a try with two test accounts |
 | FE#820, #821, #835 | Polkadot accounts and one time limit for wallet requests | the owner's go-live |
 | FE#749 | A page to stop messages | the owner's go-live |
@@ -171,24 +167,24 @@ Source changes only; a selection. For the plugins, merged does not mean live.
 |---|---|---|
 | Articles | The whole article on its own page; a draft is kept while you type; at most 5 new articles a day; Post or Article is chosen at the top; footnotes keep to their article | trust#1111, #1119; FE#679, #685, #746, #795, #853, #884; umbrella#622 |
 | Mentions | "Deleted member" where the account is gone; a mention carries the handle | trust#1112, #1114; FE#728, #735; umbrella#623, #625 |
-| Feed and posts | A view counts only for a reader who may see the post; Following can take the posts of watched pages; photo posts follow the default audience; captions and posts keep what was typed; a text sent again carries the same mark | core#256, #275, #286; trust#1115, #1124, #1282; FE#730, #750, #776, #828, #872; umbrella#626, #631 |
+| Feed and posts | A view counts only for a reader who may see the post; Following can take the posts of watched pages; photo posts follow the default audience; captions and posts keep what was typed; a text sent again carries the same mark; the recent line on an empty feed follows the viewer rules | core#256, #275, #286; trust#1115, #1124, #1282, #1290; FE#730, #750, #776, #828, #872; umbrella#626, #631, #730 |
 | Messages | A message reads as it was typed; a member's profile opens from a conversation; the list follows the badge | trust#1278; FE#803, #825, #827, #843; umbrella#727 |
 | Notifications | A bell opens what it is about and keeps its whole sentence; announcement text comes back as typed | trust#1097, #1125, #1218, #1258; FE#796; umbrella#611, #632, #687, #717 |
-| Profiles | Watch, Vouch and Back in view, the rest in a menu, About as a tab; the bio has a switch of its own; a chosen name and a removed picture show at once | trust#1187, #1241, #1262; FE#748, #802, #812, #819, #840, #857; umbrella#703, #719 |
-| Validator pages | A page shows its own picture and link; its verified operator decides about the picture; reviews once it is claimed; every validator gets a page; an About tab | trust#1152, #1195, #1198, #1201, #1207, #1212; FE#777, #804, #875, #880; umbrella#673, #676, #679, #682 |
+| Profiles | Watch, Vouch and Back in view, the rest in a menu, About as a tab; the bio has a switch of its own; a chosen name and a removed picture show at once; the note at "Pages you run" says what the switch does to posts | trust#1187, #1241, #1262; FE#748, #802, #812, #819, #840, #857, #888; umbrella#703, #719 |
+| Validator pages | A page shows its own picture and link; its verified operator decides about the picture; reviews once it is claimed; every validator gets a page; an About tab; an operator can edit and archive an announcement; a claim offers the way by hand when the check on the chain keeps failing | trust#1152, #1195, #1198, #1201, #1207, #1212; FE#777, #804, #875, #880, #856, #895; umbrella#673, #676, #679, #682, #670 |
 | Watching and bonus | Watching a page is only the page; the on-chain bonus is on every page a member owns ([DECISIONS.md](DECISIONS.md) W22) | trust#1180, #1199, #1220; umbrella#662, #675, #681, #689 |
 | Validator teams | A team ends with its last owner | trust#1205; umbrella#678 |
 | Communities | Staff can appoint an owner for a community that has none; a refused join says why; what could not be read says "try again" | core#249; trust#1267; FE#681, #744, #794, #858, #865; umbrella#722 |
-| Introductions and guides | Introductions on validator, NFT collection and Hall pages; the guide "What is staking?" | FE#766, #771, #773, #792, #793, #798, #799, #801, #805, #811, #814, #816, #829, #874, #878, #893, #894, #896, #898 |
-| Account | A member reads their own email address in Settings; the last sign-up step names what is taken; clearer sign-in messages; a goodbye after deleting an account | trust#1251, #1257; FE#823, #826, #838, #860, #863, #864, #870, #879, #883, #887; umbrella#710, #714 |
+| Introductions and guides | Introductions on validator, NFT collection and Hall pages; the guide "What is staking?"; four guides on crypto wallets | FE#766, #771, #773, #792, #793, #798, #799, #801, #805, #811, #814, #816, #829, #874, #878, #893, #894, #896, #898, #899, #900 |
+| Account | A member reads their own email address in Settings; the last sign-up step names what is taken; clearer sign-in messages; a goodbye after deleting an account; a disconnected X or GitHub account can go to another member; "admin" and "support" are kept for staff; a change is only sent while the shown member is still signed in | trust#1251, #1257, #1268, #1292; FE#823, #826, #838, #860, #863, #864, #870, #879, #883, #887, #897, #902; umbrella#710, #714, #724, #731 |
 | Suspended members | Every form says why; own privacy settings stay open | trust#1185; FE#768, #797; umbrella#664 |
 | Feedback | A place to tell the team what works and what doesn't | trust#1242, #1243; FE#831; umbrella#704, #705 |
 | Staff screens | Simpler Users screen; report filters as menus; several NFT collections added from one list | trust#1176, #1178; FE#734, #741, #817, #839 |
-| Search | The member search finds every name; fewer requests while someone types | search#63, #65, #69; FE#739, #785; umbrella#697 |
+| Search | The member search finds every name; fewer requests while someone types; the statistics keep only short, ordinary words; a failed read is recorded without the search text | search#63, #65, #69, #72, #73; FE#739, #785; umbrella#697 |
 | Look and access | Readable words on the accent colour and in small text; the keyboard keeps its place; what has focus is never hidden | FE#757, #758, #780, #841, #842, #866, #890, #892 |
 | Speed | One read behind a page and its title; requests for one address at the same moment share one read; a guest's right column comes with the page | FE#733, #745, #813, #818, #824, #869, #885, #889 |
 | Badges | The badge answer also carries a celebration that hasn't been shown yet | trust#1171; umbrella#659 |
-| Tests and tooling | PHP 8.5 and a faster test database in bcc-trust's CI; the plugins' tests on every bcc-core PR | core#285; trust#1184, #1191, #1225, #1279, #1283, #1289; umbrella#671, #674, #700, #716, #725, #728, #732, #733 |
+| Tests and tooling | PHP 8.5 and a faster test database in bcc-trust's CI; the plugins' tests on every bcc-core PR | core#285; trust#1184, #1191, #1225, #1279, #1283, #1289, #1293; umbrella#671, #674, #700, #716, #725, #728, #732, #733 |
 
 **Earlier:** the tables for 15 to 24 December are in [the page as it stood on 24 December](https://github.com/simontx1983/Blue-collar-crypto/blob/2802ffcbe5cc4c472e771f11494fa5eaaf66315f/docs/ai/CURRENT_STATE.md). For everything else, see the merged PRs in each repo (`gh pr list --state merged`) and the contract changelog.
 
