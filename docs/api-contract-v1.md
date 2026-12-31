@@ -10462,11 +10462,11 @@ type AdminValidatorOwner = AdminOwnerSummary & {
 #### `POST /bcc/v1/admin/validator-pages/:pageId/relationships`
 
 - **JSON body:** `{ user_id: number, role: "owner", verification_method: "website" | "keybase" | "manual", evidence_note: string, evidence_ref: string, owner_yes?: string, step_up_id: string, code: string }`.
-- `owner_yes` *(v1.NEXT, optional)*: plain UTF-8 text of at most **1000** characters, saying when and how the owner of BCC said yes. It is needed only while claiming is on hold for this page and the administrator linking is the one who set the hold; without it that link is refused as `409 bcc_conflict` with `reason: "second_person_needed"`. `GET …/claim-hold` says beforehand, as `link_needs_yes`.
+- `owner_yes` *(v1.NEXT, optional)*: plain UTF-8 text of at most **1000** characters, saying when and how the owner of BCC said yes. It is needed only where `GET …/claim-hold` answers `link_needs_yes: true` for the administrator linking; without it that link is refused as `409 bcc_conflict` with `reason: "second_person_needed"`.
 - `evidence_note` and `evidence_ref` are required, nonblank UTF-8 strings, at most **2000** and **500** characters respectively. The reference requires an HTTP(S) scheme and a nonempty host. Values are preserved as text. The form's `verification_method` names evidence, not the stored verification method.
 - `code` is six decimal digits, kept as a string. The existing code service counts checks, caps attempts at five and consumes the correctly bound grant in the write transaction. Its locked relationship service remains authoritative for target eligibility, existing owners, proof protection and concurrency.
 - Manual linking applies to an unowned page. It does not replace an existing owner. A proof owner or an unknown verification method cannot be removed by this API.
-- **Response 201:** `{ link_id: number, owner: AdminValidatorOwner }`, with the saved canonical claim ID and a re-read owner projection.
+- **Response 201:** `{ link_id: number, owner: AdminValidatorOwner, mail_sent?: boolean }`, with the saved canonical claim ID and a re-read owner projection. `mail_sent` *(v1.NEXT)* is there only while a claiming hold matters for this page: the administrators are mailed about the link, and `false` means that none of those mails was accepted. The link stands either way.
 - **Mapping:** `AdminValidatorWriteEndpoint::link` → `ValidatorRelationshipService::linkOwnerByStaff`; existing audit, relationship log and post-commit alignment/notification behavior is reused.
 
 #### `POST /bcc/v1/admin/validator-pages/:pageId/relationships/:linkId/revoke`
@@ -10518,14 +10518,14 @@ type AdminClaimHold = {
   page: { page_id: number; title: string; chain: AdminValidatorChain };
   set_by: AdminUserRef | null; set_at: string;
   source: string; source_host: string;
-  named_address: string; note: string;
+  named_address: string; note: string; owner_yes: string;
   last_try: { at: string; user: AdminUserRef | null } | null;
 };
 type AdminClaimHoldState = {
   page_id: number; chain: AdminValidatorChain; operator_address: string;
   can_hold: boolean; owner_key_chain: boolean; claimed_with_wallet: boolean;
   hold: AdminClaimHold | null; same_key: AdminClaimHoldPage[];
-  hold_needs_yes: boolean; link_needs_yes: boolean;
+  hold_needs_yes: boolean; owner_key_needs_yes: boolean; link_needs_yes: boolean;
   owner_key_hold_elsewhere: boolean;
 };
 ```
@@ -10534,8 +10534,9 @@ type AdminClaimHoldState = {
 
 - **Response 200:** `AdminClaimHoldState` for the acting administrator.
 - `can_hold` is `false` where no wallet can claim the validator anyway. `same_key` lists the other pages a hold here covers.
-- `hold_needs_yes`: this administrator linked the current owner of a page with this key by hand (or it isn't known who did), so setting a hold needs `owner_yes`. `link_needs_yes`: this administrator set the hold, so linking an owner needs `owner_yes`. Another administrator needs neither.
-- `owner_key_chain` marks a chain where a validator is proven by a separate owner key (Solana). There a hold covers the validator's vote account and, when the announcement names it, that owner key. `owner_key_hold_elsewhere: true` means that an owner key is on hold which was not set for this page: a note for staff, not a refusal. Once a claim on this page was refused for that key, `link_needs_yes` applies here as well.
+- `hold_needs_yes`: this administrator linked the current owner of a page with this key by hand (or it isn't known who did), so setting a hold needs `owner_yes`. `link_needs_yes`: this administrator set a hold that matters for this page, so linking an owner needs `owner_yes`. Another administrator needs neither.
+- `owner_key_chain` marks a chain where a validator is proven by a separate owner key (Solana). There a hold covers the validator's vote account and, when the announcement names it, that owner key. An owner key can run several validators, so there a held owner key counts for every page of the chain: `owner_key_hold_elsewhere: true` means that one is on hold which was not set for this page, and `link_needs_yes` then applies here to whoever set it. `owner_key_needs_yes`: this administrator linked the current owner of a page of this chain by hand (or it isn't known who did), so a hold that names an owner key needs `owner_yes`.
+- A hold's `owner_yes` is the recorded yes, empty when none was needed.
 - `last_try` is the last member who was refused while a wallet with the held key was connected. No wallet address is given.
 - **Errors:** `404 bcc_not_found` for a page that is not a validator page; `503 bcc_unavailable`.
 - **Mapping:** `AdminClaimHoldEndpoint::show` → `AdminClaimHoldReadService::state`.
@@ -10555,7 +10556,7 @@ type AdminClaimHoldState = {
 #### `POST /bcc/v1/admin/validator-pages/:pageId/claim-hold`
 
 - **JSON body:** `{ source: string, named_address: string, note: string, owner_yes: string, step_up_id: string, code: string }`.
-- `source` is required: an `https` link to the public announcement, at most **500** characters. BCC doesn't open it. `named_address` (at most **128**) is the address the announcement names; it is compared with the page's validator. `note` (at most **1000**) is required when `named_address` is empty. `owner_yes` (at most **1000**) only where `hold_needs_yes` is `true`. A missing optional field counts as empty.
+- `source` is required: an `https` link to the public announcement, at most **500** characters. BCC doesn't open it. `named_address` (at most **128**) is the address the announcement names; it is compared with the page's validator. `note` (at most **1000**) is required when `named_address` is empty. `owner_yes` (at most **1000**) only where `hold_needs_yes` is `true`, or `owner_key_needs_yes` is `true` and `named_address` is an owner key. A missing optional field counts as empty.
 - **Response 200:** `{ mail_sent: boolean }`. The administrators are mailed; `false` means that none of those mails was accepted. The hold stands either way.
 - **Mapping:** `AdminClaimHoldEndpoint::set` → `ClaimHoldService::set`.
 
@@ -10572,7 +10573,7 @@ type AdminClaimHoldState = {
 | `422 bcc_invalid_request` | `field` names the input. `reason` for `named_address`: `not_this_validator` (it belongs to another validator, so staff are on the wrong page) or `unreadable`; for `note`: `required`; else `invalid`. |
 | `409 bcc_conflict` | `reason` is `second_person_needed`, `already_on_hold`, `hold_ended` or `nothing_to_hold`. Read the state again. |
 
-The relationship history gains three events: `claim_hold_set`, `claim_hold_ended` and `claim_hold_try` (a refused claim with the held key: subject and actor are the member, at most once per member and page in 24 hours, and at most ten per page in 24 hours). An older client shows them by name.
+The relationship history gains three events: `claim_hold_set`, `claim_hold_ended` and `claim_hold_try` (a refused claim with the held key: subject and actor are the member, at most once per member, page and hold in 24 hours, and at most ten per page in 24 hours). An older client shows them by name.
 
 #### `GET /bcc/v1/admin/validator-pages/:pageId/history`
 
@@ -11174,7 +11175,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 - **Rule.** When a project has said publicly that a validator's key is no longer safe to prove ownership with, staff can put wallet claiming with that key on hold. It needs a link to the announcement, a password and an emailed code, and is recorded in the relationship history. It changes no owner.
 - **New (§4.35):** `GET /admin/claim-holds`, `GET` and `POST /admin/validator-pages/:pageId/claim-hold`, `POST …/claim-hold/step-up`, `POST …/claim-hold/end`. The existing step-up resend route takes the two new actions.
-- **Additive:** the owner link takes an optional `owner_yes`; `409 bcc_conflict` gains the reasons `second_person_needed`, `already_on_hold`, `hold_ended` and `nothing_to_hold`; the history gains `claim_hold_set`, `claim_hold_ended` and `claim_hold_try`.
+- **Additive:** the owner link takes an optional `owner_yes` and answers `mail_sent` while a hold matters; `409 bcc_conflict` gains the reasons `second_person_needed`, `already_on_hold`, `hold_ended` and `nothing_to_hold`; the history gains `claim_hold_set`, `claim_hold_ended` and `claim_hold_try`.
 - **Cards and claims:** no new code. A validator on hold answers `operator_unprovable` with its own hint, on the card and on the claim.
 - **Older clients** show that hint like any other, and the new history events by their names. A client without `owner_yes` can't link an owner where `second_person_needed` is answered; another administrator can.
 - **Mapping:** `AdminClaimHoldEndpoint`, `ClaimHoldService`, `ClaimHolds`, table `bcc_onchain_claim_holds`.
