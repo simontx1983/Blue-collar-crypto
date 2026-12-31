@@ -6665,7 +6665,7 @@ Explicit force re-fetch of on-chain holdings. Functionally equivalent to `GET /p
   - read in full: the new list replaces the stored one, and `wallet_links.last_holdings_refresh_at` is stamped;
   - could not be read (the chain didn't answer, or answered something unreadable): the stored list stays, and the answer is the 503 above;
   - answered, but the list leaves something out (an asset we don't show, a collection beyond the cap, a contract that refuses the question): not a failure. What was found is in the answer, nothing is stored, and the older stored list goes;
-  - a network without a list (Ethereum-type chains today), one that is switched off and one that has stopped never cause the 503; what is stored for them stays.
+  - a network whose driver has no list (Ethereum-type chains today), one that is switched off and one that has stopped never cause the 503. Opening the picker can show Ethereum items from our own index; a refresh goes past that index.
 - **Frontend note:** the picker modal does NOT call this endpoint — it uses `GET /picker?force=1` directly because the picker is already open and the cache slot to seed is known. This POST exists for the wallets-section refresh use case.
 
 #### `POST /bcc/v1/nft-selections/reorder`
