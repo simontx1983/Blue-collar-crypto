@@ -150,6 +150,7 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_wallet_links | 9 | User↔wallet links per chain | schema-wallets.php / WalletRepository | Active |
 | wp_bcc_onchain_signals | 3 | Unified on-chain trust signals (wallet age/tx/role boost) | schema-core.php / OnchainSignalRepository | Active |
 | wp_bcc_onchain_claims | 0 | Entity claims (incl. page claims via entity_type='page'; page team rows: claim_role administrator/representative, status invited/active) | schema-claims.php | Active |
+| wp_bcc_onchain_claim_holds | 0 | Staff holds on wallet claims with one validator key; a running hold has no ended_at, an ended one stays as a record | schema-claim-holds.php / ClaimHoldRepository | Active |
 | wp_bcc_validator_relationship_log | 0 | Hash-chained, append-only history of validator relationships (owner links, revokes, cancels, supersessions, team changes); rows never mutate | TableRegistry::validatorRelationshipLog / schema-validator-relationship-log.php / ValidatorRelationshipLogRepository | Active |
 | wp_bcc_operator_profiles | 0 | One shared public branding/profile record per validator operator account (brand name, bio, links, logo attachment) | schema-operator-profiles.php / OperatorProfileRepository | Active |
 | wp_bcc_operator_profile_overrides | 0 | Optional per-validator-page profile overrides; null inherits the operator's shared value | schema-operator-profiles.php / OperatorProfileRepository | Active |
@@ -1899,6 +1900,30 @@ Entity claims (incl. page claims via entity_type='page' — absorbed bcc_page_cl
 - verified_operator_slot · varchar(41) STORED generated · YES · UQ · OPTIONAL — **not part of the schema install**, so an environment may or may not have it: check before relying on it. The CREATE TABLE never declares it. It exists only where someone has hand-run `bcc-trust/scripts/claims-verified-operator-constraint.php apply` (deliberately not wired into activation or the schema-version hook). That script adds the column, `CASE WHEN claim_role='operator' AND status='verified' THEN CONCAT(entity_type, ':', entity_id) END`, together with `uq_verified_operator (verified_operator_slot) [uq]`, a DB backstop for "at most one verified operator claim per entity". Rollback is in the script's header. Code must not assume the column exists.
 - Indexes: PRIMARY (id) [uq]; uq_user_entity (user_id,entity_type,entity_id) [uq]; idx_entity (entity_type,entity_id); idx_entity_role (entity_type,entity_id,claim_role,status); idx_user; idx_status; idx_recovery_pending
 - Page team rows (administrator, representative) use status `invited` / `active`, never `verified`, so readers of verified claims never see them; every reader of `entity_type='page'` rows names the roles it reads (PageClaimRolePolicy, D1).
+
+#### wp_bcc_onchain_claim_holds
+One row per hold staff put on wallet claims with one validator key. While
+`ended_at` is NULL nobody can claim a validator with that key, on any chain.
+Keys are compared in PHP, never in SQL (the columns ignore case, Solana and
+Polkadot addresses don't). Rows are never deleted; each change is also in the
+relationship log. Times are UTC computed in PHP.
+- id · bigint unsigned · NO · PK
+- page_id · bigint unsigned · NO — where the hold was set
+- validator_id · bigint unsigned · NO
+- claim_key · varchar(160) · NO — the validator's key as `ClaimKey` writes it
+- owner_key · varchar(160) · YES — Solana only: an owner key the announcement names
+- source · varchar(500) · NO — link to the public announcement
+- named_address · varchar(128) · NO · default ''
+- note · text · NO
+- owner_yes · text · NO — the recorded yes of BCC's owner, where a second person was needed
+- set_by · bigint unsigned · NO
+- set_at · datetime · NO
+- last_try_at · datetime · YES — the last refused claim with a held key
+- last_try_by · bigint unsigned · YES
+- ended_by · bigint unsigned · YES
+- ended_at · datetime · YES · K
+- end_reason · text · YES
+- Indexes: PRIMARY (id) [uq]; idx_ended (ended_at)
 
 #### wp_bcc_validator_relationship_log
 Hash-chained, append-only history of validator relationships: owner links

@@ -1289,7 +1289,7 @@ Cards have a shared envelope and per-`card_kind` stat arrays.
 - `is_claim_verified` (verified-wins slice, 2026-06-30) — `true` when the page has a **verified on-chain operator/creator claim** (`onchain_claims.status='verified' AND claim_role IN ('operator','creator')`), i.e. the real entity proved key control. Distinct from `is_claimed` (ANY claim exists) and from `is_verified`/the member email flag. Drives the "✓ Verified Operator" badge + the dominant search-ranking bonus + same-name look-alike demotion. `false` on `member`/`community` cards (not on-chain-claimed). Projected from the read model (`has_verified_claim`), refreshed whenever a claim verify/revoke re-syncs the page. *(v1.372)* `true` only while the page's owner holds that claim and no other member does: a page two members hold a verified claim on is contested and reads `false`, and so does a page whose owner is not the claimant (yet). The claim counts whichever way the page is tied to its validator: by a wallet link or by its own validator id. It also reads `false` while the page's operator is suspended; the operator themself and site administrators keep the ordinary card.
 - `claim_target` (per §N8) — non-null only when the page is unclaimed AND a claim target resolves. Drives the four-step claim modal.
   - *(v1.362, topic staff-linked owners)* **One exception:** on a claimed validator page its **owner** gets the block too, while `owner_verification.kind` is `staff` or `node_key` and the validator can be claimed at all (`claimable` is then always `true`). It means: you can still prove this page with your wallet. Everybody else, also signed out, still gets `null` there. So a client must not read a non-null `claim_target` as "unclaimed"; that is `is_claimed`.
-  - **v1.221 (F-515), additive:** `claim_target` is `{ entity_type, entity_id, chain_slug, claimable, unclaimable_reason_code, unclaimable_hint }`. `claimable` (bool) says whether BCC can prove an operator on this validator's chain from the data it stores. When it is `false`, the block is still present (so the card can say why), `unclaimable_reason_code` is one of `operator_address_missing` (the validator has no operator address on record), `vote_account_missing` *(v1.267, S2; it replaces `solana_unsupported`, which no server sends any more)* (a Solana validator whose vote account is not on record: its owner key is read from that vote account, so it cannot be checked yet; the hint says to check back after the next chain refresh), `evm_no_validator_pages` (an EVM chain) and `operator_unprovable` (any other chain, or one whose stored operator address no wallet can match, such as THORChain's node address), and `unclaimable_hint` is server copy naming the chain by its display name, never its slug. Both are `null` when `claimable` is `true`. `POST /pages/:id/claim` refuses an unclaimable validator with the same code and hint, so the card and the write agree. Clients decide claimability from these fields, never from a chain allowlist of their own.
+  - **v1.221 (F-515), additive:** `claim_target` is `{ entity_type, entity_id, chain_slug, claimable, unclaimable_reason_code, unclaimable_hint }`. `claimable` (bool) says whether BCC can prove an operator on this validator's chain from the data it stores. When it is `false`, the block is still present (so the card can say why), `unclaimable_reason_code` is one of `operator_address_missing` (the validator has no operator address on record), `vote_account_missing` *(v1.267, S2; it replaces `solana_unsupported`, which no server sends any more)* (a Solana validator whose vote account is not on record: its owner key is read from that vote account, so it cannot be checked yet; the hint says to check back after the next chain refresh), `evm_no_validator_pages` (an EVM chain) and `operator_unprovable` (any other chain, or one whose stored operator address no wallet can match, such as THORChain's node address; also, *(v1.NEXT)*, a validator whose wallet claiming staff have put on hold, §4.35), and `unclaimable_hint` is server copy naming the chain by its display name, never its slug. Both are `null` when `claimable` is `true`. `POST /pages/:id/claim` refuses an unclaimable validator with the same code and hint, so the card and the write agree. Clients decide claimability from these fields, never from a chain allowlist of their own.
 - `onchain_signals.status` (validator cards; `onchain_signals` is `null` for other kinds) ∈ {`active`, `jailed`, `inactive`, `unknown`}: the status the validator's chain last reported. **v1.233 (F-584):** it reads `unknown` when BCC has had no successful call to the validator's chain in 72 hours (whatever the chain last reported; it shows again once the chain answers). **v1.NEXT:** it also reads `unknown` for a validator stored as `active` that the last two clean index runs of its chain did not return (one that left the set, or a row the chain's current endpoint no longer lists), once the chain has two recorded clean runs; it shows again once a clean run returns it. This rule never applies to a stored `jailed` or `inactive` (on chains whose index lists only the active set, those rows are kept current one by one): they show as stored unless the chain's data is stale (v1.233 above). `last_fetched_at` is unchanged. **v1.275 (F-635):** whenever either rule above makes the status read `unknown` (the chain is stale, or an `active` row the last two clean runs did not return), `voting_power_rank`, `total_stake`, `self_stake` and `delegator_count` are `null` too: the index writes those figures only on the rows a run returns, so they are as old as that status, and a validator that left the set could otherwise keep a rank another validator now holds. *(v1.331)* `commission_rate` is `null` on such a row too (until then it was unchanged), and comes back with a fresh reading. `jailed_count` and `last_fetched_at` are unchanged. `uptime_30d` is `null` on such a row on every chain *(v1.299; on a Cosmos chain since v1.295)*, and so are the two block counts. Every figure is also unchanged on a row the rules do not touch, a stored `unknown` on a current chain included (it is what the last fetch saw), except a Cosmos `uptime_30d`, which is `null` whenever the stored status is not `active` *(v1.295)*. All four fields were already nullable: no shape change. *(v1.300, stopped networks)* On a validator of a **stopped network** (see `chain_stopped` below) the status reads `unknown` and `uptime_30d`, `commission_rate`, `voting_power_rank`, `total_stake`, `self_stake` and `delegator_count` are all `null`, on the card, in lists and everywhere else built from the same figures: what is stored is not current.
 - `onchain_signals.voting_power_rank` *(v1.296)* (validator cards) — `int|null`, the rank by stake on the validator's chain. **`null` for a validator that is `inactive` or `jailed`**: only an active validator is shown with a rank. Also `null` on a hidden row (see `status`). A stored `unknown` keeps its rank.
 - `onchain_signals.uptime_30d` *(v1.286; Cosmos meaning v1.295)* (validator cards) — a ratio in [0, 1], or `null` when BCC has no measured figure. **It is not a 30-day figure**; the name is kept for compatibility. **Cosmos chains:** the share of recent blocks the validator signed, measured over the chain's own `signed_blocks_window` (or over fewer blocks while its counter has not yet covered a whole window), rounded down to two decimals of a percent, so it reads 1 only when nothing was missed. A read that fails (the window or the signing record cannot be read) keeps the last measured figure. It is `null` when there has been no successful read in 72 hours, while the validator's counter covers no block yet, when the validator is not `active` (a jailed or unbonded validator has no current figure), on a row whose status reads `unknown`, and until a row's first read after v1.295. It is never clamped. **NEAR:** the current epoch (blocks produced over blocks expected), rounded down to two decimals of a percent *(v1.299)*, and `null` on a row whose status reads `unknown` *(v1.299)*. **Solana:** `null`: the chain reports whether a validator is voting, not how much of its time it was up, and an estimate is not shown (use `onchain_signals.status`). Clients render `null` as no figure.
@@ -10454,14 +10454,15 @@ type AdminValidatorOwner = AdminOwnerSummary & {
 
 #### `POST /bcc/v1/admin/validator-pages/step-up/:stepUpId/resend`
 
-- Resends the code for the acting administrator's owner-action grant. It never creates an unrelated action grant or changes its bindings.
+- Resends the code for the acting administrator's owner-action grant. It never creates an unrelated action grant or changes its bindings. *(v1.NEXT)* The two claim-hold actions below use this same route.
 - **Response 200:** `{ expires_in: number, resend_after: 60 }` in seconds. A resend offers up to 600 seconds of remaining validity without extending beyond 1800 seconds from the original start. The existing service's resend window, email limit, spent state and attempt cap apply.
 - If WordPress rejects sending the code on start or resend, the endpoint returns `503 bcc_unavailable` with `error.data.reason: "mail_unavailable"`. The dialog returns to password confirmation for a fresh attempt. Sending success reflects acceptance by the configured mail transport.
 - **Mapping:** `AdminValidatorWriteEndpoint::resend` → `ValidatorStepUpService::resend`.
 
 #### `POST /bcc/v1/admin/validator-pages/:pageId/relationships`
 
-- **JSON body:** `{ user_id: number, role: "owner", verification_method: "website" | "keybase" | "manual", evidence_note: string, evidence_ref: string, step_up_id: string, code: string }`.
+- **JSON body:** `{ user_id: number, role: "owner", verification_method: "website" | "keybase" | "manual", evidence_note: string, evidence_ref: string, owner_yes?: string, step_up_id: string, code: string }`.
+- `owner_yes` *(v1.NEXT, optional)*: plain UTF-8 text of at most **1000** characters, saying when and how the owner of BCC said yes. It is needed only while claiming is on hold for this page and the administrator linking is the one who set the hold; without it that link is refused as `409 bcc_conflict` with `reason: "second_person_needed"`. `GET …/claim-hold` says beforehand, as `link_needs_yes`.
 - `evidence_note` and `evidence_ref` are required, nonblank UTF-8 strings, at most **2000** and **500** characters respectively. The reference requires an HTTP(S) scheme and a nonempty host. Values are preserved as text. The form's `verification_method` names evidence, not the stored verification method.
 - `code` is six decimal digits, kept as a string. The existing code service counts checks, caps attempts at five and consumes the correctly bound grant in the write transaction. Its locked relationship service remains authoritative for target eligibility, existing owners, proof protection and concurrency.
 - Manual linking applies to an unowned page. It does not replace an existing owner. A proof owner or an unknown verification method cannot be removed by this API.
@@ -10490,11 +10491,88 @@ type AdminValidatorOwner = AdminOwnerSummary & {
 | `403 bcc_step_up_required` | No step-up proof supplied; obtain a grant. |
 | `403 bcc_step_up_failed` | `reason` is `password`, `code`, `expired`, `used` or `mismatch`. `used` includes a spent grant or exhausted attempt cap; `mismatch` includes wrong bindings or malformed IDs. Restart the grant when it cannot be reused. |
 | `404 bcc_not_found` | Page/current owner claim not found or no longer matches the requested relationship. Refresh the reads. |
-| `409 bcc_conflict` | `reason` is `wallet_owner_present`, `owner_exists`, `validator_has_operator`, `already_cancelled` or `not_cancellable`, as reported by the authoritative service. Refresh ownership before another action. |
+| `409 bcc_conflict` | `reason` is `wallet_owner_present`, `owner_exists`, `validator_has_operator`, `already_cancelled`, `not_cancellable` or, *(v1.NEXT)* while claiming is on hold, `second_person_needed`, as reported by the authoritative service. Refresh ownership before another action. |
 | `429 bcc_rate_limited` | `Retry-After` header and `data.retry_after` seconds. Wait before retrying. |
 | `503 bcc_unavailable` | A required read/write could not be completed; no internal error detail is returned. A special saved-result outcome is described below. |
 
 If the owner link commits but its returned projection cannot be verified/read, the response is **`503 bcc_unavailable` with `{ reason: "result_unavailable", committed: true }` in `error.data`**. Its message states that the change was saved and the latest result could not be read. Close the write flow and refresh ownership/history; **do not blindly repeat the write**. A failure to read the result is not a rollback claim.
+
+#### Claiming on hold *(v1.NEXT)*
+
+Staff can put wallet claiming of one validator on hold when its project has said publicly that a key is no longer safe to prove ownership with. While a hold runs:
+
+- nobody can claim a validator with that key by wallet, on this page or on any other page whose validator has the same key, on every chain, pages made later included;
+- the card's `claim_target` answers `claimable: false`, `unclaimable_reason_code: "operator_unprovable"` and one fixed `unclaimable_hint`; the claim is refused with the same code and hint. Neither says that there is a hold;
+- **no owner changes.** An owner who proved the page with a wallet stays the owner, and staff can still link an owner by hand;
+- holds that cannot be read mean "not known": a claim or a link is then refused as `503`, never let through.
+
+All five routes are for site administrators only and are never cached.
+
+```ts
+type AdminClaimHoldPage = {
+  page_id: number; title: string; chain: AdminValidatorChain;
+  operator_address: string; owner: "none" | "wallet" | "staff";
+};
+type AdminClaimHold = {
+  id: number;
+  page: { page_id: number; title: string; chain: AdminValidatorChain };
+  set_by: AdminUserRef | null; set_at: string;
+  source: string; source_host: string;
+  named_address: string; note: string;
+  last_try: { at: string; user: AdminUserRef | null } | null;
+};
+type AdminClaimHoldState = {
+  page_id: number; chain: AdminValidatorChain; operator_address: string;
+  can_hold: boolean; owner_key_chain: boolean; claimed_with_wallet: boolean;
+  hold: AdminClaimHold | null; same_key: AdminClaimHoldPage[];
+  hold_needs_yes: boolean; link_needs_yes: boolean;
+  owner_key_hold_elsewhere: boolean;
+};
+```
+
+#### `GET /bcc/v1/admin/validator-pages/:pageId/claim-hold`
+
+- **Response 200:** `AdminClaimHoldState` for the acting administrator.
+- `can_hold` is `false` where no wallet can claim the validator anyway. `same_key` lists the other pages a hold here covers.
+- `hold_needs_yes`: this administrator linked the current owner of a page with this key by hand (or it isn't known who did), so setting a hold needs `owner_yes`. `link_needs_yes`: this administrator set the hold, so linking an owner needs `owner_yes`. Another administrator needs neither.
+- `owner_key_chain` marks a chain where a validator is proven by a separate owner key (Solana). There a hold covers the validator's vote account and, when the announcement names it, that owner key. `owner_key_hold_elsewhere: true` means that an owner key is on hold which was not set for this page: a note for staff, not a refusal. Once a claim on this page was refused for that key, `link_needs_yes` applies here as well.
+- `last_try` is the last member who was refused while a wallet with the held key was connected. No wallet address is given.
+- **Errors:** `404 bcc_not_found` for a page that is not a validator page; `503 bcc_unavailable`.
+- **Mapping:** `AdminClaimHoldEndpoint::show` → `AdminClaimHoldReadService::state`.
+
+#### `GET /bcc/v1/admin/claim-holds`
+
+- **Response 200:** `{ items: AdminClaimHold[] }`, every running hold, newest first.
+- **Mapping:** `AdminClaimHoldEndpoint::index` → `AdminClaimHoldReadService::all`.
+
+#### `POST /bcc/v1/admin/validator-pages/:pageId/claim-hold/step-up`
+
+- **JSON body:** either `{ action: "hold_claiming", source, named_address, note, owner_yes, current_password }` or `{ action: "end_claim_hold", hold_id: number, reason: string, current_password }`.
+- Checks everything the write checks, then the password, and emails a six-digit code. The grant is bound to the administrator, the action, the page and **exactly these fields**: change one and the write is refused as `bcc_step_up_failed` / `mismatch`.
+- **Response 200:** `{ step_up_id, expires_in: 600, resend_after: 60 }`. Resend goes through `POST /admin/validator-pages/step-up/:stepUpId/resend`.
+- **Mapping:** `AdminClaimHoldEndpoint::start` → `ClaimHoldService::prepare` → `ValidatorStepUpService::start`.
+
+#### `POST /bcc/v1/admin/validator-pages/:pageId/claim-hold`
+
+- **JSON body:** `{ source: string, named_address: string, note: string, owner_yes: string, step_up_id: string, code: string }`.
+- `source` is required: an `https` link to the public announcement, at most **500** characters. BCC doesn't open it. `named_address` (at most **128**) is the address the announcement names; it is compared with the page's validator. `note` (at most **1000**) is required when `named_address` is empty. `owner_yes` (at most **1000**) only where `hold_needs_yes` is `true`. A missing optional field counts as empty.
+- **Response 200:** `{ mail_sent: boolean }`. The administrators are mailed; `false` means that none of those mails was accepted. The hold stands either way.
+- **Mapping:** `AdminClaimHoldEndpoint::set` → `ClaimHoldService::set`.
+
+#### `POST /bcc/v1/admin/validator-pages/:pageId/claim-hold/end`
+
+- **JSON body:** `{ hold_id: number, reason: string, step_up_id: string, code: string }`. `reason` is required, at most **1000** characters. Any administrator may end a hold, from any page it covers.
+- **Response 200:** `{ mail_sent: boolean }`, as above. Wallet claiming is open again at once.
+- **Mapping:** `AdminClaimHoldEndpoint::end` → `ClaimHoldService::end`.
+
+**Errors of the claim-hold writes** are the shared owner-write errors above, with these additions:
+
+| Status / code | Data and handling |
+|---|---|
+| `422 bcc_invalid_request` | `field` names the input. `reason` for `named_address`: `not_this_validator` (it belongs to another validator, so staff are on the wrong page) or `unreadable`; for `note`: `required`; else `invalid`. |
+| `409 bcc_conflict` | `reason` is `second_person_needed`, `already_on_hold`, `hold_ended` or `nothing_to_hold`. Read the state again. |
+
+The relationship history gains three events: `claim_hold_set`, `claim_hold_ended` and `claim_hold_try` (a refused claim with the held key: subject and actor are the member, at most once per member and page in 24 hours, and at most ten per page in 24 hours). An older client shows them by name.
 
 #### `GET /bcc/v1/admin/validator-pages/:pageId/history`
 
@@ -11091,6 +11169,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-31 — new routes, additive — staff can put the wallet claiming of a validator on hold
+
+- **Rule.** When a project has said publicly that a validator's key is no longer safe to prove ownership with, staff can put wallet claiming with that key on hold. It needs a link to the announcement, a password and an emailed code, and is recorded in the relationship history. It changes no owner.
+- **New (§4.35):** `GET /admin/claim-holds`, `GET` and `POST /admin/validator-pages/:pageId/claim-hold`, `POST …/claim-hold/step-up`, `POST …/claim-hold/end`. The existing step-up resend route takes the two new actions.
+- **Additive:** the owner link takes an optional `owner_yes`; `409 bcc_conflict` gains the reasons `second_person_needed`, `already_on_hold`, `hold_ended` and `nothing_to_hold`; the history gains `claim_hold_set`, `claim_hold_ended` and `claim_hold_try`.
+- **Cards and claims:** no new code. A validator on hold answers `operator_unprovable` with its own hint, on the card and on the claim.
+- **Older clients** show that hint like any other, and the new history events by their names. A client without `owner_yes` can't link an owner where `second_person_needed` is answered; another administrator can.
+- **Mapping:** `AdminClaimHoldEndpoint`, `ClaimHoldService`, `ClaimHolds`, table `bcc_onchain_claim_holds`.
 
 ### v1.384 — 2026-12-30 — behaviour change — a comment or reply bell is only sent for a post its receiver can open
 
