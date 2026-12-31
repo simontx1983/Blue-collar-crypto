@@ -6954,9 +6954,9 @@ Returns the enabled-chain catalog. Public; consumed by the wallet-link selector.
   }
   ```
   `chain_id_hex`, `explorer_url`, `native_token` and `icon_url` are `null` **or an empty string** when the chain row has no value for that column: the seeder writes an absent value through a `%s` placeholder, which stores `''`, so for example the Cosmos, Polkadot, Solana and NEAR chains return `chain_id_hex: ""`. Treat either as "not available" for each; do not assume an EVM-style `chain_id_hex` exists for every chain type. (`icon_url` is only ever written as a true `NULL`.) A strict-`null` guarantee would be a builder change with its own contract entry.
-- **Errors:** `bcc_rate_limited` 429.
+- **Errors:** `bcc_rate_limited` 429; `bcc_unavailable` 503, `no-store` *(v1.NEXT)*: the chains can't be read; ask again. Never an empty list.
 - **Rate limit:** 30/min/IP.
-- **Cache:** the route sends no `Cache-Control` of its own. A shared cache in front of the site (for example LiteSpeed) may still cache the response, so do not rely on it being uncached; clients cache it themselves (the frontend holds the catalog in its React Query cache). The server reads the active-chain list from its own object cache and transient.
+- **Cache:** a good answer sends no `Cache-Control` of its own. A shared cache in front of the site (for example LiteSpeed) may still cache the response, so do not rely on it being uncached; clients cache it themselves (the frontend holds the catalog in its React Query cache). The server reads the active-chain list from its own object cache and transient.
 
 ---
 
@@ -7970,7 +7970,7 @@ Public picker source for the §D6 composer's chain-tag multi-select. Returns act
 - **Response 200:** `{ "items": [ { "id": 3, "slug": "cosmos", "name": "Cosmos", "color": "#2E3148", "icon_url": "https://…" } ] }` (`color`/`icon_url` null when unset).
 - **Errors:** `bcc_unavailable` 503, `no-store` *(v1.NEXT)*: the chains can't be read; ask again. Never an empty list.
 - **Cache:** `Cache-Control: public, max-age=3600` (object-cache + 5-min transient via `ChainRepository::getActiveIfRead()`).
-- **Mapping:** `BlogChainOptionsEndpoint::list` (route `BlogChainOptionsEndpoint.php:55`). FE `blog-endpoints.ts:getBlogChainOptions`.
+- **Mapping:** `BlogChainOptionsEndpoint::list` (route `BlogChainOptionsEndpoint.php:56`). FE `blog-endpoints.ts:getBlogChainOptions`.
 
 #### `POST /bcc/v1/blog/cover-image`
 
@@ -11092,6 +11092,12 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-31 — behaviour change, no change of shape — the chain catalog says when it can't be read
+
+Ships with the bcc-trust PR of the same name. No new route, field or error code.
+
+- **`GET /chains`:** while the chains can't be read, the answer is `503` `bcc_unavailable` with `Cache-Control: no-store`, never an empty list. A list that is really empty is still a `200`.
 
 ### v1.NEXT — 2026-12-31 — behaviour change, no change of shape — the article chain list says when it can't be read
 
