@@ -22,7 +22,7 @@ Removed as finished: Topic Halls cards and archive, the Halls admin screen, card
 | Item | Status | Notes |
 |---|---|---|
 | Phone bottom bar; member card backs | [PLANNED] | On hold until the owner's Figma drawing. The Explore and Communities layout is done (FE#658) |
-| Site speed and server calls | [IN PROGRESS: FE#760, draft] | Coordinator: [CURRENT_STATE.md](CURRENT_STATE.md#who-coordinates) |
+| Site speed and server calls | [IN PROGRESS: FE#760] | Coordinator: [CURRENT_STATE.md](CURRENT_STATE.md#who-coordinates) |
 | Articles: filter by category and chain | [PLANNED] | The page itself is live ([DECISIONS.md](DECISIONS.md) P25 to P28) |
 | Sitemap: announcements and `updated_at` | [IN PROGRESS: trust#981, umbrella#512, FE#569] | All three have conflicts; one job for one agent |
 | Disputes: members vote, staff confirm | [IN PROGRESS: trust#1162 with its stack, FE#718, #742, #743, #759] | One landing, after the changes to reviews and scores ([CURRENT_STATE.md](CURRENT_STATE.md#the-order-of-the-plugin-line)) |

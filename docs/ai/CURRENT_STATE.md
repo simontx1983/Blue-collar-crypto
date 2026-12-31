@@ -116,11 +116,10 @@ One to close once trust#1252 is merged, with the owner's yes: trust#1142 with um
 
 | PRs | What | Waits for |
 |---|---|---|
-| FE#886, #901, #904 | "Read more" on introductions; the light design shows from the first moment; 38 more Solana introductions | their turn |
+| FE#760, #886, #901, #904 | Fewer requests in the first seconds of a page; "Read more" on introductions; the light design shows from the first moment; 38 more Solana introductions | their turn |
 | FE#852 | Report and Block in a conversation | a try with two test accounts |
 | FE#820, #821, #835 | Polkadot accounts and one time limit for wallet requests | the owner's go-live |
 | FE#749 | A page to stop messages | the owner's go-live |
-| FE#760 | Fewer requests in the first seconds of a page | a plugin release, then `main` merged in |
 | FE#228 | The password sign-in builds its session from one route | one real password sign-in on a local site |
 | FE#326, #330 | Reposts; My Groups on Home | the owner's go; the server parts are on `main`, the screens have to be built again |
 | FE#486 | Post view counts | the owner's launch day |
