@@ -7968,7 +7968,8 @@ Public picker source for the §D6 composer's chain-tag multi-select. Returns act
 
 - **Auth:** anonymous-readable (so the composer can prefetch without `/me`).
 - **Response 200:** `{ "items": [ { "id": 3, "slug": "cosmos", "name": "Cosmos", "color": "#2E3148", "icon_url": "https://…" } ] }` (`color`/`icon_url` null when unset).
-- **Cache:** `Cache-Control: public, max-age=3600` (object-cache + 5-min transient via `ChainRepository::getActive()`).
+- **Errors:** `bcc_unavailable` 503, `no-store` *(v1.NEXT)*: the chains can't be read; ask again. Never an empty list.
+- **Cache:** `Cache-Control: public, max-age=3600` (object-cache + 5-min transient via `ChainRepository::getActiveIfRead()`).
 - **Mapping:** `BlogChainOptionsEndpoint::list` (route `BlogChainOptionsEndpoint.php:55`). FE `blog-endpoints.ts:getBlogChainOptions`.
 
 #### `POST /bcc/v1/blog/cover-image`
@@ -11091,6 +11092,12 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-31 — behaviour change, no change of shape — the article chain list says when it can't be read
+
+Ships with the bcc-trust PR of the same name. No new route, field or error code.
+
+- **`GET /blog/chain-options`:** while the chains can't be read, the answer is `503` `bcc_unavailable` with `Cache-Control: no-store`, never an empty list. A list that is really empty is still a `200`.
 
 ### v1.NEXT — 2026-12-31 — behaviour change, no change of shape — a chain is unknown only when the chains were read
 
