@@ -80,6 +80,7 @@ git -C "$U/bcc-frontend" worktree unlock "$W/a"; git -C "$U/bcc-frontend" config
 git -C "$U/bcc-frontend" config --unset log.date
 tool "$P/bcc-core" --apply;         refused "only worktrees under" "a main checkout"
 tool "$W/a" --force;                refused "usage" "unknown flag"
+tool "$W/a" --open-prs --apply;     refused "usage" "a misspelled switch"
 [[ -f "$W/a/file.txt" ]] && ok || bad "a refusal must leave the worktree alone"
 
 # refuses a worktree another one links into, and one reached through a link
@@ -95,13 +96,62 @@ link "$W/a/node_modules" "$W/b/node_modules"
 link "$W/a" "$W/alias"; tool "$W/alias" --apply; refused "itself a link" "a linked path"
 unlink_ "$W/alias"
 
-# refuses a branch whose pull request is open, or that it cannot ask about
+# A branch whose pull request is open: refused, unless --open-pr is given and GitHub
+# has exactly the same version. `gh` is a stand-in that prints $tmp/prs and logs its calls.
 if [[ "$(uname -s)" == Linux* || "$(uname -s)" == Darwin* ]]; then
-  mkdir "$tmp/bin"; git -C "$U/bcc-frontend" worktree add -q -b topic "$W/c" origin/main
-  printf '#!/bin/sh\necho "[{\\"number\\":7}]"\n' > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
-  PATH="$tmp/bin:$PATH" tool "$W/c" --apply; refused "open pull request #7" "open PR"
+  F="$U/bcc-frontend"; S="$tmp/bcc-frontend.git"; mkdir "$tmp/bin"
+  git -C "$F" worktree add -q -b topic "$W/c" origin/main
+  git -C "$W/c" commit -q --allow-empty -m work; git -C "$W/c" push -q origin topic
+  h="$(git -C "$W/c" rev-parse HEAD)"; old="$(git -C "$W/c" rev-parse HEAD~1)"
+  printf '#!/bin/sh\necho "$*" >> "%s/calls"\ncat "%s/prs"\n' "$tmp" "$tmp" > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
+  pr() { printf '{"number":%s,"headRefOid":"%s","isCrossRepository":%s}' "$1" "$2" "${3:-false}"; }
+  answers() { printf '%s\n' "$1" > "$tmp/prs"; }
+  try() { PATH="$tmp/bin:$PATH" tool "$W/c" --apply "$@"; }
+
+  answers "[$(pr 7 "$h")]";                try; refused "open pull request #7" "open PR, no switch"
+  answers "[$(pr 7 "$old")]";              try --open-pr; refused "pull request #7 is at" "a PR at an older version"
+  answers "[$(pr 7 "${h:0:12}")]";         try --open-pr; refused "pull request #7 is at" "a PR head that is only the start of ours"
+  answers "[$(pr 7 "$h"),$(pr 8 "$h")]";   try --open-pr; refused "2 open pull requests" "two PRs on one branch"
+  answers "[$(pr 7 "$h"),$(pr 8 "$old")]"; try --open-pr; refused "2 open pull requests" "two PRs, one at an older version"
+  answers "[$(pr 9 "$h" true)]";           try --open-pr; refused "another repository" "a fork's PR from a branch of the same name"
+  for a in '' 'null' 'oops' '[{"number":7}]' "[$(pr 7 "$h")" '{"message":"rate limit"}'; do
+    answers "$a";                          try --open-pr; refused "could not read" "an answer that says nothing: '$a'"
+  done
+  answers "[$(pr 7 "$h")]"
+  later="$(git -C "$F" commit-tree -p "$h" -m later "$h^{tree}")"; git -C "$F" push -q origin "$later:refs/heads/topic"
+                                           try --open-pr; refused "branch topic on GitHub is at" "a branch that is further on GitHub"
+  git -C "$S" update-ref -d refs/heads/topic; git -C "$S" update-ref refs/pull/7/head "$h"
+                                           try --open-pr; refused "branch topic on GitHub is at" "a branch that is gone on GitHub"
+  git -C "$S" update-ref refs/heads/topic "$h"
+  echo x >> "$W/c/file.txt";               try --open-pr; refused "uncommitted or untracked" "changed file, with the switch"
+  git -C "$W/c" stash -q;                  try --open-pr; refused "stashed work of branch topic" "stashed work"
+  git -C "$W/c" stash drop -q
+  git -C "$W/c" commit -q --allow-empty -m local
+                                           try --open-pr; refused "not on GitHub" "unpushed commit, with the switch"
+  git -C "$W/c" reset -q --hard "$h"
+  # changed after the comparison: the stand-in for gh changes it when it is asked
+  for change in "git -C '$W/c' commit -q --allow-empty -m late" "echo x > '$W/c/late.txt'" "git -C '$W/c' checkout -q --detach"; do
+    printf '#!/bin/sh\n%s\ncat "%s/prs"\n' "$change" "$tmp" > "$tmp/bin/gh"
+                                           try --open-pr; refused "changed while" "a late change: $change"
+    git -C "$W/c" checkout -q topic; git -C "$W/c" reset -q --hard "$h"; rm -f "$W/c/late.txt"
+  done
+  printf '#!/bin/sh\necho "$*" >> "%s/calls"\ncat "%s/prs"\n' "$tmp" "$tmp" > "$tmp/bin/gh"
+  # another branch's stash is no reason to keep this one
+  new "$F" e; git -C "$W/e" checkout -q -b topic-two; echo x >> "$W/e/file.txt"; git -C "$W/e" stash -q
+  PATH="$tmp/bin:$PATH" tool "$W/c" --open-pr; [[ $rc -eq 0 && "$out" == *"#7"*"Dry run"* && -e "$W/c" ]] && ok || bad "dry run with the switch"
+  try --open-pr; [[ $rc -eq 0 && "$out" == *"REMOVED"* && ! -e "$W/c" ]] && ok || bad "same version on GitHub, with the switch"
+  [[ "$(git -C "$F" rev-parse topic)" == "$h" && "$(git -C "$S" rev-parse refs/heads/topic)" == "$h" ]] && ok || bad "both branches must stay"
+  grep -qv '^pr list ' "$tmp/calls" && bad "gh may only list pull requests" || ok
+  git -C "$W/e" stash drop -q
+  # a detached worktree has no branch: gh isn't asked, and the switch changes nothing
+  : > "$tmp/calls"; new "$F" f; PATH="$tmp/bin:$PATH" tool "$W/f" --open-pr; [[ $rc -eq 0 && ! -s "$tmp/calls" ]] && ok || bad "a detached worktree with the switch"
+  git -C "$W/f" commit -q --allow-empty -m local; PATH="$tmp/bin:$PATH" tool "$W/f" --open-pr --apply; refused "not on GitHub" "a detached unpushed commit with the switch"
+
+  git -C "$F" worktree add -q "$W/c" topic
+  answers '[]';                            PATH="$tmp/bin:$PATH" tool "$W/c" --open-pr; [[ $rc -eq 0 ]] && ok || bad "the switch without an open PR"
   printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/gh"
-  PATH="$tmp/bin:$PATH" tool "$W/c" --apply; refused "failed" "an unanswered PR check is not 'no PR'"
+                                           try; refused "failed" "an unanswered PR check is not 'no PR'"
+                                           try --open-pr; refused "failed" "the same with the switch"
 fi
 
 # dry run changes nothing; --apply removes the worktree and keeps the link's target
