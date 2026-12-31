@@ -1,6 +1,6 @@
 ---
 name: merge-gate
-description: The procedure for merging BCC pull requests in any of the five repos, one by one or as a group. It covers the risk class, the approval and order checks, the review gate, a fresh CI run against current main, the daily trial of everything that waits, the merge itself, the staging log watch, and numbering a contract entry. For the merging role (ops, HANDOFF.md "Who merges"); use before every merge.
+description: The procedure for merging BCC pull requests in any of the five repos, one by one or as a group. It covers the risk class, the approval and order checks, the review gate, a fresh CI run against current main, the daily trial of everything that waits, the merge itself, reading the staging log, and numbering a contract entry. For the merging role (ops, HANDOFF.md "Who merges"); use before every merge.
 ---
 
 # Merging pull requests (ops)
@@ -122,13 +122,13 @@ Once a day, when plugin PRs wait, all of them are put on today's `main` as one t
 
 ## After the merge
 
-- **Plugins:** `main` CI, then the staging `Deploy` (`gh run list -R R --branch main --limit 4`), then ops watches the staging logs: **15 minutes for bcc-trust, 10 for bcc-core and bcc-search**, never shorter.
-  - Every error must belong to one deployed version, so the next PR may **land** on staging only after the watch. bcc-core and bcc-search land 2 to 3 minutes after the merge: merge only after the watch. So does bcc-trust when its `main` skips a run it already had (next point), and nobody knows that before the merge: merge only after the watch there too.
+- **Plugins:** `main` CI, then the staging `Deploy` (`gh run list -R R --branch main --limit 4`). **The next plugin PR may be merged once the last staging `Deploy` has finished with its checks green.** There is no log watch after each landing for now, before launch (owner ruling, 2026-12-31, [DECISIONS.md](../../../docs/ai/DECISIONS.md) R22).
+  - **Ops reads the staging log once per batch,** from the batch's first deploy to now: when a row of landings ends, and **always before a production release**. It counts only if the log has at least one line from after the last deploy. If not, wait for one.
+  - **A Critical PR keeps its full watch, before and after:** 15 minutes for bcc-trust, 10 for bcc-core and bcc-search, never shorter, each with at least one line in the log from after the deploy. The next merge comes after the watch.
+  - **The watch after every landing comes back** when the owner says so, or as soon as one update has to be taken back.
   - **bcc-trust's `main` doesn't repeat a run on the same inputs.** The job "Same inputs as the pull request" says which it is: "NOT TESTED AGAIN" with a link to the pull request's run, or "Tested again in full" with the reason. Skipped test jobs are right only with the first. "Main is tested" must be green in both cases. When it is red, nothing is deployed; repeat it with "Re-run all jobs", not "Re-run failed jobs", which keeps the bcc-core of the first attempt. Start no run of `main` by hand while merges are going in.
-  - Nothing overlaps with a Critical PR: before and after it, the watch runs to its end before the next merge.
-  - The watch counts only if the log has at least one line from after the deploy. If not, keep waiting.
   - Never merge before the last one's `Deploy` has finished: a new merge cancels the running CI on `main`, and with it the deploy.
-  - An error in the log stops the line. If the next one is already merged, cancel its CI run on `main` first: the staging deploy follows only a successful run. Then take the faulty PR or group back; the next one reaches staging together with that. Look for the cause after it.
+  - An error in the log stops the line. After a batch it can come from any of its landings: find out which one first, by the time of the error and the code it names. If the next one is already merged, cancel its CI run on `main` first: the staging deploy follows only a successful run. Then take the faulty PR or group back; the next one reaches staging together with that. Repair the cause after that.
   - Production is a separate `workflow_dispatch`, and only the owner approves it (HANDOFF.md gate 1).
 - **bcc-frontend:** the merge deploys to production. Hold the next one until the deployment succeeded and the key routes load.
 - **Umbrella:** fast-forward the shared checkout (CONVENTIONS.md §8), only when it is on `main`, clean and without local commits.
