@@ -3,6 +3,7 @@
 
     python scripts/agent/retire-worktree.py "<worktree>" ["<worktree>" ...]   # check only
     python scripts/agent/retire-worktree.py --apply "<worktree>" [...]        # remove them
+    python scripts/agent/retire-worktree.py --open-pr [--apply] "<worktree>"  # also with an open PR
 
 Run it from the shared umbrella checkout; any worktree under the umbrella's
 .claude/worktrees/ works, whichever of the five repos it belongs to.
@@ -13,6 +14,11 @@ This unlinks each junction itself first, and refuses whenever something could be
 lost. Commits that only the worktree's own history knows are kept in the main
 checkout under refs/retired/ (local, never pushed). It never deletes a branch and
 never uses --force.
+
+A branch with an open pull request is refused, because it may still need a repair.
+With --open-pr it may go when GitHub has exactly the same version: one open pull
+request, whose head and whose branch there are both this HEAD. The pull request and
+both branches stay as they are. Every other check is the same.
 
 Exit codes: 0 = every worktree is OK to retire, or removed; 1 = at least one was
 refused, with the reason printed.
@@ -178,13 +184,49 @@ def all_links():
 
 
 def on_server(home):
-    """What GitHub lists now: every branch and pull request head. A tracking ref
-    proves nothing, because it outlives a branch deleted there."""
+    """What GitHub lists now, as {ref: commit}: every branch and pull request head. A
+    tracking ref proves nothing, because it outlives a branch deleted there."""
     out = run(["git", "-C", home, "ls-remote", "origin", "refs/heads/*", "refs/pull/*/head"])
-    shas = [l.split("\t")[0] for l in out.splitlines()]
-    if not shas:
+    lines = [l.split("\t") for l in out.splitlines()]
+    if any(len(l) != 2 for l in lines):
+        stop("could not read GitHub's list of branches")
+    refs = {ref: sha for sha, ref in lines}
+    if not refs:
         stop("GitHub listed no branch; cannot tell what is saved there")
-    return shas
+    return refs
+
+
+def open_prs(home, branch):
+    """The open pull requests of `branch`. An answer that can't be read is not "none"."""
+    url = run(["git", "-C", home, "remote", "get-url", "origin"])
+    slug = re.sub(r"(\.git)?/?$", "", re.split(r"github\.com[:/]", url)[-1])
+    raw = run(["gh", "pr", "list", "-R", slug, "--head", branch, "--state", "open", "--json", "number,headRefOid,isCrossRepository"])
+    try:
+        answer = json.loads(raw)
+        if not isinstance(answer, list):  # {} and "" would loop like an empty list
+            raise TypeError
+        return [(pr["number"], pr["headRefOid"], pr["isCrossRepository"]) for pr in answer]
+    except (ValueError, KeyError, TypeError):
+        stop(f"could not read GitHub's answer about open pull requests of {branch}")
+
+
+def same_on_github(home, branch, head, prs, refs):
+    """Stops unless GitHub has exactly this version of a branch with an open pull request."""
+    if len(prs) != 1:
+        stop(f"branch {branch} has {len(prs)} open pull requests (" + ", ".join(f"#{n}" for n, _, _ in prs) + "); only one can be compared")
+    number, pr_head, from_fork = prs[0]
+    if from_fork is not False:
+        stop(f"pull request #{number} comes from another repository's branch {branch}")
+    if pr_head != head:
+        stop(f"pull request #{number} is at {str(pr_head)[:8]}, this worktree at {head[:8]}")
+    there = refs.get("refs/heads/" + branch)
+    if there != head:
+        stop(f"branch {branch} on GitHub is at {str(there)[:8]}, this worktree at {head[:8]}")
+    # Stashes belong to the whole repository, and only their message names the branch.
+    stashed = [l for l in run(["git", "-C", home, "stash", "list", "--format=%gs"]).splitlines()
+               if re.match(r"(WIP on|On) " + re.escape(branch) + ":", l)]
+    if stashed:
+        stop(f"stashed work of branch {branch}:\n  " + "\n  ".join(stashed[:5]))
 
 
 def missing_from(home, sha, kept):
@@ -207,7 +249,24 @@ def only_here(home, wt, server):
     return out
 
 
-def retire(path, apply, links_everywhere):
+def nothing_unsaved(home, wt):
+    """Stops when a file here is saved nowhere else: changed, untracked, ignored or
+    hidden from git. Asked at the start and again right before the removal."""
+    hidden = [l[2:] for l in run(["git", "-C", wt, "ls-files", "-v"]).splitlines() if l[:1] == "S" or l[:1].islower()]
+    if hidden:
+        stop("git is told not to report changes in:\n  " + "\n  ".join(hidden[:15]))
+    status = ["git", "-C", wt, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"]
+    dirty = run(status)
+    if dirty:
+        stop("uncommitted or untracked files:\n  " + "\n  ".join(dirty.splitlines()[:15]))
+    ignored = [l[3:].strip('"') for l in run(status + ["--ignored"]).splitlines() if l[:2] == "!!"]
+    odd = [i for i in ignored if not OK_IGNORED.search(i) and not same_env(home, wt, i)]
+    real_odd = [i for i in odd if holds_files(lp(os.path.join(wt, i.rstrip("/").replace("/", os.sep))))]
+    if real_odd:
+        stop("ignored files that may be notes or work; move them first:\n  " + "\n  ".join(real_odd[:15]))
+
+
+def retire(path, apply, links_everywhere, open_pr=False):
     wt = os.path.abspath(path)
     if not norm(wt).startswith(norm(WT_ROOT) + os.sep):
         stop(f"only worktrees under {WT_ROOT}")
@@ -243,32 +302,21 @@ def retire(path, apply, links_everywhere):
     busy = [n for n in IN_PROGRESS if os.path.exists(os.path.join(gitdir, n))]
     if busy:
         stop(f"a merge, rebase or similar is unfinished ({busy[0]})")
-    hidden = [l[2:] for l in run(["git", "-C", wt, "ls-files", "-v"]).splitlines() if l[:1] == "S" or l[:1].islower()]
-    if hidden:
-        stop("git is told not to report changes in:\n  " + "\n  ".join(hidden[:15]))
-    status = ["git", "-C", wt, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"]
-    dirty = run(status)
-    if dirty:
-        stop("uncommitted or untracked files:\n  " + "\n  ".join(dirty.splitlines()[:15]))
-    ignored = [l[3:].strip('"') for l in run(status + ["--ignored"]).splitlines() if l[:2] == "!!"]
-    odd = [i for i in ignored if not OK_IGNORED.search(i) and not same_env(home, wt, i)]
-    real_odd = [i for i in odd if holds_files(lp(os.path.join(wt, i.rstrip("/").replace("/", os.sep))))]
-    if real_odd:
-        stop("ignored files that may be notes or work; move them first:\n  " + "\n  ".join(real_odd[:15]))
+    nothing_unsaved(home, wt)
 
     run(["git", "-C", home, "fetch", "-q", "origin"])
     head = run(["git", "-C", wt, "rev-parse", "HEAD"])
     branch = run(["git", "-C", wt, "branch", "--show-current"])
-    server = on_server(home)
+    refs = on_server(home)
+    server = list(refs.values())
     if missing_from(home, head, server):
         stop(f"HEAD {head[:8]} is not on GitHub; push it or say why it can go")
     own = only_here(home, wt, server)
-    if branch:
-        url = run(["git", "-C", home, "remote", "get-url", "origin"])
-        slug = re.sub(r"(\.git)?/?$", "", re.split(r"github\.com[:/]", url)[-1])
-        raw = run(["gh", "pr", "list", "-R", slug, "--head", branch, "--state", "open", "--json", "number"])
-        if json.loads(raw or "[]"):
-            stop(f"branch {branch} still has an open pull request #{json.loads(raw)[0]['number']}")
+    prs = open_prs(home, branch) if branch else []
+    if prs and not open_pr:
+        stop(f"branch {branch} still has an open pull request #{prs[0][0]}")
+    if prs:
+        same_on_github(home, branch, head, prs, refs)
 
     try:
         links, nested = walk(wt)
@@ -283,6 +331,8 @@ def retire(path, apply, links_everywhere):
         stop("other folders link into it:\n  " + "\n  ".join(users[:10]))
 
     print(f"OK to retire: {wt}\n  branch {branch or '(detached)'} at {head[:8]}, links inside: {len(links)}")
+    if prs:
+        print(f"  pull request #{prs[0][0]} and its branch on GitHub have the same version; they stay as they are")
     for l in links:
         print(f"  link {plain(l)} -> {plain(os.path.realpath(l))}")
     for sha in own:
@@ -303,6 +353,14 @@ def retire(path, apply, links_everywhere):
         if os.path.isdir(probe) and not os.path.exists(wt):
             os.rename(probe, wt)
         stop(f"a program still uses it ({e})")
+    # The search above can take minutes, and `git worktree remove` stops for a changed
+    # file but not for a new commit, an ignored file or one hidden from git.
+    if run(["git", "-C", wt, "rev-parse", "HEAD"]) != head or run(["git", "-C", wt, "branch", "--show-current"]) != branch:
+        stop("it changed while it was being checked; run this again")
+    try:
+        nothing_unsaved(home, wt)
+    except Refused as e:
+        stop(f"it changed while it was being checked: {e}")
     for l in links:
         if os.name == "nt" and os.path.isdir(l):
             os.rmdir(l)  # removes the link itself, never the target
@@ -323,8 +381,8 @@ def retire(path, apply, links_everywhere):
 def main():
     flags = [a for a in sys.argv[1:] if a.startswith("--")]
     paths = [a for a in sys.argv[1:] if not a.startswith("--")]
-    if not paths or set(flags) - {"--apply"}:
-        print("REFUSED: usage: retire-worktree.py [--apply] <worktree path> [<worktree path> ...]")
+    if not paths or set(flags) - {"--apply", "--open-pr"}:
+        print("REFUSED: usage: retire-worktree.py [--apply] [--open-pr] <worktree path> [<worktree path> ...]")
         return 1
     refused = 0
     try:
@@ -334,7 +392,7 @@ def main():
         return 1
     for p in paths:
         try:
-            retire(p, "--apply" in flags, links)
+            retire(p, "--apply" in flags, links, "--open-pr" in flags)
         except (OSError, Refused) as e:
             refused += 1
             print(f"REFUSED: {e}" if len(paths) == 1 else f"REFUSED {p}: {e}")
