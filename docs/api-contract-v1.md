@@ -8948,7 +8948,8 @@ operator gets operator rights through the normal path, never through an override
 
 - `summary` is **required and first-class**, stored in `post_excerpt`, plain text, 1–300 chars.
   It is **never inferred from the body** and is present on list, rotator and detail.
-  *(v1.377, corrected)* An announcement's feed item carries no title or summary today (§4.32.8).
+  An announcement's feed item carries the title and the summary *(since v1.NEXT; before that,
+  neither)* (§4.32.8).
 - `title` plain text, 1–200 chars. `body` (detail only) is **Markdown source**, 1–20 000 chars.
 - *(v1.377)* `title`, `summary` and `body` are the text as the author typed it. They are never
   HTML and may hold `<`, `>` and `&`; a client must not insert them as HTML. Spaces at the start
@@ -9417,15 +9418,12 @@ operator moderation plus administrator recovery remain available.
 `FeedItem` kind **`announcement`**, activity module id **205**. **It never hosts a discussion**
 (`peepso_disable_comments` is set on the backing post).
 
-*(v1.377, corrected)* What the feed item carries today:
+What the feed item carries:
 
-- **No text.** Its `body` is empty: no `title`, no `summary`, no `published_at`.
 - **The date** is in `posted_at`, as on every feed item, and is the announcement's publication date.
-- **`links.self`** is the post's own permalink (`/u/:handle/post/:code`, or `/post/:act_id` when it
-  has no code), as on every feed item. It does not lead to the announcement's page.
 - **`author`** is the operator who wrote it, and `external_id` is the announcement's bare id.
-
-*(since v1.NEXT; before that the feed sent the kind with no body)*
+- **The text, the page and the announcement's address** *(since v1.NEXT; before that `body` was
+  empty and `links.self` was the post's own permalink)*:
 
 ```json
 {
