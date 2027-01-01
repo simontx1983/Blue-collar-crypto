@@ -17,7 +17,7 @@
 > inventory now matches code-declared == live. Row counts below remain the 2026-06-25
 > snapshot unless noted.
 
-Prefix: `wp_`. Engine: InnoDB. **65** `wp_bcc_*` tables live — all active; no orphans.
+Prefix: `wp_`. Engine: InnoDB. **68** `wp_bcc_*` tables live — all active; no orphans.
 (Recounted 2026-08-04: the prior "48" was the 2026-07-23 reconcile snapshot and had
 gone stale as Rank Phases 1–5, validator messaging, and search analytics appended
 rows without bumping it. Rank Phase 6 itself is a net-zero swap —
@@ -33,8 +33,11 @@ Rank helping emitters (2026-08-04) added `wp_bcc_trust_helpful_marks`,
 messages (2026-12-24) added `wp_bcc_no_more_messages`, 62 → 63. The
 feedback form (2026-12-28) added `wp_bcc_feedback`, 63 → 64. The
 credit history of Solana vote accounts (2026-12-30) added
-`wp_bcc_onchain_solana_votes`, 64 → 65. The
-inventory below holds 64 Active rows + 1 RETIRED marker (`wp_bcc_user_ranks`).)
+`wp_bcc_onchain_solana_votes`, 64 → 65. The former addresses of
+validators (2026-12-31) added `wp_bcc_onchain_former_addresses`, 65 → 66.
+Staff holds on claiming added `wp_bcc_onchain_claim_holds` and the staff
+decisions on disputes `wp_bcc_dispute_decisions` (both 2027-01-01), 66 → 68. The
+inventory below holds 67 Active rows + 1 RETIRED marker (`wp_bcc_user_ranks`).)
 
 Row counts are exact (`SELECT COUNT(*)`) for orphan candidates and ambiguous
 tables; the rest are the InnoDB `information_schema` estimate (≈), adequate for a
@@ -139,7 +142,8 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_user_reports | 2 | Member-on-member reports | UserReportRepository | Active |
 | wp_bcc_hidden_activities | 0 | Moderator-hidden activity ids | TableRegistry::hiddenActivities | Active |
 | wp_bcc_target_divergence_state | 5 | §J.8 divergence-state notifier sidecar (prior-state memory) | TableRegistry::targetDivergenceState | Active |
-| wp_bcc_disputes | 1 | Vote disputes (status, adjudication) — decided by open community polls (Rank Phase 6) | Disputes domain (DisputeRepository) | Active |
+| wp_bcc_disputes | 1 | Vote disputes (status, adjudication) — members vote in open community polls (Rank Phase 6), staff confirm every result | Disputes domain (DisputeRepository) | Active |
+| wp_bcc_dispute_decisions | 0 | The staff decision on a dispute, one per dispute | Disputes domain (DisputeDecisionRepository) | Active |
 | wp_bcc_trust_polls | 0 | Generic meaningful-voting poll engine — one row per poll over a subject (Rank Phase 6; `dispute` is the first poll_type; one OPEN poll per subject via STORED generated `open_lock` + unique index) | TableRegistry::polls / schema-polls.php / PollRepository | Active |
 | wp_bcc_trust_ballots | 0 | Per-voter poll ballots — one row per CAST (recast/withdraw close a row; §16.6 weight snapshot copied verbatim; close-time cluster-audit columns; one ACTIVE ballot per voter per poll via `active_lock`) | TableRegistry::ballots / schema-ballots.php / BallotRepository | Active |
 | wp_bcc_push_subscriptions | 3 | Web-push VAPID subscriptions per user/device | TableRegistry::pushSubscriptions | Active |
@@ -152,6 +156,7 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_wallet_links | 9 | User↔wallet links per chain | schema-wallets.php / WalletRepository | Active |
 | wp_bcc_onchain_signals | 3 | Unified on-chain trust signals (wallet age/tx/role boost) | schema-core.php / OnchainSignalRepository | Active |
 | wp_bcc_onchain_claims | 0 | Entity claims (incl. page claims via entity_type='page'; page team rows: claim_role administrator/representative, status invited/active) | schema-claims.php | Active |
+| wp_bcc_onchain_claim_holds | 0 | Staff holds on wallet claims with one validator key; a running hold has no ended_at, an ended one stays as a record | schema-claim-holds.php / ClaimHoldRepository | Active |
 | wp_bcc_validator_relationship_log | 0 | Hash-chained, append-only history of validator relationships (owner links, revokes, cancels, supersessions, team changes); rows never mutate | TableRegistry::validatorRelationshipLog / schema-validator-relationship-log.php / ValidatorRelationshipLogRepository | Active |
 | wp_bcc_operator_profiles | 0 | One shared public branding/profile record per validator operator account (brand name, bio, links, logo attachment) | schema-operator-profiles.php / OperatorProfileRepository | Active |
 | wp_bcc_operator_profile_overrides | 0 | Optional per-validator-page profile overrides; null inherits the operator's shared value | schema-operator-profiles.php / OperatorProfileRepository | Active |
@@ -161,6 +166,7 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_onchain_collection_pieces | 0 | Individual NFT pieces within a collection (TTL) | schema-collection-pieces.php | Active |
 | wp_bcc_onchain_validators | 3060 | Validator registry + enrichment (Cosmos/etc.) | schema-validators.php | Active |
 | wp_bcc_onchain_solana_votes | 0 | Per Solana validator: the last finished epoch and credit total seen on its vote account, and its open case if there is one | schema-solana-votes.php / SolanaVoteRepository | Active |
+| wp_bcc_onchain_former_addresses | 0 | The operator addresses a stored validator had before | schema-former-addresses.php / FormerAddressRepository | Active |
 | wp_bcc_onchain_delegations | 0 | Per-wallet validator delegations (TTL) | schema-delegations.php | Active |
 | wp_bcc_validator_msg_activation | 0 | Validator-messaging first-activation record (one row per validator page; the pre-claim backlog belongs to the first verified operator claim) | schema-validator-msg-activation.php | Active |
 | wp_bcc_validator_msg_queue | 0 | Validator-messaging pre-claim message queue (messages to a not-yet-claimed validator; delivered to the first verified operator on claim) | schema-validator-msg-queue.php | Active |
@@ -301,7 +307,7 @@ Per-(voter,page,category) trust vote with weight + vesting lifecycle.
 - weight_corrected_at · datetime · YES · K
 - reason · varchar(100) · YES
 - explanation · text · YES
-- status · tinyint · NO — `0` retracted by the voter (re-casting restores the row; purged after `BCC_TRUST_CLEANUP_VOTES` days) · `1` active (the only value any score, feed or count reads) · `2` removed by accepted dispute (re-vote blocked; never purged by the cleanup sweep) · `3` removed by moderation — admin clear, ring invalidation, account deletion (re-vote blocked; restorable via `VoteRemovalService::restoreModeratedVotes()` for `MODERATION_RESTORE_WINDOW_DAYS` = 90 days, then purged). Constants on `VoteRepository::STATUS_*`. Bulk removal only ever moves `1 → 3` (bcc-trust #428)
+- status · tinyint · NO — `0` retracted by the voter (re-casting restores the row; purged after `BCC_TRUST_CLEANUP_VOTES` days) · `1` active (the only value any score, feed or count reads) · `2` removed by accepted dispute (no new downvote on this page after a decision by BCC staff; an upvote is possible; never purged by the cleanup sweep) · `3` removed by moderation — admin clear, ring invalidation, account deletion (re-vote blocked; restorable via `VoteRemovalService::restoreModeratedVotes()` for `MODERATION_RESTORE_WINDOW_DAYS` = 90 days, then purged; a downvote that BCC staff found unfair in a dispute is not restored). Constants on `VoteRepository::STATUS_*`. Bulk removal only ever moves `1 → 3` (bcc-trust #428)
 - ip_address · varbinary(16) · YES · K
 - created_at · datetime · NO · K
 - updated_at · datetime · NO
@@ -598,7 +604,7 @@ Folded into `wp_bcc_trust_attestations` (kind=`vouch`); dropped by
 - Indexes: PRIMARY (id) [uq]; uq_active_attestation (attestor_user_id,target_kind,target_id,kind,revoked_at) [uq]; idx_attestor_active (attestor_user_id,kind,revoked_at,created_at); idx_attestor_target (attestor_user_id,target_kind,target_id); idx_target_active (target_kind,target_id,kind,revoked_at,created_at); idx_created (created_at)
 
 #### wp_bcc_trust_activity / wp_bcc_trust_activity_archive
-Recent trust-action log (rate-limit + fraud signal); archive holds aged-out rows. Identical column shape.
+Recent trust-action log (rate-limit + fraud signal); archive holds aged-out rows. Identical column shape. Rows move to the archive after 90 days. After 12 months they are deleted from both tables, except records of staff actions, page owners, votes and disputes, which stay with `ip_address` NULL (`bcc_trust_daily_cleanup`; list: `AuditLogRepository::KEPT_ACTIONS`).
 - id · bigint unsigned · NO · PK auto
 - user_id · bigint unsigned · NO · K
 - action · varchar(50) · NO · K
@@ -1072,6 +1078,8 @@ Moderator-hidden activity ids.
 
 #### wp_bcc_target_divergence_state
 §J.8 divergence-state notifier sidecar (prior-state memory + cooldown).
+`current_state` holds one of the five states, or `mixed` for "no state": an
+internal word that no response carries.
 - id · bigint unsigned · NO · PK auto
 - target_kind · varchar(20) · NO · K
 - target_id · bigint unsigned · NO
@@ -1083,8 +1091,11 @@ Moderator-hidden activity ids.
 ### Disputes
 
 #### wp_bcc_disputes
-Vote disputes (status, adjudication, reopen) — decided by open community
-polls since Rank Phase 6 (D-7). The panel-era denormalised tally columns
+Vote disputes (status, adjudication, reopen). Members vote in open community
+polls since Rank Phase 6 (D-7); when the vote closes the dispute waits as
+`awaiting_staff` until staff decide (`wp_bcc_dispute_decisions`). A dispute is
+open while it is `reviewing` or `awaiting_staff`, and `active_vote_lock` is
+its vote_id for exactly that long: one open dispute per downvote. The panel-era denormalised tally columns
 (`panel_accepts` / `panel_rejects` / `panel_size`) were dropped by the
 `cleanup_dispute_panel_v1` migration. For the reporter-result email,
 `resolved_notified_at` is the claim marker (set before the send) and
@@ -1106,7 +1117,33 @@ releases only claims that were never settled.
 - resolved_emailed_at · datetime · YES
 - active_vote_lock · bigint unsigned · YES · UQ (STORED GENERATED)
 - resolution_enqueued_at · datetime · YES
+- awaiting_staff_at · datetime · YES (since when the dispute waits for staff)
+- review_deleted_at · datetime · YES (when the writer deleted the review while the dispute was open, UTC; their 30 days without a new review of this page or member count from here. Emptied when the writer's account is deleted)
 - Indexes: PRIMARY (id) [uq]; uq_active_vote (active_vote_lock) [uq]; idx_vote; idx_page; idx_reporter; idx_reporter_created; idx_status; idx_status_created; idx_adjudication; idx_reconcile (status,adjudication_status,resolved_at)
+
+#### wp_bcc_dispute_decisions
+Who decided a dispute, when, how and why: both the permanent record and the
+lock. The UNIQUE key makes the first decision final, and a dispute gets its
+result only through this row. Written once; only `penalty_applied_at` and
+`downvote_result` (`removed` / `kept` / `gone`) are filled later, when the
+decision is carried out. `vote_active`, `vote_type` and `vote_text_hash`
+describe the downvote as staff saw it. Deleted together with the page's
+disputes.
+- id · bigint unsigned · NO · PK auto
+- dispute_id · bigint unsigned · NO · UQ
+- decided_by · bigint unsigned · NO
+- decided_at · datetime · NO
+- decision · varchar(20) · NO (`accepted` / `rejected` / `timeout_no_quorum`)
+- vote_outcome · varchar(20) · NO (`passed` / `failed` / `inconclusive` / `none`)
+- counted_voters · int unsigned · NO
+- weight_uphold · decimal(12,4) · NO; weight_reject · decimal(12,4) · NO
+- quorum_met · tinyint unsigned · NO; apply_penalty · tinyint unsigned · NO
+- reason · varchar(1000) · NO
+- vote_active · tinyint unsigned · NO; vote_type · tinyint · NO
+- vote_text_hash · char(64) · NO
+- penalty_applied_at · datetime · YES
+- downvote_result · varchar(10) · YES
+- Indexes: PRIMARY (id) [uq]; uq_dispute (dispute_id) [uq]
 
 #### wp_bcc_trust_polls
 Generic meaningful-voting poll engine (Rank Phase 6, §16–§19) — one row
@@ -1903,6 +1940,30 @@ Entity claims (incl. page claims via entity_type='page' — absorbed bcc_page_cl
 - Indexes: PRIMARY (id) [uq]; uq_user_entity (user_id,entity_type,entity_id) [uq]; idx_entity (entity_type,entity_id); idx_entity_role (entity_type,entity_id,claim_role,status); idx_user; idx_status; idx_recovery_pending
 - Page team rows (administrator, representative) use status `invited` / `active`, never `verified`, so readers of verified claims never see them; every reader of `entity_type='page'` rows names the roles it reads (PageClaimRolePolicy, D1).
 
+#### wp_bcc_onchain_claim_holds
+One row per hold staff put on wallet claims with one validator key. While
+`ended_at` is NULL nobody can claim a validator with that key, on any chain.
+Keys are compared in PHP, never in SQL (the columns ignore case, Solana and
+Polkadot addresses don't). Rows are never deleted; each change is also in the
+relationship log. Times are UTC computed in PHP.
+- id · bigint unsigned · NO · PK
+- page_id · bigint unsigned · NO — where the hold was set
+- validator_id · bigint unsigned · NO
+- claim_key · varchar(160) · NO — the validator's key as `ClaimKey` writes it
+- owner_key · varchar(160) · YES — Solana only: an owner key the announcement names
+- source · varchar(500) · NO — link to the public announcement
+- named_address · varchar(128) · NO · default ''
+- note · text · NO
+- owner_yes · text · NO — the recorded yes of BCC's owner, where a second person was needed
+- set_by · bigint unsigned · NO
+- set_at · datetime · NO
+- last_try_at · datetime · YES — the last refused claim with a held key
+- last_try_by · bigint unsigned · YES
+- ended_by · bigint unsigned · YES
+- ended_at · datetime · YES · K
+- end_reason · text · YES
+- Indexes: PRIMARY (id) [uq]; idx_ended (ended_at)
+
 #### wp_bcc_validator_relationship_log
 Hash-chained, append-only history of validator relationships: owner links
 (staff-approved or proven), revokes, cancels, supersessions and team
@@ -2654,11 +2715,20 @@ One row per Solana validator: what proves that its vote account is still the sam
 - vote_account · varchar(64) · YES — whose history this is
 - epoch / credits · bigint unsigned · YES — the last finished epoch seen and the credit total at its end
 - case_kind · varchar(20) · YES — `new_identity`, `identity_taken`, `history`, `other_vote`, `names_many`, `no_vote`; NULL without an open case
-- case_state · varchar(12) · YES · K — `waiting` (staff decide; its figures go on), `suspected` (two services are asked), `held` (it takes nothing)
+- case_state · varchar(12) · YES · K — `waiting` (its figures go on; the index run gives a proven `new_identity` its address, everything else is for staff), `suspected` (two services are asked), `held` (it takes nothing)
 - seen_identity / seen_vote · varchar(64) · YES — what the validator list showed for the case
 - case_since(K) / unclear_since / checked_at · datetime · YES — UTC
 - keep_name · tinyint(1) · NO — the stored name stays until the new identity publishes one
 - Indexes: PRIMARY (validator_id) [uq]; idx_case (case_state,case_since)
+
+#### wp_bcc_onchain_former_addresses
+One row for each time a stored validator got a new operator address: the address it had until then. The present one is in `wp_bcc_onchain_validators` only. Written in the transaction that changes the address (`SolanaIdentityChange`), and kept for good. Public chain data only.
+- validator_id · bigint unsigned · NO · PK — `wp_bcc_onchain_validators.id`
+- address · varchar(128) · NO · PK, K
+- changed_at · datetime · NO · PK — UTC
+- chain_id · bigint unsigned · NO · K
+- changed_by · varchar(8) · NO — `staff` (the button) or `run` (the validator index)
+- Indexes: PRIMARY (validator_id,address,changed_at) [uq]; idx_chain_address (chain_id,address)
 
 #### wp_bcc_onchain_delegations
 Per-wallet validator delegations (TTL).
@@ -2736,7 +2806,8 @@ One shared public branding record per validator-operator account: brand name, bi
 - user_id · bigint unsigned · NO · PK — the operator account
 - brand_name · varchar(100) · NO — default `''`
 - bio · text · NO
-- website_url / x_url / discord_url / telegram_url · varchar(255) · NO — default `''`
+- website_url / x_url / discord_url / telegram_url / youtube_url · varchar(255) · NO — default `''`
+- links · text · YES — the operator's own links as one JSON list of `{label, url}` (`OperatorLinkRules::toStore()`); NULL or `''` = none
 - logo_attachment_id · bigint unsigned · YES — the logo's WP attachment id. Not overridable per page
 - hidden_at · datetime · YES — when staff took this operator's profile off the public pages (UTC); NULL while it shows. No operator write changes it
 - created_at · datetime · NO
@@ -2749,7 +2820,8 @@ Optional per-validator-page overrides of `wp_bcc_operator_profiles` (same schema
 - user_id · bigint unsigned · NO · K — the operator account
 - brand_name · varchar(100) · YES
 - bio · text · YES
-- website_url / x_url / discord_url / telegram_url · varchar(255) · YES
+- website_url / x_url / discord_url / telegram_url / youtube_url · varchar(255) · YES
+- links · text · YES — as in `wp_bcc_operator_profiles`; NULL inherits, `''` = none on this page
 - created_at / updated_at · datetime · NO
 - Indexes: PRIMARY (page_id) [uq]; idx_user_page (user_id,page_id)
 
@@ -2809,7 +2881,7 @@ recorded here because **nothing else records them**: the master inventory above 
 post types, post meta or comment types at all. **This section is the only durable record — a
 change here is a manual review item, not a guarded one.**
 
-### Validator announcements — PLANNED, not implemented (2026-09-30)
+### Validator announcements (2026-09-30)
 
 Contract: [api-contract-v1.md](api-contract-v1.md) §4.32. Ships behind
 `bcc_announcements_enabled` (option, default **OFF**). **No `wp_bcc_*` table is added**, so the
