@@ -22,6 +22,7 @@ These were previously written only in the gitignored `bcc-trust/CLAUDE.md`, so a
 3. **No queries in templates.** Templates receive data from controllers or services.
 4. **Bounded queries.** Every `SELECT` has a `LIMIT`, a unique-key filter, a bounded `IN ()`, or is an aggregate.
 5. **Cache invalidation by generation counters.** Write paths increment a generation counter, and read paths key their cache by it.
+   - **No lock or limit relies on the cache alone.** A lock is `BCC\Core\DB\AdvisoryLock`. A limit is `BCC\Core\Security\Throttle::allow()`, which counts in the database through bcc-trust's `RateLimiter`.
 6. **PHPStan level 8, with no `@var` or `assert()` overrides.** Fix the types; don't suppress them.
 7. **No named parameters in cross-plugin calls.** Pass arguments positionally, to keep compiled autoloads stable under composer dump.
 8. **No user-facing UI in PHP.** PHP returns arrays, DTOs or JSON over REST. No shortcodes, no block types, no `templates/`, and no echoed HTML in services or controllers.
@@ -269,6 +270,7 @@ bcc-trust's `arch-guardrails.sh <name>` scans the directory `<name>` next to the
   - Before committing in an old worktree, check `git status` for unexpected ` D` lines.
 - **Delete the worktrees you opened, as the last step of every job** (R15). Once your PR is merged or closed, from the umbrella root: `python scripts/agent/retire-worktree.py "<worktree>"` (a dry run), then the same with `--apply`. Review worktrees too.
   - It unlinks every junction itself before removing, and refuses uncommitted, hidden or unpushed work, ignored notes, a branch with an open PR, a worktree that others link into, and one a program is using.
+  - **With an open PR** it stays by default, because the PR may still need a repair. When the folder has to go anyway, for example at a handover, add `--open-pr`: it goes only if GitHub has exactly the same version (one open PR, whose head and branch both equal this HEAD) and nothing is uncommitted or stashed. The PR and both branches stay; `git worktree add <path> <branch>` brings the folder back.
   - Commits that only the worktree's own history knows (amended or detached ones) are kept in the main checkout under `refs/retired/<worktree>/`, and the tool names them. They stay local; look at them with `git log refs/retired/<worktree>/<sha>`.
   - Give it several paths in one run when you retire more than one: it searches for links once.
   - If it refuses, fix the cause or report it. Don't work around it with `git worktree remove`, `--force` or a recursive delete.
