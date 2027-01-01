@@ -17,7 +17,8 @@
 #         `*Column dropped:*` history bullets, prose bullets, shared
 #         `#### a / b` headings, RETIRED blocks kept as history;
 #   code: literal ALTER ADD, migration-map `ADD COLUMN {$column} {$ddl}`,
-#         `{$clause}` fragment maps, CREATE TABLE … LIKE, and the three
+#         `{$clause}` fragment maps, a private method's parameter that is
+#         always called with a literal, CREATE TABLE … LIKE, and the three
 #         things that must NOT declare a column: a comment, a tests/ file
 #         and a hand-run scripts/ file.
 #
@@ -290,6 +291,90 @@ mutate "$CODE" '        $wpdb->query("ALTER TABLE {$alpha} {$clause}");' \
   $'        $wpdb->query("ALTER TABLE {$alpha} {$clause}");\n    }\n    foreach (bcc_fixture_unknown() as $c => $d) {\n        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$c} {$d}");'
 check "an ADD COLUMN {\$var} that cannot be resolved fails (never a skip)" 1 \
   'could not be resolved to a literal column list'
+
+# A column added through the parameter of a private method, called with literals.
+parameter_class() {
+  cat >> "$CASE_ROOT/$CODE" <<PHP
+final class Bcc_Fixture_Alpha {
+    public static function install(): void {
+        self::addDate('born_at');
+        self::addDate($1);
+    }
+    $2 static function addDate(string \$column): void {
+        global \$wpdb;
+        \$alpha = \$wpdb->prefix . 'bcc_alpha';
+        \$wpdb->query("ALTER TABLE {\$alpha} ADD COLUMN {\$column} DATETIME NULL");
+    }
+}
+PHP
+}
+
+new_root
+parameter_class "'gone_at'" private
+check "columns added through a private method's parameter are read (both undocumented)" 1 \
+  "Drift findings (fail) : 2"
+
+new_root
+parameter_class "'gone_at'" private
+mutate "$CODE" "self::addDate('gone_at');" "self::addDate('born_at');"
+check "such a column is named in the finding" 1 "born_at"
+
+new_root
+parameter_class '\$argv[1]' private
+check "a private method called with something else than a literal fails (never a skip)" 1 \
+  'could not be resolved to a literal column list'
+
+new_root
+parameter_class "'gone_at'" public
+check "a public method can be called from elsewhere, so it fails" 1 \
+  'could not be resolved to a literal column list'
+
+new_root
+parameter_class "'gone_at'" private
+mutate "$CODE" "self::addDate('born_at');" "array_map([self::class, 'addDate'], \$names);"
+check "a private method that is also passed as a callback fails" 1 \
+  'could not be resolved to a literal column list'
+
+# The names in the calls are not what the ALTER adds.
+unread() {
+  check "$1" 1 'could not be resolved to a literal column list'
+}
+for set in '$column = $column . "_utc";' '$column .= "_utc";' '[$column] = [$column . "_utc"];' 'change($column, $x = &$column);'; do
+  new_root
+  parameter_class "'gone_at'" private
+  mutate "$CODE" '        $alpha = $wpdb->prefix . '"'bcc_alpha';"$'\n        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME' \
+    "        $set"$'\n        $alpha = $wpdb->prefix . '"'bcc_alpha';"$'\n        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME'
+  unread "a parameter that gets another value in the method fails: $set"
+done
+
+new_root
+parameter_class "'gone_at'" private
+mutate "$CODE" '        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME NULL");' \
+  $'        foreach (bcc_fixture_unknown() as $column) {\n            $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME NULL");\n        }'
+unread "a foreach in the method that binds the same name is asked instead, and fails"
+
+new_root
+parameter_class "'gone_at'" private
+mutate "$CODE" '        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME NULL");' \
+  $'        $add = static function ($column) use ($wpdb, $alpha): void {\n            $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME NULL");\n        };'
+unread "a function in the method with a parameter of the same name fails"
+
+for after in '' '$later = static function () use ($column, $wpdb): void {'; do
+  new_root
+  parameter_class "'gone_at'" private
+  printf '%s\n' 'require "names.php";' '$alpha = $wpdb->prefix . "bcc_alpha";' "$after" \
+    '$wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} INT NULL");' "${after:+};}" >> "$CASE_ROOT/$CODE"
+  mutate "$CODE" '    foreach ($columns as $column => $clause) {'$'\n        $wpdb->query("ALTER TABLE {$alpha} {$clause}");' \
+    '    foreach ($columns as $name => $clause) {'$'\n        $wpdb->query("ALTER TABLE {$alpha} {$clause}");'
+  mutate "$CODE" '    foreach (bcc_fixture_alpha_map_columns() as $column => $ddl) {'$'\n        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} {$ddl}");' \
+    '    foreach (bcc_fixture_alpha_map_columns() as $name => $ddl) {'$'\n        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$name} {$ddl}");'
+  unread "an ALTER after the method${after:+, in a function without a name,} does not take its parameter"
+done
+
+new_root
+parameter_class "'gone_at'" private
+mutate "$CODE" 'final class Bcc_Fixture_Alpha {' 'trait Bcc_Fixture_Alpha {'
+unread "another file can call the private method of a trait, so it fails"
 
 new_root
 mutate "$CODE" "'ADD COLUMN frag_c INT NULL'" "'MODIFY frag_c INT NULL'"
