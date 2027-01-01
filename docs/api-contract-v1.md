@@ -5503,7 +5503,7 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
   - *"A comment was reported. Open the reports queue to check it."* (from the day comments can be reported)
   - *"An announcement was reported. Open the reports queue to check it."*
 - **v1.398:** new bell key `bcc_profile_post` (default on, **in-app only**: no push variant, excluded from the email digest). To a member when another member wrote on their profile ([Posts from others](#profile-posts)); nothing rings while that is switched off. `actor` = the writer; `external_id` = the post. `link` is `/u/{handle of the owner}?tab=activity&profile_post={id}`. Message: *"@{writer} wrote on your profile."*
-  - The bells and pushes for a comment, a reply or a mention under such a post open the same link, and go only to somebody who surely sees the post. The profile's owner gets none for the comments there.
+  - The bells and pushes for a comment, a reply or a mention under such a post open the same link, and go only to somebody who surely sees the post. The profile's owner gets none for a comment there, only for a reply to a comment of their own or a mention.
 - `email_digest` defaults `false` (opt-in).
 - `push.enabled` is the master toggle. Defaults `false` until the user explicitly enables it (a browser permission prompt fires on enable; no silent dispatch).
 - `push.events.*` defaults are all-on per V2 Phase 1 §P1.C3 — anti-noise carries the load via debounce + 5-min aggregation in `PushDispatcher`. The push event taxonomy is intentionally narrower than the bell ("bell shows everything; push is 'you really need to know'"). Adding a new push event requires extending `NotificationPrefs::PUSH_TYPES` server-side and the corresponding subscriber wiring.
@@ -11584,7 +11584,7 @@ Ships with bcc-trust #1314. **Switched off by default**; until it is turned on, 
 - **`post_visibility`** (`/me/profile-prefs`), a setting members already have, decides who can write.
 - **Comments, stokes and reports** use the routes every post has, with the differences named in that section. The moderation queue has the `post_kind` `profile_post` and a filter of the same name.
 - **No new table.**
-- **Clients:** show the section only when `shows_profile_posts` is `true`. `types.ts` gets the post, the two answers, the bell key and the queue's kind, together with the website's half.
+- **Clients:** show the section only when `shows_profile_posts` is `true`, and the switch for the new bell only when it is `true` on the member's own profile: `GET /me/notification-prefs` carries `bcc_profile_post` also while the feature is off. `types.ts` gets the post, the two answers, the bell key and the queue's kind, together with the website's half.
 
 #### ⚠ Breaking — views are counted several posts at once, and nothing about a reader is kept
 
