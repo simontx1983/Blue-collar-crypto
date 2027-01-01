@@ -210,6 +210,12 @@ should point at exactly one source-of-truth class or method per concept.
   with graceful per-user fallback. Any endpoint hydrating N member
   summaries MUST route through this, never loop `getSummary` bare.
   ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Support/MemberSummaryPrefetcher.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Support/MemberSummaryPrefetcher.php))
+- **The validator pages behind a whole public address** (operator address, on
+  Solana the vote account too) →
+  `BCC\Trust\Onchain\Repositories\ValidatorAddressRepository::pageIdsFor()`
+  ([ValidatorAddressRepository.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Onchain/Repositories/ValidatorAddressRepository.php)).
+  It reads the validator table and the page's mark only, never wallet links,
+  claims or members.
 - **List-hydration batch prefetch (page cards: validator / project /
   creator)** → `BCC\Trust\Core\Support\PageCardPrefetcher::primeFor($pageIds,
   $viewerId)` — same bundle/fallback contract as MemberSummaryPrefetcher;

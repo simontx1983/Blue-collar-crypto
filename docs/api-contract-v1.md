@@ -4833,9 +4833,9 @@ Paginated list of Cards filtered + sorted server-side. Backs `/directory`.
   - `kind` ∈ {`validator`, `project`, `creator`} — optional; omitted = all kinds (member excluded — members aren't browsed here)
   - `tier` ∈ {`elite`, `trusted`, `neutral`, `caution`, `risky`} — optional; reputation-tier slugs accepted verbatim (v1.57 retired the rarity vocabulary and its translation; doc corrected v1.70 — `risky` is selectable).
   - `sort` ∈ {`trust`, `newest`, `endorsements`, `followers`, `self_stake`} — optional; default `trust`. `self_stake` (bonded self-stake, DESC) is **validator-only** — see the validator-axis note below. *(v1.275, F-635)* A validator whose row the status projection hides (a stale chain, or an `active` row the chain's last two clean index runs did not return) sorts as having no stake reading, with the others that have none. *(v1.303)* So does a validator on a stopped network, whatever its row holds. **`kind=validator` under the default `sort=trust` *(v1.290)*:** the list leads with validators that have something behind them, then the quiet ones. Validators with a score, a claim or a follower come first, named ones before unnamed ones; then the quiet ones, named before unnamed; then the ranking score, then the newest id, inside each of those four groups. *(v1.301)* Before all of that, the list puts the validators whose card shows `onchain_signals.status` `active` first, and every other page second: jailed, inactive, `unknown`, a validator on a stopped network, a validator whose stored status the status projection hides (a stale chain, or an `active` row its chain no longer lists), and a page with no validator row. The four groups above then apply inside each of those two halves. This holds with or without a chain filter, and not with a `status` filter. Nobody leaves the list. Every other `kind`, every chosen `sort` and `GET /onboarding/suggestions` keep their order. There is no new parameter and the response shape is unchanged.
-  - `q` (search string) — optional; passed verbatim to the underlying `PageDiscoveryService`. **At most 100 characters** *(since v1.167)*: longer is a `400` before the handler runs (`rest_invalid_param`, from WordPress's validator), and the handler re-checks (`bcc_invalid_request`). **A request carrying `q` is rate limited** *(since v1.167)*: 10 per 5 s per account, or per /24 subnet (IPv6 /48) when anonymous, the same numbers as `GET /search`. Over the limit → `429 bcc_rate_limited`. Requests without `q` are not limited.
+  - `q` (search string) — optional; passed verbatim to the underlying `PageDiscoveryService`. It matches part of the page's title. *(v1.NEXT)* A **whole public validator address** also finds that validator's page, on every network with validator pages: the operator address, on Solana the vote account as well. Upper and lower case count on Solana and Polkadot; elsewhere capitals are read as small letters. Part of an address matches titles only. Only the validator's own record is searched, never a wallet a member linked, and the answer doesn't depend on whether the page is claimed. Two pages can answer one vote account. **At most 100 characters** *(since v1.167)*: longer is a `400` before the handler runs (`rest_invalid_param`, from WordPress's validator), and the handler re-checks (`bcc_invalid_request`). **A request carrying `q` is rate limited** *(since v1.167)*: 10 per 5 s per account, or per /24 subnet (IPv6 /48) when anonymous, the same numbers as `GET /search`. Over the limit → `429 bcc_rate_limited`. Requests without `q` are not limited.
   - `good_standing_only` (`1`|`true`|`on`|`yes` → true; anything else → false) — optional; default false. When true, restricts results to operators in good standing per §E1 (`reputation_tier ∈ {neutral, trusted, elite}`). Composes with `tier` via AND server-side, so `tier=common&good_standing_only=1` is a vacuously empty intersection rather than an error.
-  - `chain` (chain slug, e.g. `cosmos`) — optional; **validator-only**. Unknown slugs → `bcc_invalid_request` 400 (rejected at the boundary so a typo never silently returns empty).
+  - `chain` (chain slug, e.g. `cosmos`) — optional; **validator-only**. Unknown slugs → `bcc_invalid_request` 400 (rejected at the boundary so a typo never silently returns empty). *(v1.NEXT)* While the chains can't be read, any slug → `bcc_unavailable` 503: ask again.
   - `status` ∈ {`active`, `jailed`, `inactive`} — optional; **validator-only** on-chain status. `unknown` is intentionally not selectable. **v1.233 (F-584):** matches only validators on an active chain BCC has had a successful call to in the last 72 hours; on any other chain the stored status is not current, so no `status` value matches. **v1.NEXT:** for `status=active` only, on such a chain it also matches only validators that one of the chain's last two clean index runs returned (once the chain has two recorded clean runs; until then, as before). `jailed` and `inactive` keep only the v1.233 rule. *(v1.301)* A validator on a stopped network never matches any `status` value, whatever its stored status: its card reads `unknown`, which no filter value selects. The `status` filter and the card now agree.
   - `min_self_stake` (number ≥ 0) — optional; **validator-only**. Lower bound on bonded self-stake; validators below the floor (and those with no stake reading) are excluded. *(v1.275, F-635)* A validator whose row the status projection hides counts as having no stake reading, so the floor excludes it. *(v1.303)* A validator on a stopped network counts as having none too: its card sends no `self_stake` (§3.2, `chain_stopped`), so the floor excludes it and the sort places it last. A chain is current here when it is active and BCC has had a successful call to it in the last 72 hours (v1.233). Negative → `bcc_invalid_request` 400.
   - `page` (1..20) — optional; default 1. The hard ceiling protects against unbounded `OFFSET` filesort
@@ -4859,7 +4859,7 @@ Paginated list of Cards filtered + sorted server-side. Backs `/directory`.
   - With no `kind`, the list covers the three card kinds only (validator, project, creator), and so does the total. A page of any other type is neither counted nor given a slot.
   - The page ceiling is unchanged: past `page` 20 is still a 400, even when `total` is larger than 20 pages hold.
   - The frontend shows a count only when the server sends one.
-- **Errors:** `bcc_invalid_request` (bad `kind`, `tier`, `sort`, `chain`, `status`, negative `min_self_stake`, `page > 20`, or `q` over 100 characters) · `rest_invalid_param` 400 (`q` over 100 characters, rejected by WordPress before the handler) · `bcc_rate_limited` 429 (`q` requests over 10 per 5 s; *since v1.167*)
+- **Errors:** `bcc_invalid_request` (bad `kind`, `tier`, `sort`, `chain`, `status`, negative `min_self_stake`, `page > 20`, or `q` over 100 characters) · `rest_invalid_param` 400 (`q` over 100 characters, rejected by WordPress before the handler) · `bcc_rate_limited` 429 (`q` requests over 10 per 5 s; *since v1.167*) · `bcc_unavailable` 503 (a request with `chain` while the chains can't be read, `no-store`; *v1.NEXT*)
 - **Cache:** `Cache-Control: private, max-age=15`. Underlying `PageDiscoveryService` query is server-cached for 30s with a stampede lock; the short client TTL is courtesy for back-button nav.
 - **Mapping:**
   - Filter SQL ← `PageDiscoveryService::query()`. (`/bcc/v1/discover` was retired 2026-05-15 along with the legacy bcc-page-slider Gutenberg block it served; `PageDiscoveryService` is now used solely by this endpoint.)
@@ -7089,9 +7089,9 @@ Returns the enabled-chain catalog. Public; consumed by the wallet-link selector.
   }
   ```
   `chain_id_hex`, `explorer_url`, `native_token` and `icon_url` are `null` **or an empty string** when the chain row has no value for that column: the seeder writes an absent value through a `%s` placeholder, which stores `''`, so for example the Cosmos, Polkadot, Solana and NEAR chains return `chain_id_hex: ""`. Treat either as "not available" for each; do not assume an EVM-style `chain_id_hex` exists for every chain type. (`icon_url` is only ever written as a true `NULL`.) A strict-`null` guarantee would be a builder change with its own contract entry.
-- **Errors:** `bcc_rate_limited` 429.
+- **Errors:** `bcc_rate_limited` 429; `bcc_unavailable` 503, `no-store` *(v1.NEXT)*: the chains can't be read; ask again. Never an empty list.
 - **Rate limit:** 30/min/IP.
-- **Cache:** the route sends no `Cache-Control` of its own. A shared cache in front of the site (for example LiteSpeed) may still cache the response, so do not rely on it being uncached; clients cache it themselves (the frontend holds the catalog in its React Query cache). The server reads the active-chain list from its own object cache and transient.
+- **Cache:** a good answer sends no `Cache-Control` of its own. A shared cache in front of the site (for example LiteSpeed) may still cache the response, so do not rely on it being uncached; clients cache it themselves (the frontend holds the catalog in its React Query cache). The server reads the active-chain list from its own object cache and transient.
 
 ---
 
@@ -8140,8 +8140,9 @@ Public picker source for the §D6 composer's chain-tag multi-select. Returns act
 
 - **Auth:** anonymous-readable (so the composer can prefetch without `/me`).
 - **Response 200:** `{ "items": [ { "id": 3, "slug": "cosmos", "name": "Cosmos", "color": "#2E3148", "icon_url": "https://…" } ] }` (`color`/`icon_url` null when unset).
-- **Cache:** `Cache-Control: public, max-age=3600` (object-cache + 5-min transient via `ChainRepository::getActive()`).
-- **Mapping:** `BlogChainOptionsEndpoint::list` (route `BlogChainOptionsEndpoint.php:55`). FE `blog-endpoints.ts:getBlogChainOptions`.
+- **Errors:** `bcc_unavailable` 503, `no-store` *(v1.NEXT)*: the chains can't be read; ask again. Never an empty list.
+- **Cache:** `Cache-Control: public, max-age=3600` (object-cache + 5-min transient via `ChainRepository::getActiveIfRead()`).
+- **Mapping:** `BlogChainOptionsEndpoint::list` (route `BlogChainOptionsEndpoint.php:56`). FE `blog-endpoints.ts:getBlogChainOptions`.
 
 #### `POST /bcc/v1/blog/cover-image`
 
@@ -11380,6 +11381,20 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-31 — behaviour change, no change of shape — three routes say when the chains can't be read
+
+Ships with the bcc-trust PR "a failed read of the directory or the chains is not kept or shown as empty". No new route, field or error code.
+
+- **`GET /chains`, `GET /blog/chain-options` and `GET /cards?chain=`:** while the chains can't be read, the answer is `503` `bcc_unavailable` with `Cache-Control: no-store`: never an empty list, and for `chain` whatever the slug. The caller may ask again.
+- **Unchanged:** a list that is really empty is a `200`. On a good read an unknown slug is a `400` `bcc_invalid_request`. A list without `chain` doesn't read the chains for this check.
+
+### v1.NEXT — 2026-12-31 — behaviour change, no change of shape — the validator list finds a validator by its whole address
+
+Ships with the bcc-trust PR of the same name. No new route, field or error code.
+
+- **`GET /cards?q=`:** a whole public validator address finds the validator's page: the operator address on every network with validator pages, on Solana the vote account as well. Every other text is a title search, as before.
+- **Unchanged:** the filters, the order, the total, secret pages, and the limits on `q`.
 
 ### v1.NEXT — 2026-12-31 — changed behaviour, same shapes — a Solana validator's new address is taken over by itself
 
