@@ -72,7 +72,7 @@ These are the backend architecture rules. Until this page they were written down
 - `query()` returns `0` for successful DDL.
 - A failed `get_users()` lookup is cached.
 - `wp_cache_add` in a fallback can make a poisoned entry permanent.
-- The Redis drop-in returns its in-memory copy on a same-request re-read.
+- The object-cache drop-in returns its in-memory copy on a same-request re-read.
 
 ## Transactions and locks [VERIFIED]
 
@@ -117,7 +117,7 @@ These are the backend architecture rules. Until this page they were written down
    - write a runbook if it needs one (precedent: `bcc-trust:docs/scanner-schema-drop-runbook.md`).
 
    Write-based checks run only locally or on staging.
-4. Note in the PR that the deploy will run `dbDelta`, and whether the object cache needs a flush.
+4. Note in the PR that the deploy will run `dbDelta`. A release doesn't flush the object cache: see [DEPLOYMENT.md](DEPLOYMENT.md), Release checklist, "Caches".
 5. **Production data operations** (backfills, cleanups, dry-run then apply) need the project owner's explicit approval, and the ops role runs them. See [HANDOFF.md](HANDOFF.md).
 
 ## Tooling

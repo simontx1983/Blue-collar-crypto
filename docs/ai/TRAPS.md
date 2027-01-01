@@ -43,7 +43,7 @@ Areas: [Git, shell and Windows](#git-shell-and-windows) · [CI and GitHub](#ci-a
 - **20.** `wpdb::get_col()` never returns null; `get_row(null)` ignores `last_result`; `query()` returns 0 for successful DDL. Test `=== false`. The next query resets `last_error`, so read it straight after the query it describes.
 - **21.** A failed `get_users()` lookup is cached, and `FOUND_ROWS` clears `last_error`. Pass `cache_results => false` and `count_total => false` where it matters.
 - **22.** `wp_cache_add` in a fallback makes a poisoned entry permanent. Use `add` on a true miss and `set` on poison.
-- **23.** The Redis drop-in returns its in-memory copy on a same-request re-read. Use `wp_cache_get($k, $g, true)`.
+- **23.** The object-cache drop-in returns its in-memory copy on a same-request re-read. Use `wp_cache_get($k, $g, true)`.
 - **24.** `admin-post.php` reads `$_REQUEST`, and PeepSo's input reads `$_GET` first. Pin request keys to neutral values; never unset them.
 - **25.** A PeepSo core/add-on version mismatch silently unregisters add-ons on web requests while WP-CLI looks healthy. Check version alignment first.
 - **26.** PeepSo comment rows share a module id with posts and carry no group id. Identify comments by `act_comment_object_id > 0`.

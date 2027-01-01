@@ -97,14 +97,14 @@ The specific gates for each release are tracked privately by the maintainers. Th
 5. **Dispatch** core, then search, then trust. Each dispatch passes its `expected_sha`, then waits for the owner to approve it in GitHub ("Review deployments"). Each health probe must pass before the next plugin.
    - **Start when the owner is ready** (owner, 2026-12-18): ops finishes all its checks, then asks the owner "ready to click?" before each dispatch, and dispatches only after his yes. The full backup, his Approve click and the timing windows stay as they are.
 6. **Schema.** If any trust schema file's normalised hash changed, `dbDelta` runs on the first request ([DATABASE.md](DATABASE.md)). Watch for the version being stamped.
-7. **Caches.** Purge where the release notes say to: an object-cache group or tag, or the LiteSpeed cache on `cms.`. A stale persistent object cache can make the schema installer re-run on every request, so flush it on upgrade ([`testnet-deploy-checklist.md`](../testnet-deploy-checklist.md), caching section).
+7. **Caches.** A release doesn't flush the object cache. Live and staging may share it, so a flush on one can empty both. A single object-cache group can't be purged either: the call does nothing and reports success. A release that needs old answers gone changes the key or the generation counter in the code. Page-cache tags named in the release note can be purged. If the schema installer runs on every request, a stale version is the likely cause: tell the coordinator, and flush only with the owner's yes.
 8. **Read-only post-checks.** Health endpoint, probes, and the specific checks named in the release notes.
 9. **Then merge held frontend PRs.** These are frontend PRs that were waiting for this backend to be live.
 
 ### Rollback [DOC, `rollback-procedure.md`]
 
 - **Code:** revert on `main`, which redeploys staging, then dispatch production at the new tip. Any other route follows `rollback-procedure.md`, with the owner's approval.
-- **Data:** restore the pre-deploy dump, then flush the object cache.
+- **Data:** restore the pre-deploy dump. The object cache then holds answers from before the restore, so it has to be emptied. Live and staging may share it: pause staging work first, and get the owner's yes for the flush together with the yes for the restore.
 - **Frontend:** use Vercel "Promote" on the previous deployment, or `vercel rollback`.
 
 ## Frontend [VERIFIED]

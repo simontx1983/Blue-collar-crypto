@@ -27,7 +27,7 @@ Paths are given as `repo:path`. Plugin repos live on disk under `app/public/wp-c
    └─ PeepSo      profiles, groups, pages, activity, messages (data model; its UI is not used)
    │
    ├─► MariaDB (production) / MySQL 8 (local). Tables: wp_bcc_*, peepso_*, WordPress core
-   ├─► Redis object cache (production drop-in): rate limits, generation counters, caches
+   ├─► Object cache (LiteSpeed Cache with Memcached in production): rate limits, generation counters, caches
    └─► Chains and providers: RPC/LCD endpoints, Alchemy, the Helius webhook (Solana), on-chain fetchers
 ```
 
@@ -152,7 +152,7 @@ See [DATABASE.md](DATABASE.md) for:
 
 | Layer | What | Rule |
 |---|---|---|
-| Object cache | Redis drop-in in production | It is required: rate limiting and API budgets fail closed without it |
+| Object cache | LiteSpeed Cache's object cache (Memcached) in production | It is required: rate limiting and API budgets fail closed without it |
 | Generation counters | The write path bumps a counter; read-path cache keys include it | The source of truth for bcc-search counters is an option, mirrored to cache, and it never regresses (`bcc-search:app/Support/CacheGeneration.php`) |
 | Last-known-good | Search responses, hidden-activity and caution lists | Used instead of "empty" when a fresh read fails |
 | Edge (LiteSpeed) | `bcc-trust:app/Infrastructure/EdgeCache.php` | **All BCC REST responses and all credentialed requests are excluded** (policies of 2026-08-06 and 2026-08-20). *Why:* entries keyed only by URL were served to browsers with the wrong CORS headers for days |

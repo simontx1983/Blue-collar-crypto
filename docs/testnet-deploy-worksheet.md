@@ -77,7 +77,7 @@ NEXTAUTH_SECRET            = ____________________________________________
 
 ### 1e. Object cache
 - [ ] Redis drop-in configured (`WP_REDIS_HOST/PORT/PREFIX/DATABASE`) + `WP_CACHE`
-- [ ] `wp cache flush` after any DB import/restore
+- [ ] After any DB import/restore: empty the object cache as in [DEPLOYMENT.md](ai/DEPLOYMENT.md), "Rollback", Data
 
 ---
 
@@ -87,7 +87,7 @@ NEXTAUTH_SECRET            = ____________________________________________
 - [ ] Send ONE test: change a test account's password → confirm the email arrives
 - [ ] **Cron**: `define('DISABLE_WP_CRON', true);` + system cron hitting `wp-cron.php` (or `wp cron event run --due-now` each minute)
 - [ ] `wp cron event list` → all recurring hooks from `docs/cron-registry.md` present (they self-heal on load)
-- [ ] **PeepSo → Configuration → Profiles → Avatars → uncheck "Name-based avatars"**, then `wp cache flush`  ← perf (see checklist §6)
+- [ ] **PeepSo → Configuration → Profiles → Avatars → uncheck "Name-based avatars"**  ← perf (see checklist §6; the setting is object-cached, see [DEPLOYMENT.md](ai/DEPLOYMENT.md), "Caches")
 
 ---
 
@@ -113,7 +113,7 @@ NEXTAUTH_SECRET            = ____________________________________________
 
 ## Step 5 — Post-deploy health gates (run in order; commands in GOLDEN_PATHS.md)
 
-- [ ] **Schema**: `[bcc-trust] schema migration firing` appears in the log exactly ONCE, then never (more = stale cache → `wp cache flush`)
+- [ ] **Schema**: `[bcc-trust] schema migration firing` appears in the log exactly ONCE, then never (more = stale cache → see [DEPLOYMENT.md](ai/DEPLOYMENT.md), "Caches")
 - [ ] **Auth path**: signup → login → `GET /wp-json/bcc/v1/me` returns the canonical envelope
 - [ ] **System health endpoint**: all subsystems GREEN
 - [ ] **DegradationMetric**: no unexplained events in the first hour
