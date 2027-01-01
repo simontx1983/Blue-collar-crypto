@@ -962,7 +962,7 @@ wp cron event list --fields=hook,next_run_relative,recurrence
 | `bcc_onchain_retry_bonus` | hourly | Failed bonus retry |
 | `bcc_gated_group_provision` | daily | Gated-group provisioning |
 | `bcc_gated_group_reconcile_sweep` | twicedaily | Holder-group reconcile |
-| `bcc_core_rl_cleanup` | bcc_thirty_minutes | Rate-limit table cleanup |
+| `bcc_core_rl_cleanup` | bcc_thirty_minutes | Rate-limit table cleanup; also bcc-core's own log files older than 30 days, once that is switched on (`wp bcc-core log-files`) |
 | `<NftEthIndexerWorker::CRON_HOOK>` | bcc_one_minute | V2 NFT indexer |
 
 **Failure means:** A cron didn't get scheduled on plugin activation. Per memory note `project_v2_nft_cron_drift_incident.md`, the activation hook only fires on plugin activate — sites upgraded in-place may never schedule new events. Re-activation (deactivate → activate) re-fires the activation block. Plugin code now also self-heals on `plugins_loaded` — DO NOT remove the apparent redundancy.

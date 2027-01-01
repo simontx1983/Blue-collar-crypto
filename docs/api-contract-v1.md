@@ -7173,7 +7173,7 @@ Revoke a previously-given endorsement. Same controller/service split and respons
 Client anti-fraud signal submission. Fire-and-forget — the FE caller swallows errors (it is a fraud signal, never a UX gate). Delegates to `UserStatusController::store_fingerprint`.
 
 - **Auth:** Bearer **required** (logged-in + not-suspended; handler re-checks `get_current_user_id()`)
-- **Body (JSON):** `fingerprint.hash` (**required**, hex, length 32–128, `/^[a-f0-9]+$/i` — FE sends a 64-char SHA-256) · `data` (optional object — coarse browser signals; stored to `bcc_last_fingerprint_data` only if ≤ 10240 bytes, else silently dropped)
+- **Body (JSON):** `fingerprint.hash` (**required**, hex, length 32–128, `/^[a-f0-9]+$/i` — FE sends a 64-char SHA-256) · `data` (optional object — coarse browser signals; read for the automation check, not stored *(v1.NEXT)*)
 - **Response 200:** `{ "success": true, "data": { "stored": true } }` — **deliberately opaque** (no fraud verdict / account-count / automation score, to deny attacker feedback).
 - **Errors:** `bcc_rate_limited` (429) · `bcc_invalid_request` (400 — not-authenticated / invalid fingerprint data / invalid format; other exceptions return the generic message under the same code)
 - **Rate limit:** shared `api` bucket (`RateLimiter::allow('api')`)
@@ -11150,6 +11150,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — the device check no longer stores the browser signals it is sent
+
+Ships with bcc-trust #1317. No route, field or answer changes.
+
+- **`POST /bcc-trust/v1/device-fingerprint`:** `data` is accepted and read for the automation check as before, but not kept with the account any more. The device code, the check, the score and the alerts are unchanged.
+- **Clients:** nothing to do.
 
 ### v1.396 — 2027-01-01 — behaviour change — a member's own settings pages say when settings can't be read or saved
 
