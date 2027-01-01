@@ -95,7 +95,8 @@ of silently attributing the proxy IP to every user.
 → Object — live on staging since 2026-07-16; Redis is **not offered** on
 shared plans, see §1.6). The Redis path below applies to a **VPS/Agency
 tier** move: Redis drop-in (`WP_REDIS_HOST/PORT/PREFIX/DATABASE`) + `WP_CACHE`.
-After ANY restore/clone of wp_options: `wp cache flush`. A stale persistent
+After ANY restore/clone of wp_options the object cache has to be emptied. How, and
+who says yes: [DEPLOYMENT.md](ai/DEPLOYMENT.md), "Rollback", Data. A stale persistent
 cache serving an old `bcc_trust_schema_version` re-runs the ~200-query
 schema installer on every request (see boot-floor fix, 2026-06-12 — the
 gate now logs `[bcc-trust] schema migration firing` when it triggers;
@@ -289,7 +290,8 @@ NOT travel with the codebase, so they must be set in each environment's
       change that makes this swap visually invisible
       (`isPeepSoPlaceholder` covering the default PNG) is already shipped.
 
-      After flipping: `wp cache flush` (the setting is object-cached), and
+      The setting is object-cached. Before you flush anything, see
+      [DEPLOYMENT.md](ai/DEPLOYMENT.md), Release checklist, "Caches". Then
       optionally clear the now-unused generated meta:
       `DELETE FROM wp_usermeta WHERE meta_key IN
       ('wp_peepso_name_based_avatar_url',

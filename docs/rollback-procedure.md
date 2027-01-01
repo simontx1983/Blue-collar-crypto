@@ -73,7 +73,7 @@ your only restore source.
 1. Deploy per [deploy-runbook.md](deploy-runbook.md) (plugin-scoped rsync via Actions — staging
    auto, production manual dispatch). First-time provisioning of a fresh box:
    [testnet-deploy-checklist.md](testnet-deploy-checklist.md) (activate bcc-core first;
-   `wp cache flush`).
+   for the object cache see [DEPLOYMENT.md](ai/DEPLOYMENT.md), "Caches").
 2. Run the **post-deploy health gates** (checklist §5) and the smoke walk in
    [GOLDEN_PATHS.md](GOLDEN_PATHS.md): `/system/ping` → auth critical path → `/system/health` all
    GREEN → DegradationMetric noise floor → guard scripts exit 0 → boot-floor probe.
@@ -114,7 +114,8 @@ Production code rollback has two routes, per affected plugin repo:
    leaves `main` ahead of production. Follow up with a revert on `main` before the next
    production dispatch, or that dispatch will redeploy the bad code.
 
-After either route: `wp cache flush` on the box (over SSH).
+Neither route flushes the object cache: see [DEPLOYMENT.md](ai/DEPLOYMENT.md), Release checklist,
+"Caches".
 
 Staging is not restricted this way: a manual staging dispatch deploys whatever ref it is
 run from. So a staging-only rollback can still use a ref pointed at the last-good SHA.
@@ -126,10 +127,10 @@ Only when a deploy corrupted/migrated data and a code rollback isn't enough:
 ```bash
 # Restore into the live DB (DESTRUCTIVE — overwrites current state with the snapshot):
 mysql -h <DB_HOST> -P <DB_PORT> -u <USER> -p <DB_NAME> < backup-<timestamp>.sql
-wp cache flush
 ```
 Prefer restoring into a **scratch DB first** to inspect, then swap, if downtime allows. After any
-restore: `wp cache flush` (object cache + read-model caches must be re-warmed).
+restore the object cache has to be emptied: see [DEPLOYMENT.md](ai/DEPLOYMENT.md), "Rollback", Data,
+for what to pause first and whose yes it needs.
 
 ### When to roll back vs. forward-fix
 - Roll back: auth broken, `/system/ping` 503, data integrity at risk, or cause unknown.
