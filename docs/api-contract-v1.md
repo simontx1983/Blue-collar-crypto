@@ -7738,9 +7738,10 @@ exist and who wrote them. A client must not branch on it.
   an unknown place or an id that is no positive whole number is
   `rest_invalid_param` **400**, and then **nothing** of the request is
   counted.
-- **Rate limit:** 30 requests per 5 minutes per member, or per shortened
-  network address when signed out. It never names a post. Over it: 204, and
-  nothing is counted.
+- **Rate limit:** 12 requests per 5 minutes per member; signed out, 30 per
+  shortened network address, because several readers can share one. Each
+  member has a counter of their own, apart from the network's. It never names
+  a post. Over it: 204, and nothing is counted.
 - **Switched off by default:** the site option `bcc_post_views_enabled`. Off,
   this route answers 204 and does nothing else, and no feed item carries
   `view_count` (§3.3). Counts from before stay stored.
