@@ -17,7 +17,7 @@
 > inventory now matches code-declared == live. Row counts below remain the 2026-06-25
 > snapshot unless noted.
 
-Prefix: `wp_`. Engine: InnoDB. **66** `wp_bcc_*` tables live — all active; no orphans.
+Prefix: `wp_`. Engine: InnoDB. **68** `wp_bcc_*` tables live — all active; no orphans.
 (Recounted 2026-08-04: the prior "48" was the 2026-07-23 reconcile snapshot and had
 gone stale as Rank Phases 1–5, validator messaging, and search analytics appended
 rows without bumping it. Rank Phase 6 itself is a net-zero swap —
@@ -34,8 +34,10 @@ messages (2026-12-24) added `wp_bcc_no_more_messages`, 62 → 63. The
 feedback form (2026-12-28) added `wp_bcc_feedback`, 63 → 64. The
 credit history of Solana vote accounts (2026-12-30) added
 `wp_bcc_onchain_solana_votes`, 64 → 65. The former addresses of
-validators (2026-12-31) added `wp_bcc_onchain_former_addresses`, 65 → 66. The
-inventory below holds 65 Active rows + 1 RETIRED marker (`wp_bcc_user_ranks`).)
+validators (2026-12-31) added `wp_bcc_onchain_former_addresses`, 65 → 66.
+Staff holds on claiming added `wp_bcc_onchain_claim_holds` and the staff
+decisions on disputes `wp_bcc_dispute_decisions` (both 2027-01-01), 66 → 68. The
+inventory below holds 67 Active rows + 1 RETIRED marker (`wp_bcc_user_ranks`).)
 
 Row counts are exact (`SELECT COUNT(*)`) for orphan candidates and ambiguous
 tables; the rest are the InnoDB `information_schema` estimate (≈), adequate for a

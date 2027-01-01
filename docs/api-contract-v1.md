@@ -4225,6 +4225,61 @@ Owner/manager/site-admin control for a single group knob: may **ordinary members
   - `bcc_invalid_request` (400) — missing/invalid group id
 - **Mapping:** `GroupsService::setPublicAllMembersPolicy` — `resolveGroupAccess` (existence + secret-gate → 404, no leak), then the canonical `GroupsService::canManagePublicAllPolicy` (owner/manager/`manage_options`; moderator excluded), then `GroupPostPolicyRepository::setPublicAllMembers` writes the `_bcc_group_public_all_members` post-meta ('1' on; deleted on off). The read side is surfaced on the group-detail response (§4.7 `can_use_public_all` / `can_manage_public_all_policy` / `public_all_members_enabled`).
 
+#### Staff edit an ordinary community *(v1.NEXT)*
+
+Three routes for **site administrators only** (`manage_options`, not suspended). A community's owner, managers and moderators get 403. They work on ordinary, member-made communities (`type: user`) only.
+
+Rules shared by the three:
+
+- **Auth:** Bearer. 401 `bcc_unauthorized` signed out; 403 `bcc_forbidden` for anyone who isn't a site administrator, and for a suspended one (`error.data.reason_code` = `account_suspended`). 503 `bcc_unavailable` when the account's status can't be read: try again; nothing was read or written. Before any work, as §4.34.
+- **Secret communities:** a `secret` community answers `bcc_not_found` 404, exactly as a missing one, also to an administrator who is a member of it. So does a community that isn't published, for its owner too, one whose privacy or kind can't be read, and one that a colleague makes secret while the change waits for its turn; nothing is written then.
+- **Other kinds:** a Hall, holder, delegator or system community answers `bcc_invalid_request` 400, `error.data.reason` = `kind_not_supported`.
+- **Limits:** per staff member and minute, 60 reads and 20 writes. 429 `bcc_rate_limited`.
+- **Cache:** `no-store`.
+
+#### `GET /bcc/v1/me/groups/:id/settings`
+
+The values for the edit form.
+
+- **Response 200** (`CommunitySettings`):
+  ```json
+  { "id": 4231, "slug": "node-runners", "name": "Node Runners", "description": "The whole text, HTML included", "privacy": "open",
+    "privacy_options": [ { "value": "closed", "allowed": true, "reason_code": null }, { "value": "secret", "allowed": false, "reason_code": "open_requests" } ],
+    "cover_url": "https://…", "links": { "self": "/communities/node-runners" } }
+  ```
+  - `description` is the full text **as stored: HTML**. Show it in the form as plain text (the value of a text field), never as rendered HTML. The community page (`GET /groups/:slug`) carries the first 200 characters only; saving those would cut the text.
+  - `privacy_options` lists the **stricter** values only, never the current one. `reason_code` when not allowed: `trust_minimum` (the community has a trust minimum and has to stay open), `open_requests` (people wait for an answer to their request to join), `unavailable` (couldn't be checked; retry).
+  - `cover_url` is `null` without a cover, or when it can't be read.
+- **Errors:** as above, and `bcc_unavailable` 503 (a read failed; retry).
+
+#### `PATCH /bcc/v1/me/groups/:id/settings`
+
+- **Body:** `name`, `description`, `privacy`; each optional, at least one. Only what is sent changes. **Send only the fields the person changed**, never the whole form: for one field the last save wins, without a warning, so an older form would put back a name or text that a colleague has just removed. The address (`slug`) never changes. The rules for name and description are those of `POST /me/groups` (3 to 100, up to 2000).
+- **Response 200:**
+  ```json
+  { "group_id": 4231, "changed": ["name", "privacy"], "settings": { "...": "CommunitySettings" }, "now_hidden": false, "open_requests_left": 0, "audit_degraded": false }
+  ```
+  - `changed` holds what is different now; `[]` = it already was so, which is a success too.
+  - `settings` shows the community as it is after the change, with what a colleague changed just before or after it. So `privacy` can be stricter than what was sent or shown before.
+  - `now_hidden` is `true` when the community is `secret` afterwards, by this change or a colleague's, or when its privacy can't be read. `settings` is then `null`. These routes answer 404 for a secret community, and there is no way back. Say so before the change.
+  - `open_requests_left`: requests to join that arrived during this change to `secret`. Only the community's owner can answer them now. `null` = couldn't be counted, or the community is hidden for another reason.
+  - `settings` is also `null`, with `now_hidden` `false`, when the values couldn't be read back. The change stands: load them again.
+  - `audit_degraded` `true`: the change stands, but its audit entry couldn't be written.
+- **Errors:**
+  - `bcc_invalid_request` 400, `reason` = `nothing_sent`, or `invalid_value` with `field` (`name` · `description` · `privacy`) and `rule` (`min_length` · `max_length` · `format` · `enum`).
+  - `bcc_conflict` 409, `field` = `privacy`, `reason` = `privacy_cannot_open` (privacy only becomes stricter) · `trust_minimum` · `open_requests`. Nothing is saved, the name and description neither.
+  - `bcc_unavailable` 503. With `reason` = `unconfirmed` the write ran and **part or all of it may be saved**: `data.changed` lists what was seen to be stored. When it holds the name or description but not `privacy`, the new text can be read by everybody who could read the old one until the privacy goes through: say that the text is saved and the community is still as open as before. Name and description are saved first and `privacy` last, only once the text is confirmed. Reload before trying again; the same call can be sent again. If the text keeps failing, send `privacy` on its own. After `unconfirmed` on a change to `secret`, a 404 on the next call means that the community is most likely secret now: say so, not "not found". Without a reason **nothing was saved** (the community was busy, a read failed, or the write failed and everything is as before): try again.
+- Visitors who are signed out can see the old values for a few minutes (public cache times).
+- Members aren't told about the change.
+
+#### `DELETE /bcc/v1/me/groups/:id/cover`
+
+Takes the cover picture down; the file is deleted for good.
+
+- **Response 200:** `{ "group_id": 4231, "removed": true, "audit_degraded": false }`; `removed` `false` = there was none.
+- **Errors:** as above, and `bcc_unavailable` 503: with `reason` = `unconfirmed` the picture may be gone or not (reload), without a reason nothing was removed.
+- ⚠ When the cover was set, a photo post with its **own copy** of the picture was published as well. It stays. **The dialog must say so**; that post is deleted like any other post.
+
 #### Join requests and invitations (v1.132, F-272)
 
 Getting into **closed** and **secret** plain groups (`type` ∈ `user|system`). A member asks to join a closed group and an owner or manager approves or denies; an owner or manager invites a member to a closed or secret group and the invitee accepts or declines. Holder groups, Halls and delegator communities have their own gates and answer `bcc_invalid_request` (400) on every route below.
@@ -8213,6 +8268,7 @@ Cross-kind single-group detail view-model (`nft`/`hall`/`system`/`user`). Powers
   ```json
   { "id": 4231, "slug": "holders-bored-apes", "name": "Bored Apes", "type": "nft", "privacy": "closed", "description": "…", "image_url": "https://…", "image_fallback_url": null, "member_count": 87, "verification": { "kind": "on_chain", "label": "On-Chain Verified" }, "activity": { "posts_last_7d": 14, "active_members_7d": 5, "last_activity_at": "2026-05-04T14:22:00Z", "heat": "warm", "heat_label": "Warm" }, "collection_stats": { "...": "§4.7.4 block, NFT-type only else null" }, "viewer_membership": { "is_member": true, "joined_at": "2026-01-12T00:00:00Z" }, "permissions": { "can_join": { "allowed": false, "unlock_hint": null, "reason_code": "already_member" }, "can_leave": { "allowed": true, "unlock_hint": null, "reason_code": null }, "can_read_feed": { "allowed": true, "unlock_hint": null, "reason_code": null } }, "feed_visible": true, "members_visible": true, "can_use_public_all": true, "can_manage_public_all_policy": false, "public_all_members_enabled": false, "chain_tag": "ethereum", "trust_min": null, "links": { "self": "/groups/holders-bored-apes" }, "card": { "...": "community Card view-model per §3.2.4 — card_kind: \"community\", community_dossier populated" } }
   ```
+  - `can_edit` *(v1.NEXT, additive)*: `true` only for a site administrator who isn't suspended, on a `type: user` community that isn't `secret`. Show the edit form when it is `true`; treat an absent field as `false`.
   - `card` (v1.27, additive): the full §3.2.4 community Card, composed from the same data already resolved for the flat fields (zero extra queries). New consumers render `group.card` via the CardFactory; the flat fields remain during the migration window.
   - `name` of an `nft` community is its collection's name *(v1.NEXT; before that with "Holders: " in front, and a stored name keeps it until it is renamed)*. `slug` did not change and still starts with `holders-`; don't build one from the other. Two communities can have the same name, a member's own community and an `nft` one included: `slug` and `id` tell them apart, and `type` says which kind it is.
   - `type` ∈ `nft|validator|hall|system|user`; `privacy` ∈ `open|closed|secret`. `image_url`/`collection_stats` are NFT-type only (else `null`); `validator_stats` (v1.52, §4.7.4 block) is `validator`-type only (else `null`); `verification` is present for both on-chain-gated kinds (`nft`, `validator`) and `null` elsewhere. `can_join` for a `validator` group (**v1.156, F-359**) is `{allowed: true, reason_code: "verify_on_join", unlock_hint: "Delegate at least <min> to this validator to join its community."}` (`"Delegate to this validator to join its community."` when the minimum is unknown) — delegation is not checked on this render; the join door (§4.7.8) verifies it. It used to be `{allowed: false, reason_code: "not_eligible"}` for everyone, delegators included. An `nft` group answers `verify_on_join` too (the holder join door verifies the wallet), and `not_eligible` only when the group has no usable gate config. (Lists don't read gate configs, so such a misconfigured group still reads `verify_on_join` on cards and the profile tab; its join door refuses it.) `activity` is the §4.7.1 heat tile (defaults `posts_last_7d: 0, heat: "cold", heat_label: "Quiet"`). `viewer_membership`: `null` (anon), `{is_member: false, joined_at: null, status}` (authed non-member), `{is_member: true, joined_at, status: "member"}` (member). **`status` (v1.132)** ∈ `none|requested|invited|member` — `requested` = the viewer's join request is pending, `invited` = the viewer holds an invitation; a banned row reads as `none` (no disclosure here; `can_join.reason_code: "removed"` covers it). `permissions.*` each `{allowed, unlock_hint, reason_code}` (render `unlock_hint` verbatim per §A2/§N7); `can_join.reason_code` ∈ `auth_required|already_member|removed|suspended|unavailable|verify_on_join|not_eligible|trust_threshold|requires_approval|invite_only` (`suspended`, v1.NEXT: the viewer's account is suspended; `unavailable`: the verdict could not be read, never offer Join: the viewer's trust score on a community with a trust minimum (v1.227) or, v1.NEXT, the viewer's suspension state; `verify_on_join`, v1.156: `allowed: true`, the join door verifies wallet or delegation; `removed`, v1.129: the viewer is banned from the group, any type; `unlock_hint` "A moderator removed you from this community."; never offer Join); `can_leave.reason_code` ∈ `auth_required|not_member|owner_cannot_leave`; `can_read_feed.allowed` always `true` for a built view-model (per-post visibility teaser, v1.24 — secret-non-member never gets a view-model) — **except (v1.132)** a `secret` group's **invitee**: they get the view-model (to accept the invitation) but `can_read_feed: {allowed: false, reason_code: "not_member", unlock_hint: "Accept the invitation to read this community."}`, and the feed and members routes still answer them 404. **`permissions.can_request_join` (v1.132)** — `{allowed, unlock_hint, reason_code}`; allowed only for a signed-in non-member of a **closed** `user`/`system` group; `reason_code` ∈ `auth_required|already_member|not_applicable|already_requested|invited|not_eligible|cooldown` (`not_applicable`: not a closed plain group; `invited`: accept the invitation instead; `not_eligible`: suspended or banned; `cooldown`: a request was denied within 7 days). It mirrors the server's request gates except blocks, which are never disclosed (a blocked request gets the generic 403). Requests go to `POST /me/groups/:id/request-join`. `feed_visible` mirrors `can_read_feed.allowed`. `members_visible` true for open groups, else only for active members. `can_use_public_all` (bool) — whether **this viewer** may set `visibility=public_all` when posting here (drives the composer's "PUBLIC" option; `false` for anon/non-members and members not authorized to syndicate — see §4.14). `can_manage_public_all_policy` (bool) — whether **this viewer** may change the group-wide ordinary-member opt-in (drives the owner control; `true` for the group **owner / manager** or a **site admin (`manage_options`)**, `false` for moderators, ordinary members, and anon). Distinct from `can_use_public_all`: a moderator may *use* `public_all` on their own post but may **not** manage the group policy. `public_all_members_enabled` (bool) — the group's ordinary-member opt-in state. **Minimum exposure:** it reflects the real value only for viewers who can manage the policy (`can_manage_public_all_policy = true`); every other viewer sees `false` (the raw config is not disclosed to ordinary/anon viewers — they rely on `can_use_public_all`). Toggled via `POST /me/groups/:id/post-policy` (§4.7.3). `chain_tag` slug or `null`. `trust_min` ∈ `25|50|75|null`. **`pending_request_count` (v1.132)** — int for the group's **owner / manager / site admin** on a closed plain group (the number of pending join requests); `null` for everyone else (the queue size is not disclosed). **`can_manage_membership` (v1.170, F-272 b)** — bool, `true` for the group's **owner / manager / site admin** on a **closed or secret** plain group (`user`/`system`), `false` for everyone else and for every other kind (open groups; `nft`, `hall`, `validator`). It gates the owner/manager panels: pending requests (closed) and invitations (closed and secret; an invitation is a secret group's only way in). Moderators get `false` (they don't decide membership). `pending_request_count` stays closed-only.
@@ -9368,6 +9424,9 @@ operator moderation plus administrator recovery remain available.
 - `page_context` names the page the announcement belongs to, under the same rule as for a post
   (§3.3): `null` once the author no longer runs that page.
 - A card whose announcement is archived, hidden by a moderator or no longer published is left out.
+- While its author has "Pages you run" off (`show_operator_on_profile`), the card is on no feed or
+  list, and its post link answers 404, for every reader, the author included *(v1.NEXT)*. The
+  announcement stays on its page, with its comments. Switched on again, the card is back.
 
 - **Exactly one activity per announcement**, created only once the announcement is due **and
   authorized**. Early projection is refused.
@@ -11408,6 +11467,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
+### v1.NEXT — additive — staff can edit an ordinary community
+
+Ships with bcc-trust. - **New (§4.7.3), site administrators only:** `GET` and `PATCH /me/groups/:id/settings`, `DELETE /me/groups/:id/cover`.
+- **Additive (§4.7.5):** `can_edit` on `GET /groups/:slug`.
+- **No change** to `POST /me/groups`: it shares the rules for a name and a description, with the same answers.
+- **Clients:** send only the changed fields; show `description` as text; the cover dialog says that the photo post stays; the form can send `privacy` on its own; after `unconfirmed` on a change to `secret`, a 404 is shown as "most likely secret now". `types.ts` gets `CommunitySettings`, `CommunitySettingsUpdate` and `can_edit?: boolean`.
+
 ### v1.NEXT — behaviour change — a wallet removal is followed by a check of the member's wallet communities
 
 - **`DELETE /wallets/{id}`:** within minutes, the member's holder and delegator communities on that chain are checked, instead of at the regular check's next turn. Same rules and, for delegator communities, the same notice.
@@ -11521,6 +11587,7 @@ Ships with bcc-trust.
 
 - **`FeedItem` kind `announcement` (§4.32.8):** `body` is now `{ title, summary, published_at }`. Until now the feed sent the kind without a body. `links.self` is the announcement's own page, `/v/{slug}/a/{id}`, instead of a post page. `page_context` is filled like a post's.
 - **The switch (§4.32.10):** with announcements off, their cards leave every feed and list, and `GET /feed/:id`, the comments under it and the other routes by id answer 404 as for a missing post. The stored rows stay and are back when it is switched on. The section promised this; the server did not do it yet.
+- **"Pages you run" (§4.32.8):** while the author has it off, the card is in no feed and its post link answers 404, for every reader. The announcement and its comments stay on the page.
 - §4.32 no longer says that nothing is implemented.
 - **Clients:** additive. A client that draws the kind today keeps working; the title and summary are new to show. Ships with bcc-trust.
 

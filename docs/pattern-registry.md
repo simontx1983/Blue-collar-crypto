@@ -536,12 +536,17 @@ directory cards; the single-card path uses the same repository resolver.
   `PeepSoGroupWriter::setMemberRole` / `ban` / `liftBan`, and
   `updatePlainGroup` / `removeGroupCover` for the community itself.
   They return an array: `outcome` (`done` / `unchanged` / `refused` /
-  `conflict` / `unavailable`) and `reason`. They don't check who is
+  `conflict` / `unavailable` / `unconfirmed`) and `reason`. For the last two
+  doors `unavailable` means that nothing was written, and `unconfirmed` that
+  part or all of it may be stored. They don't check who is
   asking: the caller checks for a site administrator first
   ([DECISIONS.md](ai/DECISIONS.md) P29). They are for ordinary
   communities only: one with a kind (Hall, holder, delegator, system, or
   a kind they don't know) is `refused` with the reason `not_ordinary`,
-  and a kind that can't be read is `unavailable`.
+  and a kind that can't be read is `unavailable`. The last two doors also
+  refuse a **secret** community under the lock (`is_secret`); one whose
+  privacy can't be read is `unavailable`. `updatePlainGroup` returns
+  `privacy_from`, the privacy read under the lock: record that one.
   - **⚠ THE SAME EXCEPTION, EXTENDED (2026-12-23, bcc-core #240,
     #241):** role, ban and lift ban write `peepso_group_members` directly, through the
     same repository. The reason is the same: `member_modify()` and
