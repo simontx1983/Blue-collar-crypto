@@ -722,7 +722,8 @@ function parse_create_columns(string $body, int $baseLine): array {
  * Columns an ALTER adds through the first parameter of the private method it
  * stands in: `self::addDateColumn('seen_at')`. Every call has to name the
  * column literally. Private and not in a trait: then no other file can call
- * it with a name this one doesn't show. It is the only parameter, and in the
+ * it with a name this one doesn't show, and this one calls no method by a name
+ * it puts together. It is the only parameter, and in the
  * whole method it stands in a text or is handed to prepare(), nothing else:
  * then it has the value of the call, in every round of a loop too. Otherwise
  * the answer is null.
@@ -781,6 +782,17 @@ function resolve_column_parameter(string $src, int $offset, string $var): array|
             ['$1', ''],
             $body
         ) ?? '$' . $var) === 1) {
+        return null;
+    }
+
+    // A method called by a name from a variable, or from a joined text, can be this one.
+    if (preg_match(
+        '/(?:::|->)\s*(?:\$\w+|\{(?:[^{}]|\{[^{}]*\})*\})\s*\('
+        . '|\[\s*(?:[\w\\\\]+::class|__CLASS__|\$\w+|new\b[^,\]]*)\s*,(?!\s*[\'"]\w+[\'"]\s*\])[^,\]]+\](?!\s*=)'
+        . '|::(?:[\'"]|\{?\$\w+\}?[\'"])'
+        . '|\b(?:call_user_func(?:_array)?|Reflection(?:Class|Method|Object)|get_class_methods|eval)\b/i',
+        $src
+    ) === 1) {
         return null;
     }
 

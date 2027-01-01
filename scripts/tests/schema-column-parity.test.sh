@@ -335,6 +335,22 @@ mutate "$CODE" "self::addDate('born_at');" "array_map([self::class, 'addDate'], 
 check "a private method that is also passed as a callback fails" 1 \
   'could not be resolved to a literal column list'
 
+# A call that the names in the file don't show.
+for call in 'self::$m("other_at");' '(new self())->{"add" . "Date"}("other_at");' 'array_map([self::class, $m], $names);' \
+  '$call = self::class . "::" . $m;' 'call_user_func($m, "other_at");' 'new ReflectionMethod($class, $m);'; do
+  new_root
+  parameter_class "'gone_at'" private
+  mutate "$CODE" "self::addDate('born_at');" "self::addDate('born_at'); $call"
+  check "a method called by a name put together at run time fails: $call" 1 \
+    'could not be resolved to a literal column list'
+done
+
+new_root
+parameter_class "'gone_at'" private
+mutate "$CODE" "self::addDate('born_at');" "self::addDate('born_at'); add_action('init', [self::class, 'other']); [\$a, \$b] = self::\$map; \$row->{\$a} = 1;"
+check "ordinary callbacks, lists and properties beside it change nothing: it is read" 1 \
+  "Drift findings (fail) : 2"
+
 # The names in the calls are not what the ALTER adds.
 unread() {
   check "$1" 1 'could not be resolved to a literal column list'
