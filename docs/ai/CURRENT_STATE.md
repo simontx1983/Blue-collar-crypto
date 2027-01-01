@@ -53,7 +53,7 @@ Source tips, not deployment records. The API contract is at v1.391.
 
 | Rule | Where |
 |---|---|
-| Every PR has a risk class (Low, Moderate, High, Critical). Finished PRs of one subject and one class go in together as a group of unchanged, approved heads. Critical ones go alone | [`merge-gate`](../../.claude/skills/merge-gate/SKILL.md); [DECISIONS.md](DECISIONS.md) R20 |
+| Every PR has a risk class (Low, Moderate, High, Critical). Finished Low and Moderate PRs go in together as a group of unchanged, approved heads, also from different areas; High ones only with others of their own area. Critical ones go alone | [`merge-gate`](../../.claude/skills/merge-gate/SKILL.md); [DECISIONS.md](DECISIONS.md) R20, R23 |
 | All waiting plugin PRs are tried together on the newest `main` once a day | the same |
 | No wait after each plugin landing on staging, before launch. Ops reads the staging log once per batch, and always before a production release. Critical PRs keep their full wait before and after | R22 |
 | A bcc-core pull request also runs the tests of bcc-trust and bcc-search | [ci-topology.md](../ci-topology.md) |
