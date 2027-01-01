@@ -69,8 +69,8 @@ The target is exactly the one plugin dir — `…/stage/wp-content/plugins/<plug
 for staging, `…/wp-content/plugins/<plugin>/` for production. That means the
 **webroot `.htaccess` is never in range** — critically, it holds the
 hand-added LSCache Authorization-bypass block (see
-[testnet-deploy-checklist.md](testnet-deploy-checklist.md) §1.6 and the
-closed bug in [TODO.md](TODO.md)). Likewise `uploads/`, `wp-config.php`, and
+[testnet-deploy-checklist.md](testnet-deploy-checklist.md) §1.6).
+Likewise `uploads/`, `wp-config.php`, and
 every other plugin are untouched. Within the one plugin dir, `--delete`
 removes **every file not in the commit** — including server-only files —
 **except excluded paths**: anything matching an `--exclude` (`.git`, `.github`,
@@ -231,8 +231,8 @@ an upgrade can switch member search off with no other symptom.
 - Search for a member you know is visible to you, using a query you haven't
   sent in the last minute (results are cached for 45 seconds). Expect a 200
   with that member in the results.
-- An empty 200 proves nothing: a query the quality gate rejects (junk,
-  stopwords only, too short) returns an empty list without running the read.
+- An empty 200 proves nothing: a query the quality gate rejects (too short, or
+  no letter or digit) returns an empty list without running the read.
 - A 503 means the check tripped. The BCC log ([hosting.md](hosting.md), "The
   server account") has a `[bcc-search] user search failed` line for it. Roll
   the upgrade back, or fix the cause, before the same upgrade goes to
@@ -282,8 +282,8 @@ find bcc-core bcc-search bcc-trust -name '*.php' -not -path '*/vendor/*' -print0
 
 A lint sees only what PHP reports while compiling. A deprecation raised at run
 time (a deprecated function call, for example) needs a short window with every
-error level logged on staging, or CI on the new version. CI still pins PHP
-8.3 ([docs/ai/DEPLOYMENT.md](ai/DEPLOYMENT.md), "Runtime").
+error level logged on staging, or CI on the new version. bcc-trust's CI
+runs PHP 8.5; bcc-core's and bcc-search's still pin 8.3 ([docs/ai/DEPLOYMENT.md](ai/DEPLOYMENT.md), "Runtime").
 
 ### 4. The standing rules still hold
 

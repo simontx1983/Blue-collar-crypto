@@ -1,7 +1,7 @@
 # Reputation Tokenization Policy
 
 **Status:** Locked · 2026-07-28 · applies to any future on-chain issuance of a BCC card
-**Owners:** Phillip, Tialuxe
+**Owners:** the project owner and the second engineer
 
 ---
 

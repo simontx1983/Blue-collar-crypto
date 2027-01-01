@@ -145,9 +145,10 @@ should point at exactly one source-of-truth class or method per concept.
   post-on-wall default + hide-birthday-year →
   `BCC\Trust\Core\REST\MyProfilePrefsEndpoint`
   ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/REST/MyProfilePrefsEndpoint.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/REST/MyProfilePrefsEndpoint.php)).
-  Reads/writes through `PeepSoUser::get_profile_accessibility` /
-  `update_peepso_user(['usr_profile_acc'])` — PeepSo's user-search joins
-  on this column.
+  Reads through `PeepSoUser::get_profile_accessibility`, writes that one
+  column through `UserSyncRepository::writeProfileAccess()`. PeepSo's
+  user-search joins on it. Do NOT save a setting with PeepSo's
+  `update_peepso_user()`: it writes the whole row as it was read.
 - **Account changes** (email + password + delete) →
   `BCC\Trust\Core\REST\MyAccountEndpoint`
   ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/REST/MyAccountEndpoint.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/REST/MyAccountEndpoint.php)).
@@ -198,6 +199,11 @@ should point at exactly one source-of-truth class or method per concept.
   ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CardViewService.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CardViewService.php))
 - **Permission shape** (`{allowed, unlock_hint, reason_code}`) →
   `CardViewService::allow()` / `CardViewService::deny()` (same file)
+- **Words kept for staff in a handle or display name** →
+  `BCC\Trust\Core\Support\ReservedWords`: `inHandle()` through
+  `HandleService::validate()`, `inName()` through
+  `AuthSupport::sanitizePublicDisplayName()` and `PATCH /me/profile`.
+  ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Support/ReservedWords.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Support/ReservedWords.php))
 - **List-hydration batch prefetch (member cards)** →
   `BCC\Trust\Core\Support\MemberSummaryPrefetcher::primeFor($userIds)` —
   keyed bundle consumed by `UserViewService::getSummary(..., $prefetched)`
@@ -228,8 +234,7 @@ should point at exactly one source-of-truth class or method per concept.
   not see, and leaves those out of BOTH the count and the page
   (`page_id NOT IN (…)`), so the totals agree; a failed read or more than
   `PageAccess::HIDDEN_LIST_CAP` secret pages fails closed. A page-OWNERSHIP
-  count or owner list (rows of `peepso_page_members` /
-  `peepso_page_categories`) puts
+  count or owner list (rows of `peepso_page_members`) puts
   `PeepSoPageRepository::listablePageSql('pm.pm_page_id')` in its WHERE:
   published and not secret, for every viewer. Never hand-roll a
   `LEFT JOIN … peepso_page_privacy … <> 2`: that form lets a two-row page
@@ -325,6 +330,10 @@ contract, regardless of how many backends back it.
 ## Maps & lookups
 
 - **Card-kind ↔ peepso-page type** → `BCC\Trust\Core\Support\PageTypeMap`
+- **How many pages of a kind a member owns, and who owns one** →
+  `BCC\Core\Repositories\PeepSoPageRepository` (`getOwnedPageTypeCountsForUsers()`,
+  `getUserIdsOwningPagesOfType()`): by the stored `_bcc_page_type`, never by a
+  PeepSo page category
 - **Card-kind → URL prefix** → `BCC\Trust\Core\Support\CardUrlMap`
 - **Rank slug → display label** → `BCC\Trust\Core\Support\RankCatalog`
   (label/description strings live in `bcc-trust/includes/config/ranks.php`;
@@ -400,7 +409,7 @@ directory cards; the single-card path uses the same repository resolver.
 
 ## Cross-plugin contracts
 
-- **ServiceLocator** (11 interfaces in `bcc-core/src/Contracts/*`,
+- **ServiceLocator** (13 interfaces in `bcc-core/src/Contracts/*`,
   cross-plugin AND intra-plugin DI seam) →
   `BCC\Core\ServiceLocator`
   ([app/public/wp-content/plugins/bcc-core/src/ServiceLocator.php](../app/public/wp-content/plugins/bcc-core/src/ServiceLocator.php))
@@ -449,16 +458,31 @@ directory cards; the single-card path uses the same repository resolver.
   Single-graph rule (§E3): never write to `peepso_group_members`
   directly.
   - **Every membership write for one (user, group) pair is
-    serialized** (2026-11-12, bcc-core #112): `join()`, `leave()` and
-    the eight F-272 doors below run their read AND write under one
-    advisory lock, `PeepSoGroupWriter::memberLockKey()`
+    serialized** (2026-11-12, bcc-core #112): `join()`, `leave()`,
+    the eight F-272 doors and the staff doors `setMemberRole()`, `ban()`
+    and `liftBan()` below run their read AND write under one advisory
+    lock, `PeepSoGroupWriter::memberLockKey()`
     (`bcc_group_member_{groupId}_{userId}`). `peepso_group_members`
     has no unique (user, group) index, so this lock is what stops two
     rows for a pair. Busy lock → the door fails closed (`false` /
     `OUTCOME_UNAVAILABLE`). A caller that takes its own outer lock
     must use a **different** key (MySQL lets a session re-take its own
-    lock). Residual: PeepSo's own UI/AJAX doors do not take it; the
-    headless frontend does not use them.
+    lock) and take it **before** it calls a door. Residual: PeepSo's own
+    UI/AJAX doors do not take it; the headless frontend does not use
+    them.
+  - **These four changes to a community itself share one lock**
+    (bcc-core #240, #241): `transferOwnership()`, `appointOwner()`,
+    `updatePlainGroup()` and `removeGroupCover()` run their checks AND
+    writes under the owner lock, `bcc_group_owner_{groupId}`
+    (`PeepSoGroupWriter::withOwnerLock()`). **The order is fixed:** the
+    owner lock first, then the per-person locks, lowest user id first. A
+    new write to a community, such as a staff tool that takes one
+    offline, goes inside `PeepSoGroupWriter`, under this same lock.
+    Residual: wp-admin takes no lock. bcc-trust's `AdminHallsService`
+    (edit, archive and restore a Hall) doesn't take it yet, and stores
+    the whole post. A transfer or an appointment has the lock, but still
+    moves `post_author` with `wp_update_post()`, which stores the whole
+    post too.
 - **Join requests and invitations** (closed / secret groups, F-272) →
   `PeepSoGroupWriter::requestJoin` / `cancelJoinRequest` /
   `approveJoinRequest` / `denyJoinRequest` / `invite` / `revokeInvite`
@@ -485,8 +509,45 @@ directory cards; the single-card path uses the same repository resolver.
     `OUTCOME_CONFLICT`, a failed statement = `OUTCOME_UNAVAILABLE`. The
     writer refreshes `peepso_group_members_count` and fires
     `peepso_action_group_user_join` after a real promotion, as the AJAX
-    layer would. **Do not extend this exception** to other writes:
-    anything new goes through PeepSo's API.
+    layer would. The staff doors below and an ownership change are covered
+    too. **Do not extend
+    this exception** to other writes: anything new goes through PeepSo's
+    API.
+- **Staff changes to a community and its members** →
+  `PeepSoGroupWriter::setMemberRole` / `ban` / `liftBan`, and
+  `updatePlainGroup` / `removeGroupCover` for the community itself.
+  They return an array: `outcome` (`done` / `unchanged` / `refused` /
+  `conflict` / `unavailable`) and `reason`. They don't check who is
+  asking: the caller checks for a site administrator first
+  ([DECISIONS.md](ai/DECISIONS.md) P29). They are for ordinary
+  communities only: one with a kind (Hall, holder, delegator, system, or
+  a kind they don't know) is `refused` with the reason `not_ordinary`,
+  and a kind that can't be read is `unavailable`.
+  - **⚠ THE SAME EXCEPTION, EXTENDED (2026-12-23, bcc-core #240,
+    #241):** role, ban and lift ban write `peepso_group_members` directly, through the
+    same repository. The reason is the same: `member_modify()` and
+    `member_leave()` write whatever the row's status is, so they could
+    overwrite a ban or a new owner that landed in between. Each statement
+    names the states a row must be in (never `member_owner`) and runs
+    under the same per-person lock as `join()` and `leave()`. A role change
+    and a ban reach every row of the pair, because there is no unique
+    index. A lifted ban deletes the row; it doesn't restore the
+    membership, as PeepSo's own unban does. `transferOwnership()` and
+    `appointOwner()` change the owner rows the same way
+    (`promoteToOwner()`, `demoteOwner()`), each only from the state that
+    was checked.
+  - **Name and description** are written directly too, with one statement:
+    `PeepSoGroupMembershipWriteRepository::updateGroupText()`. PeepSo's
+    `PeepSoGroup::update()` uses `wp_update_post()`, which stores every
+    field of the post again as it was read, so it could undo a new owner
+    or a new status. The door runs WordPress's save filters on the text
+    first, then drops the post cache and fires `edit_post`, `save_post`,
+    `wp_insert_post` and `wp_after_insert_post`, with their per-type
+    forms, so the group search refreshes. `transition_post_status`,
+    `post_updated`, `pre_post_update` and `wp_insert_post_data` don't
+    run: don't hang a community listener on those.
+  - **Privacy** goes through `PeepSoGroup::update()` and the **cover**
+    through `delete_cover_photo()`; both are read back.
 
 ### RESOLVED (v1.55) — "Hall-ness" is a meta column, written by the provisioner
 
@@ -651,9 +712,9 @@ The platform is intentionally resilient — fail-closed throttles, fail-open cac
   **Currently wired** (Phases 1 + 1.5 + 1.6 observability initiative, 2026-05-09):
 
   - `throttle` / 1 event (`activation`) — every transition into rate-limit fail-closed mode (bcc-core `Throttle::markSharedDegraded`).
-  - **NullService activations** — every fallback NullObject in `bcc-core/src/NullServices/*` records when bcc-trust isn't bound. 10 of 11 NullServices instrumented (the 11th, `NullRecalcQueueRead`, returns null which the inline health endpoint already detects as `recalcSource: 'unavailable'`):
+  - **NullService activations** — every fallback NullObject in `bcc-core/src/NullServices/*` records when bcc-trust isn't bound. 11 of 13 NullServices instrumented (not `NullChainRead`, and not `NullRecalcQueueRead`, which returns null and which the inline health endpoint already detects as `recalcSource: 'unavailable'`):
     - `null_trust_read` / 3 events: `activation` (4 read methods) + `is_suspended` (fail-closed) + `lock_active_vote_for_dispute` (fail-closed). Per-method events because security postures differ. (The `eligible_panelists` event retired with the §D5 panel and `TrustReadServiceInterface::getEligiblePanelistUserIds` — Rank Phase 6.)
-    - `null_dispute_adjudication`, `null_score_read`, `null_score_contributor`, `null_page_owner`, `null_wallet_link_read`, `null_wallet_link_write`, `null_wallet_signal_write`, `null_onchain_data_read`, `null_trending_data` — all use a single `activation` event per service. The "is this NullService active?" signal is operationally useful; per-method breakdown is recoverable from logs.
+    - `null_dispute_adjudication`, `null_score_read`, `null_score_contributor`, `null_page_owner`, `null_wallet_link_read`, `null_wallet_link_write`, `null_wallet_signal_write`, `null_onchain_data_read`, `null_trending_data`, `null_validator_chain_read` — all use a single `activation` event per service. The "is this NullService active?" signal is operationally useful; per-method breakdown is recoverable from logs.
   - `peepso_absence` / 23 events — every BCC writer/repo on the PeepSo boundary contributes a unique event name (the eight F-272 group request/invite doors share one, `group_writer_pending`; added 2026-11-12 with `group_writer_create`, which `createPlainGroup` had recorded since V1.6 without being registered, so /system/health never showed it — a bcc-core test now fails on any recorded event missing from the map). Phase 1.5 (2026-05-09) expanded coverage to all 18 V-11 guards across `bcc-core/src/PeepSo/*` + `bcc-core/src/Repositories/PeepSoMessageRepository`; Rank Phase 7 (2026-08-04) added `group_writer_transfer` (`PeepSoGroupWriter::transferOwnership`, the §21.2 community-custody write), 18 → 19; F-542 (2026-11-24) added `orphan_repair_unconfirmed` and `orphan_repair_abandoned` (`bcc-core/src/PeepSo/OrphanedPostRepair`, the bounded repair behind `PeepSoAddPostGuard::failClosedIfHijacked()`: that path destroys a post it cannot vouch for and cannot read whether the destroy worked, because it is reached BECAUSE a read already failed — `orphan_repair_unconfirmed` is recorded when the destroy could not be confirmed, so a pinned best-effort trash ran and a bounded retry was queued; `orphan_repair_abandoned` when that retry gave up with the post still unconfirmed. An UNREADABLE confirmation counts as unconfirmed and queues, so neither event means "the post is still there" — only that nobody could prove it is gone), 21 → 23. Events: `status_writer_create`, `comment_writer_add`, `gif_writer_create`, `photo_writer_create`, `follow_writer_follow`, `follow_writer_unfollow`, `group_writer_join`, `group_writer_leave`, `group_writer_transfer`, `group_writer_create`, `group_writer_pending`, `notification_writer_send`, `reaction_writer_set`, `reaction_writer_remove`, `message_writer_send_new`, `message_writer_send_in_conversation`, `message_repo_unread_count`, `message_repo_is_participant`, `message_repo_root_conversation_id`, `message_repo_participants`, `message_repo_mark_viewed`, `orphan_repair_unconfirmed`, `orphan_repair_abandoned`. Counter is per-call (not dedup'd) so `/system/health` shows "the comment writer silently no-opped 1247 times in the last hour" not "we logged it once."
   - `search_lkg` / `served`, `search_lkg` / `unavailable_503` — bcc-search breaker-tripped responses (`SearchController::breakerTrippedResponse`).
   - `search_ft_index` / 1 event (`title_only_fallback`) — bcc-search `SearchRepository::searchCandidates` served an FT-eligible query (≥3 chars) via the title-prefix LIKE fallback because the FULLTEXT index is not installed. Content and category-name matching are silently absent for these queries. Sustained activation = the hourly `bcc_search_ensure_ft_index` self-heal isn't landing the index — rebuild from BCC System → Developer → Search Index. (Added 2026-07-19.)
@@ -676,7 +737,7 @@ The platform is intentionally resilient — fail-closed throttles, fail-open cac
 
   - **`helius_dedup` / 3 events** (2026-05-26; +2 on 2026-07-20) — `replay_skipped`: Helius webhook replay-protection activations. Recorded inside [`HeliusWebhookEndpoint::handle`](../app/public/wp-content/plugins/bcc-trust/app/Domain/Onchain/REST/HeliusWebhookEndpoint.php) every time `HeliusSeenSignaturesRepository::markSeen` returns `false` (signature already seen). `ingest_failed_unmarked`: a delivery's batch ingest threw and its just-marked signatures were unmarked so Helius can redeliver (recovered, no loss). `unmark_failed`: same ingest failure but the unmark was incomplete — the batch is lost and its resend is refused as a replay (P1, manual replay needed). The dedup itself is **working** — the replay was correctly refused — but sustained nonzero activation is operationally interesting:
     - `replay_skipped` — signature was already processed; bumped alongside the existing `bcc_helius_signature_seen_total` wp_options counter (which drives the admin Helius tile). Distinct surface: the admin tile is for operators inspecting Helius volume; `/system/health` is the canonical degradation surface.
-    - **Sustained activation** can be either legitimate (Helius double-sent — appears in their dashboard) or hostile (auth header stolen, attacker replaying known signatures against the always-200 endpoint). Operators discover the second case here.
+    - **Sustained activation** can be either legitimate (Helius double-sent — appears in their dashboard) or hostile (auth header stolen, attacker replaying known signatures against the endpoint). Operators discover the second case here.
 
   - **`cron_dispatch` / 1 event** (2026-05-26) — soft enqueue failures on the trust async surface. `wp_schedule_single_event` returning `false` (or AS returning 0) means the worker never fires. Most post-mutation paths recover via a reconciliation sweep (e.g. `DisputeScheduler::doReconcile`, the recurring graph/recalc/stats sweeps). The two events below are the surfaces where loss is **unrecoverable** without manual replay:
     - ~~`endorsement_fraud_analyzer`~~ — RETIRED 2026-11-24 (simontx1983/bcc-core#187). Its only writer, `EndorsementFraudAnalyzer::schedule`, was removed with the Endorse→Attestation cutover (bcc-trust b4a8c6ae), so the counter could never move. Found by bcc-trust's `DegradationMetricsCoreMapTest`.
@@ -817,10 +878,11 @@ The platform is intentionally resilient — fail-closed throttles, fail-open cac
   | Plugin | Block key | Source | Surfaces |
   |---|---|---|---|
   | bcc-core | `throttle` | `Throttle::health()` | `rate_limiter_ready`, `backend` (trust_engine / object_cache / none), `degraded`, `last_success_ts` |
-  | bcc-core | `degradation_metrics` | `DegradationMetrics::healthSnapshot()` | `any_active` triage flag + per-subsystem current/previous-hour counts. Currently wired subsystems: `throttle`, `null_trust_read`, the 10 `null_*` NullService activations, `peepso_absence` (23 events), `search_lkg`, `search_trust` (1 event — `enrichment_unavailable`; search served without trust enrichment, tagged `system_degraded`, never cached as LKG), `read_model_fallback`, `audit_log_swallow` (4 events — 2 read-path + 2 write-path as of 2026-09-01), `account_security_mail` (10 events — AccountSecurityMailer wp_mail failures on credential / wallet change / sessions-revoked-all / password-reset-request side-channel emails, and since 2026-12-03 the email to a Solana validator page's node-key owner whom the validator's owner key replaced (`validator_owner_replaced_send_failed`), and since 2026-12-17 the notice that a GitHub, X or Google account was added as a way to sign in (`sign_in_method_added_send_failed`); validator-team owner notifications add `validator_team_changed_send_failed` (core#210 / trust#990); treat sustained activation as P1), `cron_dispatch` (1 event — `vote_job_dispatcher` soft enqueue failure on the unrecoverable trust async surface; `endorsement_fraud_analyzer` retired 2026-11-24 (simontx1983/bcc-core#187): its only writer, the endorsement fraud-analysis enqueue, was removed with the Endorse→Attestation cutover, so the counter could never move; sustained activation = wp_options sick, treat as incident), `post_commit_task` (1 event — `vote_subtask_failed`; swallowed post-commit trust-task *execution* failures, NOT wp_options signals; `dispute_backfill_failed` retired with the §D5 backfill, Rank Phase 6), `helius_dedup` (3 events — `replay_skipped`; Helius webhook signature already seen; sustained activation = double-send or replay attempt. `ingest_failed_unmarked`; a delivery's batch ingest threw and its signatures were unmarked so Helius can redeliver — recovered, no loss. `unmark_failed`; same ingest failure but the unmark was incomplete, so the batch is lost and its resend is refused — P1, manual replay needed), `gated_group_provision` (3 events — `peepso_absent` / `no_admin_owner` / `group_create_failed`; daily cron sweep retry-not-catching-up signal), `contribution_recovery` (1 event — `user_eval_failed`; daily trust-recovery sweep per-user failure), `rank_scoring` (4 events — `tier_snapshot_failed`; the daily tier-day snapshot sweep threw, so the §13.1 trust-window history develops gaps — fail-safe strict (a gap can only delay a promotion, never grant one) but sustained activation means promotions resolve conservatively. `login_write_failed`; a RankLoginListener login-day write threw, so that member's login day may be missing from the time-credit / inactivity clocks. `evidence_ingest_failed`; a Phase 4 rank_events ledger subscriber threw, so that evidence event is missing from the member's ledger — fail-safe strict, sustained activation means silent under-recording. `poll_close_failed`; the hourly Phase 6 meaningful-vote poll-close sweep threw, so due polls stop closing and disputes stall open in `reviewing` — fail-safe strict (no outcome is ever applied early), recovers when the sweep next succeeds), `collection_persist` (3 events — `write_failed`; a `CollectionPersistBatch::persist()` batch lost at least one collection row, so the loss is partial and the row stays eligible for the refresh cron. `batch_total_failure`; `failed === total`, the wallet made no progress at all — usually the table or the connection rather than the data. `watermark_withheld`; ⚠ DECLARED BUT NOT WIRED — the path it names does not exist, see the Observability note above), `moderation_hidden_ids` (5 events — bcc-trust `HiddenActivityRepository` (F-98/F-77), the moderation-hidden list every feed excludes; reads FAIL CLOSED. `exists_read_failed`; a single-row check errored and was answered "hidden". `list_read_failed`; the full-list read errored, never cached. `served_last_good`; the persisted last-known-good list was served, and the paired error log carries `last_good_age_seconds`. `no_last_good`; a failed read with no last-good list, so the request fails rather than show hidden posts. `ceiling_reached`; more than the 50,000-row read ceiling, so the oldest beyond it are NOT excluded. Expected steady state zero, not yet baked), `caution_list` (5 events — bcc-trust's fail-closed reader of the §O4.1 caution/risky shadow-limit list (F-454), which every per-viewer feed, the permalink, the anonymous hot feed and member suggestions EXCLUDE; the same last-good pattern as `moderation_hidden_ids`. `list_read_failed`; the list read errored, never answered as []. `served_last_good`; the persisted last-known-good list, within its 24 h bound, was served, and the paired error log carries its age. `last_good_expired`; a failed read whose last-good list is past the bound, so it counts as no list and the request answers 503. `no_last_good`; a failed read with no last-good list, so the request answers 503 and the hot feed writes no cache. `ceiling_reached`; more caution/risky members than the reader's row ceiling, so the list as read may be missing some of them. Expected steady state zero; it alerts at DegradationAlerter's shared threshold, which is intended), `caution_list_risky_ceiling` (1 event — `risky_fills_ceiling`; the escalation of `caution_list`'s `ceiling_reached`: the list is read risky first, and the risky members alone fill the reader's ceiling. Its own subsystem because alert severity is per subsystem: bcc-trust adds it to the P1 set through the `bcc_degradation_p1_subsystems` filter, while `caution_list` stays P2. Expected steady state zero; F-454), `auth_throttle` (4 events — bcc-trust `AuthSupport::allowIdentityAttempt()` (F-123/F-131), the 300/min route-wide ceilings on the server-side-called sign-in routes. `wallet_login_ceiling`; the `/auth/wallet-login` ceiling tripped. `oauth_login_ceiling`; the `/auth/oauth` ceiling tripped. Either means every identity on that route is refused for the rest of the minute — a flood, or the ceiling set too low. Then bcc-trust's `POST /auth/login` captcha step-up (`LoginStepUp` / `TurnstileVerifier`). `login_failure_spike`; a failed sign-in while more than 50 have failed site-wide in 5 min, which turns the step-up on for everyone, counted per failure so a real wave reaches `DegradationAlerter`. `turnstile_unavailable`; Turnstile siteverify unreachable, non-200, malformed, or rejecting the secret, so the step-up failed open to the login limits. Expected steady state zero for all four), `password_breach_check` (1 event — bcc-trust `BreachedPasswordCheck` (#712), the leaked-password refusal at sign-up, reset and password change. `unavailable`; the Pwned Passwords range lookup failed (a transport error, non-200, empty body or exception), so the password was accepted unchecked, because the check fails open by design. Expected steady state zero; sustained counts mean breached passwords are getting through), `meta_cache` (2 events — bcc-core `MetaCacheGuard` (F-459), the post/user meta cache guard. A post- or user-meta read is VERIFIED before its result is cached, through `ProbesReads`; when the read cannot be trusted, NOTHING is cached, so the next request reads again instead of being served a remembered answer. On a healthy database there is no behaviour change. `post_meta_read`; a post-meta cache read could not be trusted. `user_meta_read`; the same for user meta. ⚠ CONTAINMENT, NOT CLOSURE: the request the failure happened in still reads the meta as absent — what this removes is the PERSISTENCE. Gates that must refuse consume `MetaReadHealth`, F-460 / F-461. Expected steady state zero), `page_privacy` (1 event — bcc-trust `PageAccess::refuseOverCap()` (F-528). `member_list_over_cap`; a member's Reviews or Disputes list, read by anyone else, covers more than `PageAccess::HIDDEN_LIST_CAP` secret pages, so it was refused with 503 rather than checked page by page. Since F-571 (v1.242) also a batch of member cards whose members together cover more than the cap; their reviews and disputes counts then show 0 instead. ⚠ Persistent for that member while they stay over the cap, so any count means real tabs cannot be read; the paired error log names the member. Expected steady state zero), `auth_token` (1 event — bcc-trust `JwtToken`'s token revocation writes. `revoke_write_failed`; a revocation write did not land: the revoke-all version bump (a password or email change, sign out everywhere, a suspension), a sign-out's denylist entry, or a refresh's retired-list entry. The caller answers 503 or logs it and claims nothing. Expected steady state zero; any activation is worth a look), `validator_index` (1 event — bcc-trust's validator index run, F-550. `solana_shared_identity`; a Solana identity named more than one vote account in `getVoteAccounts`, so its row keeps no `vote_account` and it can't be self-claimed until that resolves. Counted once per identity per run; expected rare), `cosmos_tx_proof` (3 events — bcc-trust `CosmosTxInclusionFetcher`, the validator memo claim's check that a Cosmos transaction was included, asked of two independent public node operators per chain. `endpoint_disagreement` (the operators returned different bytes, height, result code or block time for one hash), `network_mismatch` (a proof node, or a block header it served, named a network other than the pinned one) and `contact_disagreement` (the operators returned different `security_contact` values, so no warning email is sent and staff are flagged). Each leaves the claim "not yet" or the email unsent. Expected steady state zero), `validator_relationships` (14 events — bcc-trust's validator owner and team relationship writers: the staff link / revoke / cancel service, the relationship log writer and its daily health check, the page ownership aligner, the weekly re-verify sweep and the account-deletion purge. `unknown_verification_method`; `log_lock_unavailable` and `claim_lock_unavailable` (no lock within 5 s, nothing written); `log_append_failed`; `followup_failed` (a post-commit step failed, the change stands); `page_owner_locked`, `page_owner_unknown` and `page_owner_misaligned` (the aligner did not move a page's ownership; an author no claim names is never overwritten); `align_backlog_full`; `deletion_revoke_failed`; `log_chain_broken` (the daily verification found a break, every administrator is emailed); `log_verify_incomplete`; `log_anchor_missing`; `directory_owner_unreadable` (the staff validator directory listed a page whose owner record is inconsistent, without an owner). Expected steady state zero; bake before alerting, except `log_chain_broken`), `validator_memo_claim` (2 events — bcc-core `ValidatorMemoChallenge::issue()`, the validator memo claim's challenges (design A2). `crowded_valoper`; a challenge was issued while 5 or more members hold live challenges on the same validator, which looks like a phishing campaign against that operator: the paired warning names the validator, flag for staff. `valoper_backstop`; a new member was refused because 50 challenges are already live on one validator, the denial-of-service backstop. Expected steady state zero for both), `wallet_challenge` (1 event — bcc-core `ChallengeRepository::transactionState()`, the SAVEPOINT / RELEASE probe that `consume()` and `consumeInTransaction()` ask before they run. `tx_probe_unknown`; the probe could not tell whether a transaction is open (any error other than 1305, read by number), so the consume was refused. Expected steady state zero; a sustained count means wallet sign-in and linking are failing, a P1), `db_transaction` (3 events — for bcc-trust's transaction guard (F-599 P3/P4; registered ahead of it): code that starts its own transaction, or must run inside one, will ask the connection first through bcc-core `DB\TransactionState::current()`. `probe_unknown`; the probe could not tell whether a transaction is open, so the write was refused. `nested_start_refused`; code that starts its own transaction was called while one was already open, and refused. `required_missing`; code that must run inside a transaction was called outside one, and refused. The paired error log names the site. Expected steady state zero for all three; F-599), `solana_vote_authority` (2 events — bcc-trust `SolanaVoteAuthorityFetcher`, the Solana owner-key claim (F-591): who controls a validator's vote account (its withdraw authority), asked of two independent RPC endpoints. `disagreement`; the endpoints gave different answers for one vote account, so nothing was decided: the claim is "not now" and the weekly re-verify skips the claim as unknown. `owner_key_changed`; the weekly re-verify found both endpoints agreeing on a withdraw authority other than the wallet that proved an owner-key claim: in enforce mode the claim is ended, the relationship log records the reason and the member is told; in report mode it is audited. Any count needs a look. Bake before alerting: `DegradationAlerter` sums both events against its one shared threshold, so a single `owner_key_changed` raises no alert by itself), `member_erasure` (1 event — bcc-trust's job that removes what a deleted account left behind: `stuck`, counted once per run while an erasure keeps failing or is overdue, so a lasting problem crosses the alert threshold within minutes and a single failed try does not. Registered ahead of the job; expected steady state zero; E-59). The canonical-subsystem map lives in bcc-core/bcc-core.php — new subsystems wired into `DegradationMetrics::record()` should add their `(subsystem, events)` tuple there. |
+  | bcc-core | `degradation_metrics` | `DegradationMetrics::healthSnapshot()` | `any_active` triage flag + per-subsystem current/previous-hour counts. Currently wired subsystems: `throttle`, `null_trust_read`, the 10 `null_*` NullService activations, `peepso_absence` (23 events), `search_lkg`, `search_trust` (1 event — `enrichment_unavailable`; search served without trust enrichment, tagged `system_degraded`, never cached as LKG), `read_model_fallback`, `audit_log_swallow` (4 events — 2 read-path + 2 write-path as of 2026-09-01), `account_security_mail` (10 events — AccountSecurityMailer wp_mail failures on credential / wallet change / sessions-revoked-all / password-reset-request side-channel emails, and since 2026-12-03 the email to a Solana validator page's node-key owner whom the validator's owner key replaced (`validator_owner_replaced_send_failed`), and since 2026-12-17 the notice that a GitHub, X or Google account was added as a way to sign in (`sign_in_method_added_send_failed`); validator-team owner notifications add `validator_team_changed_send_failed` (core#210 / trust#990); treat sustained activation as P1), `cron_dispatch` (1 event — `vote_job_dispatcher` soft enqueue failure on the unrecoverable trust async surface; `endorsement_fraud_analyzer` retired 2026-11-24 (simontx1983/bcc-core#187): its only writer, the endorsement fraud-analysis enqueue, was removed with the Endorse→Attestation cutover, so the counter could never move; sustained activation = wp_options sick, treat as incident), `post_commit_task` (1 event — `vote_subtask_failed`; swallowed post-commit trust-task *execution* failures, NOT wp_options signals; `dispute_backfill_failed` retired with the §D5 backfill, Rank Phase 6), `helius_dedup` (3 events — `replay_skipped`; Helius webhook signature already seen; sustained activation = double-send or replay attempt. `ingest_failed_unmarked`; a delivery's batch ingest threw and its signatures were unmarked so Helius can redeliver — recovered, no loss. `unmark_failed`; same ingest failure but the unmark was incomplete, so the batch is lost and its resend is refused — P1, manual replay needed), `gated_group_provision` (3 events — `peepso_absent` / `no_admin_owner` / `group_create_failed`; daily cron sweep retry-not-catching-up signal), `contribution_recovery` (1 event — `user_eval_failed`; daily trust-recovery sweep per-user failure), `rank_scoring` (4 events — `tier_snapshot_failed`; the daily tier-day snapshot sweep threw, so the §13.1 trust-window history develops gaps — fail-safe strict (a gap can only delay a promotion, never grant one) but sustained activation means promotions resolve conservatively. `login_write_failed`; a RankLoginListener login-day write threw, so that member's login day may be missing from the time-credit / inactivity clocks. `evidence_ingest_failed`; a Phase 4 rank_events ledger subscriber threw, so that evidence event is missing from the member's ledger — fail-safe strict, sustained activation means silent under-recording. `poll_close_failed`; the hourly Phase 6 meaningful-vote poll-close sweep threw, so due polls stop closing and disputes stall open in `reviewing` — fail-safe strict (no outcome is ever applied early), recovers when the sweep next succeeds), `collection_persist` (3 events — `write_failed`; a `CollectionPersistBatch::persist()` batch lost at least one collection row, so the loss is partial and the row stays eligible for the refresh cron. `batch_total_failure`; `failed === total`, the wallet made no progress at all — usually the table or the connection rather than the data. `watermark_withheld`; ⚠ DECLARED BUT NOT WIRED — the path it names does not exist, see the Observability note above), `moderation_hidden_ids` (5 events — bcc-trust `HiddenActivityRepository` (F-98/F-77), the moderation-hidden list every feed excludes; reads FAIL CLOSED. `exists_read_failed`; a single-row check errored and was answered "hidden". `list_read_failed`; the full-list read errored, never cached. `served_last_good`; the persisted last-known-good list was served, and the paired error log carries `last_good_age_seconds`. `no_last_good`; a failed read with no last-good list, so the request fails rather than show hidden posts. `ceiling_reached`; more than the 50,000-row read ceiling, so the oldest beyond it are NOT excluded. Expected steady state zero, not yet baked), `caution_list` (5 events — bcc-trust's fail-closed reader of the §O4.1 caution/risky shadow-limit list (F-454), which every per-viewer feed, the permalink, the anonymous hot feed and member suggestions EXCLUDE; the same last-good pattern as `moderation_hidden_ids`. `list_read_failed`; the list read errored, never answered as []. `served_last_good`; the persisted last-known-good list, within its 24 h bound, was served, and the paired error log carries its age. `last_good_expired`; a failed read whose last-good list is past the bound, so it counts as no list and the request answers 503. `no_last_good`; a failed read with no last-good list, so the request answers 503 and the hot feed writes no cache. `ceiling_reached`; more caution/risky members than the reader's row ceiling, so the list as read may be missing some of them. Expected steady state zero; it alerts at DegradationAlerter's shared threshold, which is intended), `caution_list_risky_ceiling` (1 event — `risky_fills_ceiling`; the escalation of `caution_list`'s `ceiling_reached`: the list is read risky first, and the risky members alone fill the reader's ceiling. Its own subsystem because alert severity is per subsystem: bcc-trust adds it to the P1 set through the `bcc_degradation_p1_subsystems` filter, while `caution_list` stays P2. Expected steady state zero; F-454), `auth_throttle` (4 events — bcc-trust `AuthSupport::allowIdentityAttempt()` (F-123/F-131), the 300/min route-wide ceilings on the server-side-called sign-in routes. `wallet_login_ceiling`; the `/auth/wallet-login` ceiling tripped. `oauth_login_ceiling`; the `/auth/oauth` ceiling tripped. Either means every identity on that route is refused for the rest of the minute — a flood, or the ceiling set too low. Then bcc-trust's `POST /auth/login` captcha step-up (`LoginStepUp` / `TurnstileVerifier`). `login_failure_spike`; a failed sign-in while more than 50 have failed site-wide in 5 min, which turns the step-up on for everyone, counted per failure so a real wave reaches `DegradationAlerter`. `turnstile_unavailable`; Turnstile siteverify unreachable, non-200, malformed, or rejecting the secret, so the step-up failed open to the login limits. Expected steady state zero for all four), `password_breach_check` (1 event — bcc-trust `BreachedPasswordCheck` (#712), the leaked-password refusal at sign-up, reset and password change. `unavailable`; the Pwned Passwords range lookup failed (a transport error, non-200, empty body or exception), so the password was accepted unchecked, because the check fails open by design. Expected steady state zero; sustained counts mean breached passwords are getting through), `meta_cache` (2 events — bcc-core `MetaCacheGuard` (F-459), the post/user meta cache guard. A post- or user-meta read is VERIFIED before its result is cached, through `ProbesReads`; when the read cannot be trusted, NOTHING is cached, so the next request reads again instead of being served a remembered answer. On a healthy database there is no behaviour change. `post_meta_read`; a post-meta cache read could not be trusted. `user_meta_read`; the same for user meta. ⚠ CONTAINMENT, NOT CLOSURE: the request the failure happened in still reads the meta as absent — what this removes is the PERSISTENCE. Gates that must refuse consume `MetaReadHealth`, F-460 / F-461. Expected steady state zero), `page_privacy` (1 event — bcc-trust `PageAccess::refuseOverCap()` (F-528). `member_list_over_cap`; a member's Reviews or Disputes list, read by anyone else, covers more than `PageAccess::HIDDEN_LIST_CAP` secret pages, so it was refused with 503 rather than checked page by page. Since F-571 (v1.242) also a batch of member cards whose members together cover more than the cap; their reviews and disputes counts then show 0 instead. ⚠ Persistent for that member while they stay over the cap, so any count means real tabs cannot be read; the paired error log names the member. Expected steady state zero), `auth_token` (1 event — bcc-trust `JwtToken`'s token revocation writes. `revoke_write_failed`; a revocation write did not land: the revoke-all version bump (a password or email change, sign out everywhere, a suspension), a sign-out's denylist entry, or a refresh's retired-list entry. The caller answers 503 or logs it and claims nothing. Expected steady state zero; any activation is worth a look), `suspension_check` (1 event — bcc-trust's `SuspendedWriteGate`. `write_refused_unknown`; it could not be read whether the member is suspended or banned, so the write was answered 503 "try again". Counted once per request. Expected steady state zero; a count that stays up means members cannot write), `validator_index` (1 event — bcc-trust's validator index run, F-550. `solana_shared_identity`; a Solana identity named more than one vote account in `getVoteAccounts`, so no new row takes a vote account from it, while a stored one stays. Counted once per identity per run; expected rare), `cosmos_tx_proof` (3 events — bcc-trust `CosmosTxInclusionFetcher`, the validator memo claim's check that a Cosmos transaction was included, asked of two independent public node operators per chain. `endpoint_disagreement` (the operators returned different bytes, height, result code or block time for one hash), `network_mismatch` (a proof node, or a block header it served, named a network other than the pinned one) and `contact_disagreement` (the operators returned different `security_contact` values, so no warning email is sent and staff are flagged). Each leaves the claim "not yet" or the email unsent. Expected steady state zero), `validator_relationships` (14 events — bcc-trust's validator owner and team relationship writers: the staff link / revoke / cancel service, the relationship log writer and its daily health check, the page ownership aligner, the weekly re-verify sweep and the account-deletion purge. `unknown_verification_method`; `log_lock_unavailable` and `claim_lock_unavailable` (no lock within 5 s, nothing written); `log_append_failed`; `followup_failed` (a post-commit step failed, the change stands); `page_owner_locked`, `page_owner_unknown` and `page_owner_misaligned` (the aligner did not move a page's ownership; an author no claim names is never overwritten); `align_backlog_full`; `deletion_revoke_failed`; `log_chain_broken` (the daily verification found a break, every administrator is emailed); `log_verify_incomplete`; `log_anchor_missing`; `directory_owner_unreadable` (the staff validator directory listed a page whose owner record is inconsistent, without an owner). Expected steady state zero; bake before alerting, except `log_chain_broken`), `validator_memo_claim` (2 events — bcc-core `ValidatorMemoChallenge::issue()`, the validator memo claim's challenges (design A2). `crowded_valoper`; a challenge was issued while 5 or more members hold live challenges on the same validator, which looks like a phishing campaign against that operator: the paired warning names the validator, flag for staff. `valoper_backstop`; a new member was refused because 50 challenges are already live on one validator, the denial-of-service backstop. Expected steady state zero for both), `wallet_challenge` (1 event — bcc-core `ChallengeRepository::transactionState()`, the SAVEPOINT / RELEASE probe that `consume()` and `consumeInTransaction()` ask before they run. `tx_probe_unknown`; the probe could not tell whether a transaction is open (any error other than 1305, read by number), so the consume was refused. Expected steady state zero; a sustained count means wallet sign-in and linking are failing, a P1), `db_transaction` (3 events — for bcc-trust's transaction guard (F-599 P3/P4; registered ahead of it): code that starts its own transaction, or must run inside one, will ask the connection first through bcc-core `DB\TransactionState::current()`. `probe_unknown`; the probe could not tell whether a transaction is open, so the write was refused. `nested_start_refused`; code that starts its own transaction was called while one was already open, and refused. `required_missing`; code that must run inside a transaction was called outside one, and refused. The paired error log names the site. Expected steady state zero for all three; F-599), `solana_vote_authority` (2 events — bcc-trust `SolanaVoteAuthorityFetcher`, the Solana owner-key claim (F-591): who controls a validator's vote account (its withdraw authority), asked of two independent RPC endpoints. `disagreement`; the endpoints gave different answers for one vote account, so nothing was decided: the claim is "not now" and the weekly re-verify skips the claim as unknown. `owner_key_changed`; the weekly re-verify found both endpoints agreeing on a withdraw authority other than the wallet that proved an owner-key claim: in enforce mode the claim is ended, the relationship log records the reason and the member is told; in report mode it is audited. Any count needs a look. Bake before alerting: `DegradationAlerter` sums both events against its one shared threshold, so a single `owner_key_changed` raises no alert by itself), `member_erasure` (1 event — bcc-trust's job that removes what a deleted account left behind: `stuck`, counted once per run while an erasure keeps failing or is overdue, so a lasting problem crosses the alert threshold within minutes and a single failed try does not. Registered ahead of the job; expected steady state zero; E-59). The canonical-subsystem map lives in bcc-core/bcc-core.php — new subsystems wired into `DegradationMetrics::record()` should add their `(subsystem, events)` tuple there. |
   | bcc-search | `search` | bcc-search/bcc-search.php | `ft_index_installed` flag + `persistent_cache` prerequisite |
   | bcc-trust | `trust_engine` | `Plugin.php:1743` | `recalc_queue_depth`, `read_model_drift`, `read_model_coverage` |
   | bcc-trust | `cron_status` | `Plugin.php:1743` | per-canonical-cron `next_run_ts` + `in_seconds`. `null` means "not currently scheduled" — alarm signal that a hook fell out of the activation registry. Covers: `bcc_disputes_reconcile_orphans`, `bcc_gated_group_provision`, `bcc_gated_group_reconcile_sweep`, `bcc_nft_eth_indexer_tick`, `bcc_nft_enrichment_tick`, `bcc_helius_dedupe_sweep`, `bcc_trust_daily_graph_update`, `bcc_trust_process_recalculations`. |
+  | bcc-trust onchain | `solana_vote_accounts` | `SolanaVoteGate::contributeHealth` | Solana validators with an open case (waiting, suspected, held), how many could not be compared for more than 10 days, how many credit histories the last complete run could not read, and since when the brake is on. Numbers only |
   | bcc-trust onchain | `nft_indexer` | `NftIndexerHealthSnapshot::contribute` | NFT indexer state, last successful run, breaker state |
 
   **Adding a new contributor**: `add_filter('bcc_system_health', function (array $health): array { $health['my_subsystem'] = [...]; return $health; })`. Add the subsystem's row to the table above when the contribution lands. Use a top-level key unique to your subsystem; nested blocks within a key are fine.
@@ -1026,6 +1088,14 @@ signal + an async fan-out; everything else relies on storage
 guarantees. Do not add per-route Idempotency-Key handling without
 a clear reason that storage-layer guarantees can't satisfy.
 
+**Documented gap: texts a member sends.** Posts, comments and messages are
+PeepSo's rows, and the same text sent twice on purpose is allowed, so no
+UNIQUE key can tell a repeat from a second text. The canonical answer is
+`BCC\Trust\Core\Support\SendOnce` (bcc-trust): the client marks each press
+with a `send_id`, and a repeat gets the first answer. A new route that stores
+a member's text joins `SendOnce::ROUTES`; it does not get a mechanism of its
+own.
+
 **4. Retention belongs to `archiveBatch()`, not standalone DELETE.**
 The bcc_trust_activity / bcc_trust_audit_log table is bounded by
 `AuditLogRepository::archiveBatch(5000)` invoked from
@@ -1104,7 +1174,7 @@ remaining trail.
 ### Explicitly forbidden additions
 
 - Per-route Idempotency-Key handling without a documented
-  storage-guarantee gap.
+  storage-guarantee gap. For a member's texts use `SendOnce::ROUTES`.
 - New rate-limit primitives. `BCC\Core\Security\Throttle::allow` is
   the canonical gate.
 - A standalone audit-log purge cron alongside `archiveBatch`.
@@ -1320,7 +1390,7 @@ work).
 | Short name | FQCN A | FQCN B | Relationship |
 |---|---|---|---|
 | ~~`LockRepository`~~ | ~~`BCC\Trust\Onchain\Repositories\LockRepository`~~ (was a no-op extension-point alias; deleted) | `BCC\PeepSo\Repositories\LockRepository` (advisory-lock primary, `wp_options` UNIQUE-KEY fallback when AdvisoryLock unavailable) | **RESOLVED.** V-02 of the Constitutional Violation Scan. The Onchain alias was deleted; its 7 callers now call `BCC\Core\DB\AdvisoryLock::` (which they were always ultimately calling through the alias). The short name `LockRepository` now belongs solely to peepso-integration. |
-| ~~`PeepSoPageRepository`~~ | `BCC\Core\Repositories\PeepSoPageRepository` (page ownership + categorization; reads `peepso_page_members` + `peepso_page_categories`) | `BCC\PeepSo\Repositories\PeepSoCategoryRepository` (shadow-CPT category-relation reads on `peepso_page_categories` only — *renamed from PeepSoPageRepository*) | **RESOLVED.** V-03 of the Constitutional Violation Scan. peepso-integration's class was renamed to `PeepSoCategoryRepository` to match its single-table responsibility. The short name `PeepSoPageRepository` now belongs solely to bcc-core. No autocomplete collision remains. |
+| ~~`PeepSoPageRepository`~~ | `BCC\Core\Repositories\PeepSoPageRepository` (page ownership per kind of page; reads `peepso_page_members` and the page's stored `_bcc_page_type`) | `BCC\PeepSo\Repositories\PeepSoCategoryRepository` (shadow-CPT category-relation reads on `peepso_page_categories` only — *renamed from PeepSoPageRepository*) | **RESOLVED.** V-03 of the Constitutional Violation Scan. peepso-integration's class was renamed to `PeepSoCategoryRepository` to match its single-table responsibility. The short name `PeepSoPageRepository` now belongs solely to bcc-core. No autocomplete collision remains. |
 | ~~`CircuitBreaker`~~ | `BCC\Trust\Core\Support\CircuitBreaker` (transient-backed, named-key, generic external dependencies — keeps the short name) | `BCC\Trust\Onchain\Support\OnchainCircuitBreaker` (`wp_cache`-backed with transient fallback, per-chain int-keyed, 6h TTL, HALF-OPEN probe-lock state machine, atomic DB counter, stale-chain detection, rate-limited corruption logging — *renamed from CircuitBreaker*) | **RESOLVED.** V-04 of the Constitutional Violation Scan. The Onchain class was renamed to `OnchainCircuitBreaker` to remove the autocomplete trap. The two breakers stay separate by design — they are NOT API-compatible (Core: string-keyed `allow/recordSuccess/recordFailure`; Onchain: int-keyed `isOpen/recordSuccess/recordFailure/releaseProbe/getAllStatus/getStaleChains`) and Onchain's hardening must NOT be ported into Core's HTTP-endpoint path. |
 
 ## REST namespace file-pattern rule
@@ -1396,7 +1466,7 @@ isLoading, error}`-compatible (a superset is fine):
 
 1. **`useQuery` wrappers** — return the React Query result unchanged
    (e.g., [useFeed.ts](../bcc-frontend/src/hooks/useFeed.ts) returns
-   `useInfiniteQuery(...)` directly; [useEndorse.ts](../bcc-frontend/src/hooks/useEndorse.ts)
+   `useInfiniteQuery(...)` directly; [useAttestations.ts](../bcc-frontend/src/hooks/useAttestations.ts)
    returns `useMutation(...)` directly). 47 of 50 hooks.
 2. **Composed multi-mutation results** — explicitly typed return
    objects that bundle React Query mutations with browser-API state
@@ -1416,7 +1486,7 @@ isLoading, error}`-compatible (a superset is fine):
 | Feed / Posts | `useFeed`, `useGroupFeed`, `useCreatePost`, `useReactions`, `useComments`, `useHighlights`, `useReportContent`, `useSetPhotoAlt`, `useUserActivity` |
 | Watching | `useWatching`, `useWatch` (legacy `useBinder`, `useBinderPull` retired 2026-05-13) |
 | Communities / Groups | `useGroup`, `useGroupMembers`, `useMyGroups`, `useHolderGroups`, `useHallsPrimary` |
-| Disputes / Endorsements | `useDisputes`, `useEndorse` |
+| Disputes / Attestations | `useDisputes`, `useCastAttestation`, `useRevokeAttestation` |
 | Messaging | `useConversations`, `useConversation`, `useStartConversation`, `useReplyInConversation`, `useMarkConversationRead`, `useUnreadMessageCount` |
 | Notifications / Push | `useNotifications`, `useNotificationPrefs`, `usePushSubscription` |
 | Onboarding / Discovery | `useOnboardingSuggestions`, `useCompleteOnboarding`, `useDirectory`, `useMembers`, `useMentionSearch`, `useGlobalSearch` |
@@ -1442,7 +1512,6 @@ isLoading, error}`-compatible (a superset is fine):
 | Creator / NFT | 4 | `CreatorGallery`, `NftPieceDetail`, `NftPickerModal`, `NftShowcaseSettings`. |
 | Directory | 2 | `DirectoryGrid`, `DirectoryFilters`. |
 | Disputes | 5 | `DisputeCallout`, `DisputeDetail`, `DisputesRoom`, `MyDisputesList`, `OpenDisputeModal`. (`PanelQueue`, `PanelVoteModal` retired with the §D5 panel — Rank Phase 6.) |
-| Endorse | 1 | `EndorseButton`. |
 | Entity | 3 | `EntityProfile`, `ChainTabs`, `LockedStreamPanel`. |
 | Feed | 7 | `FeedView`, `FeedItemCard`, `FeedTabs`, `CommentDrawer`, `HighlightStrip`, `ReactionRail`, `ReportButton`. |
 | Groups | 11 | `GroupActionButton`, `GroupAboutPanel`, `GroupCard`, `GroupDetailShell`, `GroupFeedSection`, `GroupGatedNotice`, `GroupMembersStrip`, `GroupMembershipStrip`, `GroupTabs`, `HeatBadge`, `VerificationBadge`. |
@@ -1452,7 +1521,7 @@ isLoading, error}`-compatible (a superset is fine):
 | Messages | 4 | `ConversationList`, `MessageComposer`, `MessagesBadge`, `ThreadView`. |
 | Notifications | 1 | `NotificationBell`. |
 | Onboarding | 1 | `OnboardingWizard`. |
-| Profile | 12 | `LivingHeader`, `LiveShift`, `ShiftLog`, `MemberHeroCard`, `MemberIdentity`, `MemberBio`, `ProfileTabs`, `RankChip`, `SectionHead`, `StatsStrip`, `BlockToggle`, `GoodStandingRibbon` + 5 panels under `panels/` (`ActivityPanel`, `ComingSoonPanel`, `DisputesPanel`, `GroupsPanel`, `ReviewsPanel`). |
+| Profile | 11 | `LivingHeader`, `LiveShift`, `ShiftLog`, `MemberHeroCard`, `MemberIdentity`, `MemberBio`, `ProfileTabs`, `RankChip`, `SectionHead`, `StatsStrip`, `GoodStandingRibbon` + 5 panels under `panels/` (`ActivityPanel`, `ComingSoonPanel`, `DisputesPanel`, `GroupsPanel`, `ReviewsPanel`). |
 | Review | 1 | `ReviewCallout`. |
 | Search | 1 | `GlobalSearch`. |
 | Settings | 13 | `SettingsNav`, `BlocksList`, `CommunitiesList`, `ConnectionsSection`, `IdentitySettingsForm`, `MessagesPrefsForm`, `NotificationPrefsForm`, `PrivacySettingsForm`, `WalletsSection` + 4 under `settings/profile/` (`AccountSection`, `ProfileFieldsList`, `ProfileHero`, `ProfilePrefsSection`). |
@@ -1473,28 +1542,45 @@ If a future feature lands a hook returning a non-canonical shape, an
 component, those become Phase D follow-ups at that point — but none
 exist today.
 
-## NextAuth token-refresh path (V-30 §5.6 verification — 2026-05-09)
+## NextAuth token-refresh path: a sign-in renews itself while in use
 
-The `bcc-frontend/src/lib/auth.ts` `jwt` callback at
-[auth.ts:196–207](../bcc-frontend/src/lib/auth.ts) is the
-authoritative refresh path. There is no auto-refresh — the strategy is
-**fail-fast on expiry**:
+The BCC bearer lives seven days, and the server exchanges it until 24 hours
+after its end (`JwtToken::REFRESH_GRACE_SECONDS`). The website renews it on
+its own, so a member who uses the site stays signed in.
 
-1. On every NextAuth session check, the `jwt` callback fires.
-2. If `Date.now() >= token.bccTokenExpiresAt`, `token.bccToken` is
-   blanked (set to `""`).
-3. `bccFetchAsClient` consumes `session.bccToken`; an empty token
-   means subsequent fetches send unauth'd.
-4. Protected endpoints `401` with a typed `BccApiError`; route
-   boundaries / auth-gated layouts redirect the user back to `/login`
-   (which initiates a fresh NextAuth credential flow).
+**How the sign-in stands** is decided on our server, on every session read
+(`signInStanding()` in `bcc-frontend/src/lib/auth.ts`), and sent along as
+`session.bccSignIn`:
 
-Implications for stabilization: this is **structurally sound**. Adding
-a silent-refresh path would re-introduce the security tradeoff of
-holding refresh tokens client-side, which the current architecture
-deliberately avoids (the BCC bearer JWT lives only inside the
-NextAuth-signed session JWT — not in localStorage). Stabilization Plan
-§5.6 is **closed**: no monitoring action remains.
+| `bccSignIn` | When | What the browser does |
+|---|---|---|
+| `live` | younger than a day | uses the token |
+| `renew-soon` | a day old or more | uses it, and renews it in the background |
+| `renew-now` | ended less than 24 hours ago | renews first, then sends the call |
+| `over` | later than that, or no token | ends the session with a notice (not on sign-in pages or pages opened from an email) |
+
+In `renew-now` and `over`, `session.bccToken` is empty. An ended token that
+can still be renewed is in `session.bccEndedToken`; it goes to the renewal
+and the sign-out, never to another route.
+
+**Canonical pieces. Reuse them; don't read the token or call the renewal in
+a new way:**
+- `bearerForRequest()` (`lib/api/client.ts`): the one place where a browser
+  call gets its token. All three API clients use it. It throws rather than
+  send a member's call as a guest's.
+- `renewOnce()` (`lib/auth/sign-in-renewal.ts`): one renewal for all calls
+  and tabs, with pauses after a try without an answer.
+- `withSessionLock()` (`lib/auth/session-lock.ts`): whoever writes the
+  session on purpose takes this lock first. It is not reentrant. Across tabs
+  it works where the browser has Web Locks, else within one tab.
+- `updateSessionBearer()` (`lib/auth/session-update.ts`): puts a new token in
+  the session (renewal, new password, email change, removing a wallet).
+
+**No answer is not a refusal.** Offline, 429 and server faults never sign
+anybody out; only a definite refusal, or `over`, does.
+
+There is still no separate refresh token: the bearer itself is exchanged. It
+stays inside the NextAuth session, never in localStorage.
 
 ## Phase B inventory addendum (V-18 / V-25 / V-27 — 2026-05-09)
 

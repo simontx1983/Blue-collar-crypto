@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 return (static function (): array {
     $nullFamily = 'A single-`activation` NullService fallback, documented as a family rather than by name: '
-        . 'pattern-registry.md "NullService activations" and GOLDEN_PATHS.md §12.1 "9 other null_* NullService activations".';
+        . 'pattern-registry.md "NullService activations" and GOLDEN_PATHS.md §12.1 "10 other null_* NullService activations".';
 
     return [
         'null_dispute_adjudication' => $nullFamily,
@@ -24,5 +24,6 @@ return (static function (): array {
         'null_wallet_signal_write'  => $nullFamily,
         'null_onchain_data_read'    => $nullFamily,
         'null_trending_data'        => $nullFamily,
+        'null_validator_chain_read' => $nullFamily,
     ];
 })();
