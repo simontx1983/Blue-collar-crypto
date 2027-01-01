@@ -822,7 +822,7 @@ foreach (($dm["degradation_metrics"]["subsystems"] ?? []) as $name => $events) {
 **Expected (verified 2026-05-13):** at minimum these subsystems registered:
 
 - `throttle` (1 event — `activation`; every switch into rate-limit fail-closed mode)
-- `null_trust_read` (3 events — `activation`, plus the fail-closed `is_suspended` and `lock_active_vote_for_dispute`) + 9 other `null_*` NullService activations (each a single `activation` event; listed by name in `scripts/subsystem-count-allowlist.php`)
+- `null_trust_read` (3 events — `activation`, plus the fail-closed `is_suspended` and `lock_active_vote_for_dispute`) + 10 other `null_*` NullService activations (each a single `activation` event; listed by name in `scripts/subsystem-count-allowlist.php`)
 - `peepso_absence` (23 events — the newest two are F-542, 2026-11-24, bcc-core `OrphanedPostRepair`: `orphan_repair_unconfirmed` (a post the hijack guard destroyed, whose removal could not be CONFIRMED because the read that would confirm it is the read that had already failed, so a pinned best-effort trash ran and a bounded retry was queued) and `orphan_repair_abandoned` (that retry gave up with the post still unconfirmed). Since the F-615 follow-up the same two events also count the repair's draft target: a group post left published outside its group, put back to draft; the log line's `target` field tells them apart. ⚠ Neither event means "the post is still there" — only that nobody could prove it is gone, so both need the §12.3 check rather than a count alone; expected steady state zero)
 - `search_lkg` (2 events)
 - `search_ft_index` (1 event — FT-eligible query served by title-prefix fallback because the FULLTEXT index is missing; added 2026-07-19)
