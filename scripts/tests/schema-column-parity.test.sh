@@ -339,7 +339,9 @@ check "a private method that is also passed as a callback fails" 1 \
 unread() {
   check "$1" 1 'could not be resolved to a literal column list'
 }
-for set in '$column = $column . "_utc";' '$column .= "_utc";' '[$column] = [$column . "_utc"];' 'change($column, $x = &$column);'; do
+for set in '$column = $column . "_utc";' '$column .= "_utc";' '[$column] = [$column . "_utc"];' 'change($column, $x = &$column);' \
+  'global $column;' 'preg_match("/x/", "x", $column);' 'extract($names);' '$$name = "x";' 'require "names.php";' \
+  '["n" => $column] = names();' '$column++;' '$wpdb->prepare("%s", $column = "other_at");'; do
   new_root
   parameter_class "'gone_at'" private
   mutate "$CODE" '        $alpha = $wpdb->prefix . '"'bcc_alpha';"$'\n        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME' \
@@ -352,6 +354,43 @@ parameter_class "'gone_at'" private
 mutate "$CODE" '        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME NULL");' \
   $'        foreach (bcc_fixture_unknown() as $column) {\n            $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME NULL");\n        }'
 unread "a foreach in the method that binds the same name is asked instead, and fails"
+
+new_root
+parameter_class "'gone_at'" private
+mutate "$CODE" '        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME NULL");' \
+  $'        foreach (["other_at" => "INT"] as [$column, $type]) {\n            $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} {$type} NULL");\n        }'
+unread "a foreach in the method that takes the name out of a list fails"
+
+# What the ALTER adds is not the bare name, or not all of it.
+for add in '{$column}_utc DATETIME NULL' '{$column} DATETIME NULL, ADD COLUMN {$column}_by INT NULL' 'old_{$column} DATETIME NULL' \
+  '`{$column}` DATETIME NULL' '({$column} DATETIME NULL)' '(other_at DATETIME NULL)'; do
+  new_root
+  parameter_class "'gone_at'" private
+  mutate "$CODE" 'ADD COLUMN {$column} DATETIME NULL' "ADD COLUMN $add"
+  unread "an ALTER that adds more than the bare name fails: $add"
+done
+
+new_root
+parameter_class "'gone_at', 'INT NULL, ADD COLUMN other_at INT NULL'" private
+mutate "$CODE" 'addDate(string $column)' 'addDate(string $column, string $type = "DATETIME NULL")'
+mutate "$CODE" 'ADD COLUMN {$column} DATETIME NULL' 'ADD COLUMN {$column} {$type}'
+unread "a second parameter for the definition can hide a column, so it fails"
+
+new_root
+parameter_class "'gone_at', \$wpdb->prefix . 'bcc_beta'" private
+mutate "$CODE" 'addDate(string $column)' 'addDate(string $column, string $alpha = "")'
+unread "a second parameter for the table can name another table, so it fails"
+
+new_root
+mutate "$CODE" 'ADD COLUMN {$column} {$ddl}' 'ADD COLUMN plain_at {$ddl}'
+check "a literal name with its definition in a variable is read" 1 "plain_at"
+
+new_root
+parameter_class "'gone_at'" private
+mutate "$CODE" '        $alpha = $wpdb->prefix . '"'bcc_alpha';"$'\n        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME' \
+  $'        $alpha = $wpdb->prefix . \'bcc_alpha\';\n        $there = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM x WHERE t = %s AND c = %s", $alpha, $column));\n        $note = "adding {$column}";\n        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME'
+check "asking first whether the column is there changes nothing: it is read" 1 \
+  "Drift findings (fail) : 2"
 
 new_root
 parameter_class "'gone_at'" private

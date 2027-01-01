@@ -721,16 +721,17 @@ function parse_create_columns(string $body, int $baseLine): array {
 /**
  * Columns an ALTER adds through the first parameter of the private method it
  * stands in: `self::addDateColumn('seen_at')`. Every call has to name the
- * column literally, and the method may not give the parameter another value,
- * or the answer is null. Private and not in a trait: then no other file can
- * call it with a name this one doesn't show.
+ * column literally. Private and not in a trait: then no other file can call
+ * it with a name this one doesn't show. It is the only parameter, and before
+ * the ALTER it stands in a text or is handed to prepare(), nothing else: then
+ * it still has the value of the call. Otherwise the answer is null.
  *
  * @return list<string>|null|false false when the variable is no such
  *                                 parameter, or a foreach binds it again
  */
 function resolve_column_parameter(string $src, int $offset, string $var): array|null|false {
     if (!preg_match_all(
-        '/\b((?:(?:private|protected|public|static|final)\s+)*)function\s+([a-z0-9_]+)\s*\(\s*(?:string\s+\$([a-z0-9_]+)\b)?/i',
+        '/\b((?:(?:private|protected|public|static|final)\s+)*)function\s+([a-z0-9_]+)\s*\(\s*(?:string\s+\$([a-z0-9_]+)\b(\s*\))?)?/i',
         substr($src, 0, $offset),
         $fm,
         PREG_SET_ORDER | PREG_OFFSET_CAPTURE
@@ -760,15 +761,22 @@ function resolve_column_parameter(string $src, int $offset, string $var): array|
     if (preg_match('/\bas\s+(?:[^)]*=>\s*)?&?\s*' . $v . '/i', $inside) === 1) {
         return false;
     }
-    if (stripos($f[1][0], 'private') === false
+    // Its only parameter: a table or a definition beside it would not be read.
+    if (($f[4][0] ?? '') === ''
+        || stripos($f[1][0], 'private') === false
         || preg_match('/\btrait\s+[a-z0-9_]+\s*\{/i', $src) === 1
-        || preg_match('/\b(?:function|fn)\b|&\s*' . $v . '|' . $v . '\s*(?:\?\?|\*\*|<<|>>|[.+\-*\/%&|^])?=(?![=>])|[\[(,]\s*' . $v . '[^;]*[\])]\s*=(?![=>])/i', $inside) === 1) {
+        || preg_match('/\b(?:function|fn|extract|eval|include|include_once|require|require_once)\b|\$[${]/i', $inside) === 1
+        || preg_match('/' . $v . '/', preg_replace(
+            ['/(->prepare\((?:[^()]|\([^()]*\))*?,)\s*' . $v . '\s*(?=[,)])/', '/\{' . $v . '\}/'],
+            ['$1', ''],
+            $inside
+        ) ?? '$' . $var) === 1) {
         return null;
     }
 
     $name  = preg_quote($f[2][0], '/');
     $calls = preg_match_all('/(?:self::|static::|\$this->)' . $name . '\s*\(/i', $src);
-    $named = preg_match_all('/(?:self::|static::|\$this->)' . $name . '\s*\(\s*([\'"])([a-z_][a-z0-9_]*)\1\s*[,)]/i', $src, $cm);
+    $named = preg_match_all('/(?:self::|static::|\$this->)' . $name . '\s*\(\s*([\'"])([a-z_][a-z0-9_]*)\1\s*\)/i', $src, $cm);
     // The name anywhere else, such as in [self::class, 'name'], is a call this can't read.
     $seen = preg_match_all('/\b' . $name . '\b/i', $src);
 
@@ -911,7 +919,7 @@ function scan_declared_columns_in_file(string $file, array $symbols, array $func
             $adds = [];
             $unresolved = false;
             // ADD [COLUMN] <literal> <type>
-            if (preg_match_all('/\bADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?!' . $kw . ')`?([a-z_][a-z0-9_]*)`?\s+[a-z]/i', $clause, $m)) {
+            if (preg_match_all('/\bADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?!' . $kw . ')`?([a-z_][a-z0-9_]*)`?\s+[a-z{$]/i', $clause, $m)) {
                 foreach ($m[1] as $col) {
                     $adds[] = strtolower($col);
                 }
@@ -919,9 +927,13 @@ function scan_declared_columns_in_file(string $file, array $symbols, array $func
             // ADD [COLUMN] {$var} …, and a whole-clause variable
             // (`ALTER TABLE {$t} {$clause}`) — each resolved through its foreach.
             $varAdds = [];
-            if (preg_match_all('/\bADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?\{?\$([a-z0-9_]+)\}?/i', $clause, $vm)) {
-                foreach ($vm[1] as $var) {
-                    $varAdds[] = [$var, false];
+            if (preg_match_all('/\bADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(\(|[^\s$]*\$\S*)/i', $clause, $vm)) {
+                foreach ($vm[1] as $name) {
+                    if (preg_match('/^(?:\$([a-z0-9_]+)|\{\$([a-z0-9_]+)\})$/i', $name, $nm) === 1) {
+                        $varAdds[] = [$nm[2] ?? $nm[1], false];
+                    } else {
+                        $unresolved = true; // `{$var}_at` is not the name the variable holds; `(` is a list.
+                    }
                 }
             }
             if (preg_match('/^\s*\{?\$([a-z0-9_]+)\}?\s*$/i', $clause, $wm)) {
