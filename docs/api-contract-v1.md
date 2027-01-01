@@ -1610,13 +1610,14 @@ Feed items share an envelope and vary by `post_kind`.
 - `comment_count` is the number of visible (non-trashed) comments on the post at response-time. Server-computed via one batched COUNT(*) GROUP BY across the page. Clients MUST treat this as a count badge — the actual list is fetched separately via §4.13. *(v1.334)* It leaves out what the reader's thread leaves out ([Blocks in a thread](#thread-blocks)). `0` when there are no comments. ⚠ **Optional, not always present:** it is **omitted** for the `announcement` kind, whose discussion lives in its own comment type — §4.32.15 requires the real count or none, never the activity count this field is hydrated from. *(Corrected in v1.NEXT; the line said "Always present", which predates §4.32.15.)*
 - `helpful_count` + `viewer_has_marked` *(v1.397, optional)* — the post's **Mark helpful** pair, on the item itself, not inside `reactions`: the public total, and whether this viewer has marked it (`false` when anonymous). The same pair `POST`/`DELETE /feed/:id/helpful` answers with. Both keys are there or neither is: they are **absent** when the marks could not be read, on a kind that takes no reactions (an announcement, §4.32.15), and on the profile Blog tab (`GET /users/:handle/blog`), which does not run the feed pipeline. A `0` is a true zero.
 - `view_count` *(v1.NEXT)* — how many times the post has been read, as an integer. ⭐ **Present ONLY when the figure may be shown; otherwise the key is ABSENT.** Not `0`, not `null` — absent. A client renders nothing when the key is missing and must not substitute a zero.
-  - **The floor is 10.** Below ten views nothing is published. Two reasons point the same way: "3 views" under a member's name is a statement about how few people read them, on a surface they cannot opt out of; and a single-digit count is also the least reliable one, since views de-duplicate per reader per post per 30 minutes, so at that size the figure is mostly one reader's refresh habit.
+  - **The floor is 10.** Below ten views nothing is published. Two reasons point the same way: "3 views" under a member's name is a statement about how few people read them, on a surface they cannot opt out of; and a single-digit count is also the least reliable one, since a reader who comes back counts again *(v1.NEXT)*, so at that size the figure is mostly one or two people's habits.
   - ⚠⚠ **An absent key is deliberately ambiguous, and a client must not try to resolve it.** Four different situations produce it: the post is under the floor, the server could not read the figure, the viewer may not see engagement signal on that post (a non-member of the group it was posted in), or the post is not a kind that carries one. Telling them apart would publish the very number the floor withholds — a `null` that meant "under ten" says the post has between one and nine views. All four mean *show nothing*.
-  - **Which number:** total views. **Never** `daily_unique_viewers`, and **never** the per-source breakdown — whether readers arrived from a profile, a group or a direct link is a fact about the audience, not about the post. The public figure is **indicative**: views are de-duplicated per reader per 30-minute window, and for a signed-out reader that window is keyed on the coarsened network. The author's own analytics (`GET /me/posts/:id/analytics`) keep their totals exact from the first view. *(v1.270)* Their per-source breakdown has its own floor: each figure in it reads "<5" until it reaches 5 (§4).
+  - **Which number:** total views. **Never** the per-source breakdown — whether readers arrived from a profile, a group or a direct link is a fact about the audience, not about the post. The public figure is **indicative**: nothing about a reader is kept, so the same reader can count more than once *(v1.NEXT)*. The author's own analytics (`GET /me/posts/:id/analytics`) keep their totals exact from the first view. *(v1.270)* Their per-source breakdown has its own floor: a source's views read "<5" until they reach 5 (§4).
   - **Which posts:** the kinds a person writes — `status`, `photo`, `gif`, `review`, `blog_excerpt`, `announcement`. (⚠ `gif` is a status post carrying a GIF attachment, reported under its own kind; it joined this list in the §10 correction below, having been missing from §4's allowlist too.) A `watch_batch` or `page_claim` never carries one; "500 views" on a system event is a metric about the system.
   - ⚠ **Indicative, not audited**, exactly as the author's analytics are, and nothing in trust, ranking, eligibility or moderation reads it. On the shared `/feed/hot` page the figure is part of a payload cached for 300s, behind `s-maxage=300` and a client's own revalidation, so it can lag by **up to about fifteen minutes**. That is accepted rather than overlooked: the alternative is a per-request read on the hottest path for a cosmetic number.
   - ⚠ **Absent on the profile Blog tab** (`GET /users/:handle/blog`), which does not run the feed hydration pipeline — the same reason `can_report`, `can_delete` and `can_view_analytics` are absent there.
-  - ⚠ **Nothing records views until a client sends the beacon.** The figure comes from `POST /bcc/v1/posts/:id/view` (§4, v1.153), whose only caller is the client itself, so on a deployment where no client fires it every post is under the floor and the key is absent everywhere. That is the expected state, not a fault.
+  - ⚠ **View counting can be switched off for the whole site, and is off by default** *(v1.NEXT, the option under `POST /posts/views`, §4)*. Off, the key is absent on every item and the server reads no counts. On the shared `/feed/hot` page a change of the switch can take as long to show as the figure itself (the line above about `/feed/hot`).
+  - ⚠ **Nothing records views until a client sends them.** The figure comes from `POST /bcc/v1/posts/views` (§4), whose only caller is the client itself, so where no client sends it every post is under the floor and the key is absent everywhere. That is the expected state, not a fault.
   - ⚠ **Contrast with `comment_count` above, which is `0` when empty wherever it is sent.** A zero comment count is a true and harmless figure, so that field sends it; a zero view count on a post someone is reading is visibly false, which is why this one withholds instead. (Both are optional, for different reasons: `comment_count` is omitted only for `announcement`, while `view_count` is omitted whenever the figure may not be shown.)
 - `permissions.can_view_analytics` *(v1.NEXT, F-324)* — may this viewer open the post's stats (`GET /me/posts/:id/analytics`, §4)? `allowed: true` for the post's **author only**: there is no administrator bypass (unlike `can_delete`). Everyone else, anonymous included, gets `{ "allowed": false, "unlock_hint": null }`, with no "Sign in to …" hint, because signing in would not unlock another member's stats. It is the same owner rule the route enforces, read from one server-side predicate, so the two cannot disagree. A client shows the stats panel only on `allowed`. It never compares the author with the viewer itself, and never fires the request just to learn the answer from a 404. Like every FeedItem permission it is the post-local 2-key entry, with **no `reason_code`** (the map stays homogeneous; decided 2026-11-24, see `can_repost` / `can_quote`). ⚠ On the shared, anonymously hydrated `/feed/hot` page it is `false` for every reader, as `can_report` and `can_delete` are there. The panel lives on the post's own page (`GET /feed/:id`, by act id or shortcode), which is answered for the viewer. ⚠ The profile Blog tab (`GET /users/:handle/blog`) emits default permissions, so the key is absent there and reads as `false`, like `can_report` and `can_delete`.
 - `permissions.can_interact` *(v1.393)* — may this reader react to and comment on a community's post? Sent **only** on a post inside a community and **only** to a signed-in reader. A missing key means "not known", never "no": the client then behaves as it did before the key existed.
@@ -2672,7 +2673,8 @@ Silent-refresh seam: exchanges a recently-expired (or near-expiry) Bearer JWT fo
   - *(v1.345)* the member's own privacy settings: `PATCH /me/profile-prefs` (who sees the profile and its parts), `PATCH /me/profile/fields/:key/visibility` (who sees one field) and `PATCH /me/messages-prefs` (who may message them). They hold choices, no text. One field stays closed: a `PATCH /me/profile-prefs` that carries `mentor_opt_in` is refused as a whole, with the same `403` or `503` as a gated write, and saves nothing;
   - `DELETE /me/push-subscriptions/:id` (subscribing is refused);
   - `/me/blocks` and `/me/blocks/:id`;
-  - the password change, `PATCH /me/account/password`, in every state.
+  - the password change, `PATCH /me/account/password`, in every state;
+  - *(v1.NEXT)* the view count, `POST /posts/views`: a total that holds nothing about the reader.
 - **Account-identity writes** (`PATCH /me/account/email`, `POST /me/account/email/verify`, the recovery email and its verify step, `POST /auth/wallet-link`, `DELETE /me/account`): refused while suspended (`403` `account_suspended`). When the suspension state **cannot be read**, they answer `503` `bcc_unavailable` ("try again").
 - **Every other write** *(v1.344)* gives the same `503` `bcc_unavailable` "We could not confirm your account status. Please try again in a moment." when the state cannot be read. Nothing was written: keep what the member typed and let them try again. An unreadable state is never remembered, so the next request asks again. What is allowed while suspended (the list above) keeps working.
 - Anonymous requests and reads (GET/HEAD/OPTIONS) are never gated.
@@ -7887,78 +7889,63 @@ Owner blog **partial update** (§D6 PR-B). Registered as `WP_REST_Server::EDITAB
 - **Cache:** `no-store`.
 - **Mapping:** `PostsEndpoint::updateBlog` (route `PostsEndpoint.php:298`, EDITABLE) → `PostsService::updateBlog`. FE `blog-endpoints.ts:updateBlog` (PATCH).
 
-#### `POST /bcc/v1/posts/:id/view`
+#### `POST /bcc/v1/posts/views`
 
-*(New in v1.153 — F-324 post analytics, REACH.)* The view beacon. Fired by
-the client when a post is actually **rendered** to a reader — not at feed
-delivery, which would count posts that scrolled past unseen and make "views"
-a function of page size. `:id` is a peepso `act_id` (the numeric part of a
-`feed_id`), not a `wp_posts.ID`.
+*(New in v1.NEXT. It replaces `POST /posts/:id/view`, which is gone.)* The
+posts that were actually **on the reader's screen**, several at once. Not
+what the feed delivered: counting delivery would count posts that scrolled
+past unseen and make "views" a function of page size.
 
-⚠ **Always answers 204**, whatever happened server-side — counted, ignored,
-unknown post, the reader's own post, or throttled. This is deliberate and
-load-bearing: a response that distinguished those cases would turn the beacon
-into an existence oracle for post ids and authorship. Outcomes are logged
-server-side only.
+⚠ **A well-formed request always answers 204**, whatever happened
+server-side: counted, unknown post, the reader's own post, over the rate
+limit, or counting switched off. Otherwise the answer would say which posts
+exist and who wrote them. A client must not branch on it.
 
-- **Auth:** **none required.** Anonymous views count (product decision), so
-  there is no auth gate — only a throttle. A signed-in reader is identified
-  from the session; a signed-out one is bucketed by coarsened network.
-- **Not counted** *(v1.328)*: a post that is not published (a draft, or in
-  the trash) or that moderation has hidden, for views and profile visits.
-  Counts from before stay, and it counts again once it is back. *(v1.337)*
-  Nor a post this reader may not see: one of a community or page that
-  doesn't show it to them, or whose audience leaves them out. When the
-  server can't tell, nothing is counted.
-- **Body:**
-  - `source` (**required**) — one of `feed` | `hot` | `tag` | `profile` |
-    `group` | `direct`. ⛔ There is deliberately **no `cold-start` value**:
-    `FeedColdStartService` forbids per-block performance comparison, and a
-    cold-start source would let an author compare that surface against the
-    feed. Cold-start views are recorded as `feed`. An unrecognised value is
-    rejected by `validate_callback` (400) and never recorded.
-  - `kind` (optional, default `view`) — `view` | `profile_visit`. The
-    `profile_visit` kind attributes a click-through from the post to the
-    author's profile; it is capped at one per reader per post per UTC day.
-- **De-duplication:** a `view` is counted at most once per reader per post
-  per **30 minutes**, so a refresh or a re-render does not add one. The
-  window is held in the object cache and **fails open** — if the cache
-  refuses or loses the claim the view is counted, because an uncounted view
-  is indistinguishable from "nobody read it". Uniqueness is separately
-  per-reader per **UTC day**, and is DB-backed, so it holds regardless.
-  ⚠ **The window REQUIRES a persistent object cache** (Redis/Memcached).
-  Without one `wp_cache_*` is a per-request array that can never dedupe
-  across requests, so the window is skipped and every beacon counts a view
-  — the same fail-open direction, just less effective. There is
-  deliberately no `wp_options`/transient fallback: that is what bcc-core's
-  `Throttle` removed for write amplification on the most-contended WP
-  table, and a view beacon fires far more often than a rate-limit check.
-  ⚠ The beacon itself is unaffected — `Throttle::isReady()` is satisfied by
-  bcc-trust's rate limiter, not by the object cache — so a cache-less
-  install still records views, it just does not de-duplicate them. ⚠ Clients should still fire the beacon once
-  per render and not try to de-duplicate themselves; the server owns it.
+- **Auth:** **none required.** Signed-out views count (product decision).
+- **Body**, as form fields or as JSON:
+  ```
+  views[feed][]=4821&views[feed][]=4822&views[tag][]=4790
+  ```
+  ```json
+  { "views": { "feed": [4821, 4822], "tag": [4790] } }
+  ```
+  - The key is the **place** the post was seen: `feed` | `hot` | `tag` |
+    `profile` | `group` | `direct`. ⛔ There is deliberately **no
+    `cold-start` value**: `FeedColdStartService` forbids per-block
+    performance comparison. Cold-start views are sent as `feed`.
+  - The values are peepso `act_id`s (the numeric part of a `feed_id`), not
+    `wp_posts.ID`s.
+  - **At most 50 different posts** per request, over all places. A post
+    named twice counts once, for the first place it was named with.
+  - Form fields need no extra browser check (preflight) from a signed-out
+    reader.
+- **How a client sends it:** each post once per visit to the page it is on,
+  collected, and sent together at most every 30 seconds and when the reader
+  leaves the page. The server does not recognise a repeat: nothing about the
+  reader is kept, so a post sent twice counts twice.
+- **Not counted:** the reader's own post; a post that is not published or
+  that moderation has hidden; a post this reader may not see (its community
+  or page doesn't show it to them, or its audience leaves them out); a
+  comment. When the server can't tell, the post isn't counted. Each post is
+  decided by itself: the others in the request still count.
 - **Response 204:** no body.
-- **Errors:** none of this API's own. Request validation is WordPress's:
-  a missing `source` returns `rest_missing_callback_param` **400**, and a
-  `source` or `kind` outside its allowed set returns `rest_invalid_param`
-  **400** — WP core codes, not `bcc_*` ones. A non-numeric `:id` never
-  reaches the handler at all: the route is `(?P<id>\d+)`, so WordPress
-  answers `rest_no_route` **404**. Everything else — including
-  `bcc_rate_limited` conditions — returns **204** by design (see above), so
-  clients must not branch on the beacon's outcome.
-- **Rate limit:** 240 per 5 minutes per member (or per coarsened network when
-  signed out). Deliberately generous: one beacon fires per rendered post, so a
-  reader scrolling a long feed legitimately sends dozens a minute, and a tight
-  limit would silently drop real views.
+- **Errors:** none of this API's own. Without `views`, WordPress answers
+  `rest_missing_callback_param` **400**. An empty list, more than 50 posts,
+  an unknown place or an id that is no positive whole number is
+  `rest_invalid_param` **400**, and then **nothing** of the request is
+  counted.
+- **Rate limit:** 12 requests per 5 minutes per member; signed out, 30 per
+  shortened network address, because several readers can share one. Each
+  member has a counter of their own, apart from the network's. It never names
+  a post. Over it: 204, and nothing is counted.
+- **Switched off by default:** the site option `bcc_post_views_enabled`. Off,
+  this route answers 204 and does nothing else, and no feed item carries
+  `view_count` (§3.3). Counts from before stay stored.
 - **Cache:** `Cache-Control: private, no-store`
-- **Privacy:** no viewer identity is stored. De-duplication uses a keyed,
-  **per-day-salted** one-way code (HMAC over `'viewer:' || day || subject`)
-  held for at most 48 hours in a sidecar table and never exposed by any
-  endpoint. The day is part of the message, so the same reader is
-  uncorrelatable across days — which is also why uniqueness is a **daily**
-  figure and can never be a lifetime one. The 48-hour auto-delete **is** the
-  erasure story: the code is not reversible to a user id, so there is no
-  on-request delete path and nothing remains to delete.
+- **Privacy:** only totals are stored, per post, UTC day and place. No code,
+  hash or record of a reader is made or kept. The rate limit keeps a
+  short-lived counter per member or shortened network, as on every other
+  route.
 
 #### `GET /bcc/v1/me/posts/:id/analytics`
 
@@ -7993,13 +7980,11 @@ A client must not sum or blend them.
       "reach": {
         "available": true,
         "views": 312,
-        "daily_unique_viewers": 184,
-        "profile_visits": 9,
         "by_source": {
-          "feed":    { "views": 240,  "daily_unique_viewers": 150,  "profile_visits": 7,    "below_floor": [] },
-          "tag":     { "views": 65,   "daily_unique_viewers": 29,   "profile_visits": null, "below_floor": ["profile_visits"] },
-          "direct":  { "views": null, "daily_unique_viewers": null, "profile_visits": null, "below_floor": ["views", "daily_unique_viewers", "profile_visits"] },
-          "profile": { "views": null, "daily_unique_viewers": null, "profile_visits": null, "below_floor": ["views", "daily_unique_viewers", "profile_visits"] }
+          "feed":    { "views": 240,  "below_floor": [] },
+          "tag":     { "views": 65,   "below_floor": [] },
+          "direct":  { "views": null, "below_floor": ["views"] },
+          "profile": { "views": null, "below_floor": ["views"] }
         }
       },
       "engagement": {
@@ -8008,41 +7993,26 @@ A client must not sum or blend them.
         "reactions": 23,
         "comments": 7,
         "reposts": 2,
-        "saves": 4,
-        "engagement_rate": 0.1957
+        "saves": 4
       },
       "trust": { "available": false, "reason": "trust_is_profile_scoped" }
     },
     "_meta": {...}
   }
   ```
-- ⚠ **These counts are INDICATIVE, not audited.** Two limits are inherent
-  rather than bugs, and the UI should not present the numbers as exact:
-  - **views** are de-duplicated per reader per post per **30 minutes**, so a
-    refresh does not add one — but a determined reader can still add a view
-    every half hour, bounded by the beacon throttle.
-  - **`daily_unique_viewers`** is derived from the user id for a signed-in
-    reader. For a signed-out one it is derived from the coarsened network
-    and the request's user-agent, so it counts **devices on a network**
-    rather than people, and it cannot be relied on as a count of distinct
-    readers. That is irreducible for an anonymous metric: the alternative
-    is a durable per-reader identity, which is exactly what the privacy
-    design refuses to keep. *(v1.NEXT: the public per-post figure in §3.3
-    is `views`, not this one, and its de-duplication window is keyed on the
-    network alone when signed out.)*
+- *(v1.NEXT)* `daily_unique_viewers`, `profile_visits` and
+  `engagement_rate` are **gone**, in the totals, in `by_source` and in
+  `below_floor`. Each needed a code per reader, and none is made any more.
+- ⚠ **These counts are INDICATIVE, not audited.** Nothing about a reader is
+  kept, so a reader who comes back counts again.
   Treat them as a sense of reach, not a ledger. Nothing in trust, ranking,
   eligibility or moderation reads them.
 - **Per-source floor** *(v1.270, F-324; owner decision 2026-12-08)*. The
-  totals (`reach.views`, `reach.daily_unique_viewers`,
-  `reach.profile_visits`) are **exact**. In `reach.by_source`, each figure
-  is shown only from **5**:
-  - A figure under 5 is `null` **and** named in the row's `below_floor`.
+  total, `reach.views`, is **exact**. In `reach.by_source`, a source's
+  `views` are shown only from **5**:
+  - Under 5 they are `null` **and** the row's `below_floor` is `["views"]`.
     Render it as "<5". `0` reads "<5" too, never "0".
-  - Each figure is floored **on its own**, so one row can show its views
-    and say "<5" for its profile visits.
-  - `below_floor` is always present (`[]` when nothing in the row is
-    floored). It lists figures in the order `views`,
-    `daily_unique_viewers`, `profile_visits`.
+  - `below_floor` is always present (`[]` when the row is not floored).
   - ⚠ A `null` that is **not** in `below_floor` means the figure could not
     be read. Never render it as "<5" or as `0`.
   - **Row order is part of the rule. Keep the server's order.** Rows with
@@ -8054,25 +8024,10 @@ A client must not sum or blend them.
     source with nothing recorded for the post has no row.
   - ⚠ **Limit:** a per-source figure below 5 is withheld. When only one
     source is withheld, the exact total still bounds it.
-  - `engagement_rate` divides by the exact total, never by a floored row.
-- **`daily_unique_viewers` is a SUM OF DAILY UNIQUES, not lifetime uniques.**
-  A reader returning on two days counts twice. This follows from the per-day
-  salted de-duplication above and is intentional — label it as *daily* unique
-  viewers in UI, never as lifetime.
-- **`engagement_rate`** = `(reactions + comments + reposts + saves) /
-  daily_unique_viewers`.
-  - ⚠ A **conservative LOWER bound**: the denominator over-counts returning
-    readers, so the true rate is ≥ the value shown. Present it as "per daily
-    unique viewer".
-  - **`null`, never `0`**, when there are no measured viewers or when `reach`
-    is unavailable. A post with no viewers has an *undefined* rate; rendering
-    `0%` would read as "nobody engaged" when the truth is "nothing to divide
-    by". Clients must render `null` as "—", not as zero.
 - **Per-section availability:** each section may independently report
   `available: false` — a failed read is reported as unknown, never as zeros.
   `engagement.unreadable` lists any counts that could not be read; such a
-  count appears as `null` and is **excluded** from the rate's numerator
-  rather than counted as zero.
+  count appears as `null`, never as zero.
 - **`trust` is permanently `available: false`,** with
   `reason: "trust_is_profile_scoped"`. Attestations target `user_profile` and
   the card kinds — there is **no activity-post target** — and per-post
@@ -11481,6 +11436,18 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2027-01-01 — ⚠ breaking — views are counted several posts at once, and nothing about a reader is kept
+
+Relates to bcc-trust (the post view counts). One new route, one removed route, fields removed from one response.
+
+- **`POST /posts/views`** (§4, new): `views[<place>][] = <act_id>`, as form fields or JSON, at most 50 different posts. A well-formed request always answers 204. It counts only the posts this reader may see, and never their own.
+- **`POST /posts/:id/view`** is **removed**. Its `kind=profile_visit` has no replacement.
+- **Suspended members:** `POST /posts/views` stays open to them, also when the suspension can't be read, so it never answers 403 or 503 for that.
+- **A view is a plain count.** No code is made per reader any more, so the 30-minute window and the daily unique count are gone. A client sends each post once per visit.
+- **`GET /me/posts/:id/analytics`:** `reach.daily_unique_viewers`, `reach.profile_visits` and `engagement.engagement_rate` are gone. A row of `reach.by_source` is `{ "views": int|null, "below_floor": [] | ["views"] }`.
+- **Off by default:** the option `bcc_post_views_enabled`. Off, the new route counts nothing and no feed item carries `view_count` (§3.3).
+- **Clients:** drop the removed fields, and send the views in groups. Until a client does, nothing is counted.
 
 ### v1.397 — 2027-01-01 — 42 changes that ship together
 

@@ -260,6 +260,20 @@ should point at exactly one source-of-truth class or method per concept.
   `BCC\Core\Feed\ActivityFeedService`
   ([app/public/wp-content/plugins/bcc-core/src/Feed/ActivityFeedService.php](../app/public/wp-content/plugins/bcc-core/src/Feed/ActivityFeedService.php))
 
+- **Post view counts** (`POST /posts/views`, several posts per request; off by
+  default, option `bcc_post_views_enabled`) →
+  `BCC\Trust\Core\Services\PostViewRecorder` decides what counts,
+  `BCC\Trust\Core\Repositories\PostReachRepository::incrementViews()` writes
+  one statement for all of them. ⛔ Totals only: never a code, hash or record of
+  a reader
+  ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/PostViewRecorder.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/PostViewRecorder.php))
+- **"May this reader see this post?"** →
+  `BCC\Trust\Core\Services\FeedItemReportVisibility`: `canSee()` for a row you
+  hold, `visibleRows()` for several act ids. Both go through the same private
+  `decide()`. Underneath, `BCC\Core\Repositories\PeepSoActivityRepository::getById()`
+  and `getByIds()` (at most 100) share one set of filters, the audience included
+  ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/FeedItemReportVisibility.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/FeedItemReportVisibility.php))
+
 ## Search
 
 Search is split into a **canonical engine** (the `bcc-search` plugin) and a
