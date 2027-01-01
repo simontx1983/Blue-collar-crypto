@@ -722,9 +722,10 @@ function parse_create_columns(string $body, int $baseLine): array {
  * Columns an ALTER adds through the first parameter of the private method it
  * stands in: `self::addDateColumn('seen_at')`. Every call has to name the
  * column literally. Private and not in a trait: then no other file can call
- * it with a name this one doesn't show. It is the only parameter, and before
- * the ALTER it stands in a text or is handed to prepare(), nothing else: then
- * it still has the value of the call. Otherwise the answer is null.
+ * it with a name this one doesn't show. It is the only parameter, and in the
+ * whole method it stands in a text or is handed to prepare(), nothing else:
+ * then it has the value of the call, in every round of a loop too. Otherwise
+ * the answer is null.
  *
  * @return list<string>|null|false false when the variable is no such
  *                                 parameter, or a foreach binds it again
@@ -743,33 +744,42 @@ function resolve_column_parameter(string $src, int $offset, string $var): array|
         return false;
     }
 
-    // From the method's first brace to the ALTER. Closed before it: the
-    // ALTER stands after the method, not in it.
+    // From the method's first brace to its last. Closed before the ALTER:
+    // the ALTER stands after the method, not in it.
     $open = strpos($src, '{', (int) $f[3][1]);
     if ($open === false || $open >= $offset) {
         return false;
     }
-    $inside = substr($src, $open, $offset - $open);
-    for ($i = 0, $depth = 0, $n = strlen($inside); $i < $n; $i++) {
-        $depth += ['{' => 1, '}' => -1][$inside[$i]] ?? 0;
-        if ($depth === 0) {
-            return false;
+    // PHP's own tokens: a brace in a text is no brace.
+    $start = '<?php ';
+    $end   = $open - strlen($start);
+    $depth = 0;
+    foreach (token_get_all($start . substr($src, $open)) as $token) {
+        [$id, $text] = is_array($token) ? $token : [$token, $token];
+        $end        += strlen($text);
+        $depth      += ['{' => 1, T_CURLY_OPEN => 1, T_DOLLAR_OPEN_CURLY_BRACES => 1, '}' => -1][$id] ?? 0;
+        if ($depth === 0 && $end > $open) {
+            break;
         }
     }
+    if ($end <= $offset) {
+        return false;
+    }
+    $body = substr($src, $open, $end - $open);
 
     $v = '\$' . preg_quote($var, '/') . '\b';
-    if (preg_match('/\bas\s+(?:[^)]*=>\s*)?&?\s*' . $v . '/i', $inside) === 1) {
+    if (preg_match('/\bas\s+(?:[^)]*=>\s*)?&?\s*' . $v . '/i', substr($src, $open, $offset - $open)) === 1) {
         return false;
     }
     // Its only parameter: a table or a definition beside it would not be read.
     if (($f[4][0] ?? '') === ''
         || stripos($f[1][0], 'private') === false
         || preg_match('/\btrait\s+[a-z0-9_]+\s*\{/i', $src) === 1
-        || preg_match('/\b(?:function|fn|extract|eval|include|include_once|require|require_once)\b|\$[${]/i', $inside) === 1
+        || preg_match('/\b(?:function|fn|extract|eval|include|include_once|require|require_once)\b|\$[${]/i', $body) === 1
         || preg_match('/' . $v . '/', preg_replace(
             ['/(->prepare\((?:[^()]|\([^()]*\))*?,)\s*' . $v . '\s*(?=[,)])/', '/\{' . $v . '\}/'],
             ['$1', ''],
-            $inside
+            $body
         ) ?? '$' . $var) === 1) {
         return null;
     }

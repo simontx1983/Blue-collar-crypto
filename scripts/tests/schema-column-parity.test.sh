@@ -361,6 +361,19 @@ mutate "$CODE" '        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} 
   $'        foreach (["other_at" => "INT"] as [$column, $type]) {\n            $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} {$type} NULL");\n        }'
 unread "a foreach in the method that takes the name out of a list fails"
 
+# After the ALTER: a loop comes back to it with the new value.
+new_root
+parameter_class "'gone_at'" private
+mutate "$CODE" '        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME NULL");' \
+  $'        while (more()) {\n            $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME NULL");\n            log("{$alpha}}", "}");\n            $column = "other_at";\n        }'
+unread "a parameter that gets another value after the ALTER, in a loop, fails"
+
+new_root
+parameter_class "'gone_at'" private
+mutate "$CODE" '        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME NULL");' \
+  $'        again:\n        $wpdb->query("ALTER TABLE {$alpha} ADD COLUMN {$column} DATETIME NULL");\n        $column = next_name();\n        if ($column !== "") { goto again; }'
+unread "a parameter that is changed anywhere in the method fails, also without a loop"
+
 # What the ALTER adds is not the bare name, or not all of it.
 for add in '{$column}_utc DATETIME NULL' '{$column} DATETIME NULL, ADD COLUMN {$column}_by INT NULL' 'old_{$column} DATETIME NULL' \
   '`{$column}` DATETIME NULL' '({$column} DATETIME NULL)' '(other_at DATETIME NULL)'; do
