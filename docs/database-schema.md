@@ -1054,6 +1054,7 @@ Member-on-member reports.
 - id · bigint unsigned · NO · PK auto
 - reported_id · bigint unsigned · NO · K
 - reporter_id · bigint unsigned · NO · K
+- page_id · bigint unsigned · NO · default 0 (the validator page the report was sent from; 0 = the member's profile)
 - reason_key · varchar(100) · NO
 - reason_detail · varchar(1000) · NO
 - status · varchar(20) · NO · K

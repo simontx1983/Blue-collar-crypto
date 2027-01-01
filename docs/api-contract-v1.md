@@ -7496,16 +7496,21 @@ capability that must agree with this route.
 
 #### `POST /bcc/v1/report-user`
 
-Report another **member** (distinct from `POST /me/reports`, which reports a `feed_item`). Member-report → wp-admin "User Reports" moderation tab → admin "penalize" applies a trust-score deduction (`bcc.trust.admin_report_penalty`). This is the BCC trust-engine member-report path; it is independent of PeepSo's native flag-only profile report. Registered in `DisputeController` (`bcc/v1` namespace). **Implemented + admin-wired; the headless frontend does not yet surface a "report member" button — V1.5 frontend work.**
+Report another **member**, or *(since v1.NEXT)* the operator of a validator page by the page's id (distinct from `POST /me/reports`, which reports a `feed_item`). Member-report → wp-admin "User Reports" moderation tab → admin "penalize" applies a trust-score deduction (`bcc.trust.admin_report_penalty`). This is the BCC trust-engine member-report path; it is independent of PeepSo's native flag-only profile report. Registered in `DisputeController` (`bcc/v1` namespace). The website sends it from `ReportMemberModal`.
 
 - **Auth:** Bearer **required** (`is_user_logged_in() && Permissions::is_not_suspended(null, false)`).
-- **Body (JSON):** `reported_user_id` (**required**, int ≥ 1) · `reason_key` (**required**) ∈ `spam|harassment|fraud|misinformation|inappropriate|impersonation|other` (`sanitize_key`) · `reason_detail` (optional, string, ≤ 1000, `sanitize_textarea_field`, default `""`; **required ≥ `BCC_DISPUTES_MIN_DETAIL_LENGTH` chars when `reason_key = other`**)
+- **Body (JSON):** exactly one of `reported_user_id` (int ≥ 1, a report from the member's profile) and `page_id` (int ≥ 1, *since v1.NEXT*, a report from a validator page; the server looks up who runs it) · `reason_key` (**required**) ∈ `spam|harassment|fraud|misinformation|inappropriate|impersonation|other` (`sanitize_key`) · `reason_detail` (optional, string, ≤ 1000, `sanitize_textarea_field`, default `""`; **required ≥ `BCC_DISPUTES_MIN_DETAIL_LENGTH` chars when `reason_key = other`**)
 - **Response 200:** `{ "data": { "message": "Your report has been submitted. Our team will review it shortly." }, "_meta": {...} }`
-- **Errors (bare codes, not `bcc_`-prefixed — consistent with the legacy `DisputeController` routes; the Phase 6 `/disputes/:id/vote` trio is the `bcc_dispute_vote_*` exception):** `rate_limited` 429 (60s submit throttle) · `cannot_self_report` 400 · `user_not_found` 404 · `detail_required` 400 (`other` with too-short detail) · `report_limit_reached` 429 (reporter ≥ 5/day) · `already_reported` 409 (active report already exists reporter→reported) · `target_report_limit` 429 (target already has ≥ 10 active reports — anti-brigading) · `db_error` 500
+- **Errors (bare codes, not `bcc_`-prefixed — consistent with the legacy `DisputeController` routes; the Phase 6 `/disputes/:id/vote` trio is the `bcc_dispute_vote_*` exception):** `rate_limited` 429 (60s submit throttle) · `cannot_self_report` 400 · `user_not_found` 404 · `detail_required` 400 (`other` with too-short detail) · `report_limit_reached` 429 (reporter ≥ 5/day) · `already_reported` 409 (active report already exists reporter→reported) · `target_report_limit` 429 (target already has ≥ 10 active reports — anti-brigading) · `db_error` 500 · *(since v1.NEXT)* `invalid_target` 400 (both or neither of `reported_user_id` and `page_id`)
+- **A report with `page_id`** *(v1.NEXT)*:
+  - **No answer says who runs the page.** `page_not_reportable` 409 "This page can't be reported right now." covers every reason: no such page or none the viewer can open, not a validator page, no single verified operator, nothing from the operator shown on it, the viewer's own page, or something that could not be read. `cannot_self_report` and `user_not_found` never answer such a request, and the sentences say "this page", not "this user".
+  - **When it can be reported:** exactly when the card shows the viewer the operator's own text or links (`operator_profile` with more than a name and a logo), and the page isn't theirs.
+  - **Each place counts for itself.** `already_reported` and `target_report_limit` look only at reports from the same page; those from a profile only at reports from the profile. A report from the page and one from the same member's profile are two reports. The limits per reporter (one a minute, five a day) go over all of them.
+  - **Clients:** send the page's id only, never a guess at the member. Go by the code, not the sentence.
 - **Rate limit:** 1 / 60s / reporter, plus the 5/day reporter cap and the 10-active-against-target ceiling above.
-- **Side effects:** inserts a `bcc_user_reports` row (`DisputeRepository::createReport`); enqueues two async emails (`bcc_disputes_email_reported_user`, `bcc_disputes_email_admin_report`) — enqueue failures are isolated so the 200 still returns and the row remains for a later retry; `CoreLogger::audit('user_reported', …)`.
+- **Side effects:** inserts a `bcc_user_reports` row (`UserReportRepository::createReport`; `page_id` is 0 for a report from a profile); enqueues two async emails (`bcc_disputes_email_reported_user`, `bcc_disputes_email_admin_report`; the staff one carries only the report's number, its reason, "a profile" or "a validator page", and a link to the list) — a failed enqueue doesn't change the 200, and that email is not sent later; the report is in the staff list either way; `CoreLogger::audit('user_reported', …)`.
 - **Cache:** `no-store`.
-- **Mapping:** `DisputeController::report_user` (route `DisputeController.php:82`) → `DisputeRepository::createReport` (+ guards `hasActiveReport` / `countRecentReportsByReporter` / `countActiveReportsAgainst`). Admin adjudication: wp-admin "User Reports" tab (`DisputeAdmin` + `ReportListTable`) → `updateReportStatus` + `bcc.trust.admin_report_penalty`.
+- **Mapping:** `DisputeController::report_user` → `ReportedPage::operatorShownTo` (only with `page_id`) → `UserReportRepository::createReport` (+ guards `hasActiveReport` / `countRecentReportsByReporter` / `countActiveReportsAgainst`). Admin adjudication: wp-admin "User Reports" tab (`DisputeAdmin` + `ReportListTable`) → `updateReportStatus` + `bcc.trust.admin_report_penalty`.
 
 #### `GET /bcc/v1/me/messages-prefs`
 
@@ -11150,6 +11155,16 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — additive — the operator of a validator page can be reported from the page
+
+Ships with bcc-trust `feat/report-from-the-page-server`.
+
+- **`POST /report-user`:** new optional `page_id`. Exactly one of `page_id` and `reported_user_id` is sent; `reported_user_id` alone works as before.
+- **New error codes:** `page_not_reportable` 409 (only for a `page_id`; the same answer for every reason) and `invalid_target` 400 (both or neither). A request without `reported_user_id` used to be WordPress's `rest_missing_callback_param` 400.
+- **Counting:** "already reported" and the limit of ten open reports count per place: each page for itself, and the profile for itself.
+- **Emails:** the one to staff says only the report's number, the reason and where it was sent from. The one to the reported member is unchanged and doesn't say where.
+- **Clients:** the card carries everything needed: its page id, and whether `operator_profile` shows text or links.
 
 ### v1.396 — 2027-01-01 — behaviour change — a member's own settings pages say when settings can't be read or saved
 
