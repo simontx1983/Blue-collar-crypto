@@ -7609,6 +7609,7 @@ Remove the viewer's own review on a page.
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
 - **Path:** `id` — the target **page id** (`\d+`, `absint`); this is the page whose review by the viewer is removed, not a review-row id. **v1.49:** member self-page ids are valid here — this is the member-review removal path. The frontend sources the id from the member card's `review_target_id` field (it never derives `ID_BASE` itself). *(v1.327)* It works whatever the member card's `can_review` says.
 - **Erasure** *(v1.285)*: the review's written text is erased in the same transaction as the removal, so it is not kept after the review is removed. The grade is removed from the page's score as before, and the removal is still audit-logged.
+- **What goes with it** *(v1.385)*: the review's feed post, with the comments and reactions under it, and every owner's answer to the review are gone for everybody in the same call, as with `DELETE /feed/:feed_id`. A review the member writes later on the same page gets a new feed post, and can be answered again. A review hidden by moderation is left as it is, and is still hidden when the member writes it again. The answer below doesn't say when something could not be ended. That is logged, and made up for when the member writes the next review.
 - **Response 200:** `{ "data": { "ok": true, "page_id": 4471 } }`
 - **Errors:** `bcc_unauthorized` 401 · `bcc_invalid_request` 400 (`page_id` ≤ 0) · `bcc_unavailable` 503 (vote-removal failure)
 - **Cache:** `Cache-Control: no-store`
@@ -8082,7 +8083,7 @@ Backfills the `####` endpoint headers the contract already cross-references (§4
 Cross-kind single-group detail view-model (`nft`/`hall`/`system`/`user`). Powers `/communities/[slug]` header, membership pill, join/leave controls, and the `feed_visible` + `permissions.can_read_feed` gate consumed by `<GroupFeedSection>`.
 
 - **Auth:** Anonymous OR Bearer. Anonymous → public slice (`viewer_membership: null`); authed → `viewer_membership` + viewer-resolved `permissions`.
-- **Path:** `slug` — `[a-z0-9][a-z0-9-]{0,99}`, required.
+- **Path:** `slug`, required: the community's stored address, exactly as the API sends it. *(v1.383)* Up to 200 characters of `a-z`, `0-9`, `_`, `-` and percent-encoded characters (an emoji, a letter outside ASCII), e.g. `node_runners` or `solana-%f0%9f%9a%80`. It is URL-safe already: `/communities/` + `slug` is the page, with no further encoding. A request may also carry it encoded once more (`encodeURIComponent(slug)`). Any other address answers 404: `bcc_not_found`, or WordPress' own `rest_no_route` when it holds a character no stored address has (a dot, a space) or starts with `-`.
 - **Response 200:**
   ```json
   { "id": 4231, "slug": "holders-bored-apes", "name": "Holders: Bored Apes", "type": "nft", "privacy": "closed", "description": "…", "image_url": "https://…", "image_fallback_url": null, "member_count": 87, "verification": { "kind": "on_chain", "label": "On-Chain Verified" }, "activity": { "posts_last_7d": 14, "active_members_7d": 5, "last_activity_at": "2026-05-04T14:22:00Z", "heat": "warm", "heat_label": "Warm" }, "collection_stats": { "...": "§4.7.4 block, NFT-type only else null" }, "viewer_membership": { "is_member": true, "joined_at": "2026-01-12T00:00:00Z" }, "permissions": { "can_join": { "allowed": false, "unlock_hint": null, "reason_code": "already_member" }, "can_leave": { "allowed": true, "unlock_hint": null, "reason_code": null }, "can_read_feed": { "allowed": true, "unlock_hint": null, "reason_code": null } }, "feed_visible": true, "members_visible": true, "can_use_public_all": true, "can_manage_public_all_policy": false, "public_all_members_enabled": false, "chain_tag": "ethereum", "trust_min": null, "links": { "self": "/groups/holders-bored-apes" }, "card": { "...": "community Card view-model per §3.2.4 — card_kind: \"community\", community_dossier populated" } }
@@ -8166,7 +8167,7 @@ Create a plain (non-gated, non-Hall) PeepSo group owned by the viewer. (Join/lea
 Single Hall detail (auth-optional). Every key of a `/halls` directory row except `card`, plus `validators`, `collections` and `chain_profile` (§4.7 composition note). *(Corrected in v1.273, F-664: this said "same item shape as the `/halls` directory rows".)* The Hall's page (`/communities/[slug]`) also composes `GET /groups/:slug` + `GET /groups/:id/feed` (§4.7 composition note).
 
 - **Auth:** Anonymous OR Bearer.
-- **Path:** `slug` — `[a-z0-9][a-z0-9-]{0,99}`, required.
+- **Path:** `slug`, required, as on `GET /groups/:slug`.
 - **Response 200:**
   ```json
   { "id": 342, "slug": "cosmos-hall", "name": "Cosmos Hall", "chain": "cosmos", "hall_kind": "chain", "topic": null, "member_count": 412, "viewer_membership": { "is_member": true, "is_primary": true, "joined_at": "2026-01-12T00:00:00Z" }, "links": { "self": "/communities/cosmos-hall" } }
@@ -11280,6 +11281,11 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.385 — 2026-12-29 — behaviour change, no change of shape — a removed review takes its comments and the owner's answer along
+
+- **`DELETE /me/reviews/:id` (§4):** the review's feed post and every owner's answer to it are ended in the same call, the same way as a deleted post. Before this they stayed, and a review the member wrote later on the same page took them over.
+- **Unchanged:** the path, the answer, the errors, the score, and reviews that staff or a dispute removed. A review hidden by moderation is left as it is, and is still hidden when it is written again.
 
 ### v1.NEXT — behaviour change — "well regarded" needs a page no Caution review counts on
 
