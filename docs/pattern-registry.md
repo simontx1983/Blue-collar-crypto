@@ -199,6 +199,11 @@ should point at exactly one source-of-truth class or method per concept.
   ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CardViewService.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Services/CardViewService.php))
 - **Permission shape** (`{allowed, unlock_hint, reason_code}`) →
   `CardViewService::allow()` / `CardViewService::deny()` (same file)
+- **Words kept for staff in a handle or display name** →
+  `BCC\Trust\Core\Support\ReservedWords`: `inHandle()` through
+  `HandleService::validate()`, `inName()` through
+  `AuthSupport::sanitizePublicDisplayName()` and `PATCH /me/profile`.
+  ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Support/ReservedWords.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Support/ReservedWords.php))
 - **List-hydration batch prefetch (member cards)** →
   `BCC\Trust\Core\Support\MemberSummaryPrefetcher::primeFor($userIds)` —
   keyed bundle consumed by `UserViewService::getSummary(..., $prefetched)`
@@ -404,7 +409,7 @@ directory cards; the single-card path uses the same repository resolver.
 
 ## Cross-plugin contracts
 
-- **ServiceLocator** (11 interfaces in `bcc-core/src/Contracts/*`,
+- **ServiceLocator** (13 interfaces in `bcc-core/src/Contracts/*`,
   cross-plugin AND intra-plugin DI seam) →
   `BCC\Core\ServiceLocator`
   ([app/public/wp-content/plugins/bcc-core/src/ServiceLocator.php](../app/public/wp-content/plugins/bcc-core/src/ServiceLocator.php))
@@ -707,9 +712,9 @@ The platform is intentionally resilient — fail-closed throttles, fail-open cac
   **Currently wired** (Phases 1 + 1.5 + 1.6 observability initiative, 2026-05-09):
 
   - `throttle` / 1 event (`activation`) — every transition into rate-limit fail-closed mode (bcc-core `Throttle::markSharedDegraded`).
-  - **NullService activations** — every fallback NullObject in `bcc-core/src/NullServices/*` records when bcc-trust isn't bound. 10 of 11 NullServices instrumented (the 11th, `NullRecalcQueueRead`, returns null which the inline health endpoint already detects as `recalcSource: 'unavailable'`):
+  - **NullService activations** — every fallback NullObject in `bcc-core/src/NullServices/*` records when bcc-trust isn't bound. 11 of 13 NullServices instrumented (not `NullChainRead`, and not `NullRecalcQueueRead`, which returns null and which the inline health endpoint already detects as `recalcSource: 'unavailable'`):
     - `null_trust_read` / 3 events: `activation` (4 read methods) + `is_suspended` (fail-closed) + `lock_active_vote_for_dispute` (fail-closed). Per-method events because security postures differ. (The `eligible_panelists` event retired with the §D5 panel and `TrustReadServiceInterface::getEligiblePanelistUserIds` — Rank Phase 6.)
-    - `null_dispute_adjudication`, `null_score_read`, `null_score_contributor`, `null_page_owner`, `null_wallet_link_read`, `null_wallet_link_write`, `null_wallet_signal_write`, `null_onchain_data_read`, `null_trending_data` — all use a single `activation` event per service. The "is this NullService active?" signal is operationally useful; per-method breakdown is recoverable from logs.
+    - `null_dispute_adjudication`, `null_score_read`, `null_score_contributor`, `null_page_owner`, `null_wallet_link_read`, `null_wallet_link_write`, `null_wallet_signal_write`, `null_onchain_data_read`, `null_trending_data`, `null_validator_chain_read` — all use a single `activation` event per service. The "is this NullService active?" signal is operationally useful; per-method breakdown is recoverable from logs.
   - `peepso_absence` / 23 events — every BCC writer/repo on the PeepSo boundary contributes a unique event name (the eight F-272 group request/invite doors share one, `group_writer_pending`; added 2026-11-12 with `group_writer_create`, which `createPlainGroup` had recorded since V1.6 without being registered, so /system/health never showed it — a bcc-core test now fails on any recorded event missing from the map). Phase 1.5 (2026-05-09) expanded coverage to all 18 V-11 guards across `bcc-core/src/PeepSo/*` + `bcc-core/src/Repositories/PeepSoMessageRepository`; Rank Phase 7 (2026-08-04) added `group_writer_transfer` (`PeepSoGroupWriter::transferOwnership`, the §21.2 community-custody write), 18 → 19; F-542 (2026-11-24) added `orphan_repair_unconfirmed` and `orphan_repair_abandoned` (`bcc-core/src/PeepSo/OrphanedPostRepair`, the bounded repair behind `PeepSoAddPostGuard::failClosedIfHijacked()`: that path destroys a post it cannot vouch for and cannot read whether the destroy worked, because it is reached BECAUSE a read already failed — `orphan_repair_unconfirmed` is recorded when the destroy could not be confirmed, so a pinned best-effort trash ran and a bounded retry was queued; `orphan_repair_abandoned` when that retry gave up with the post still unconfirmed. An UNREADABLE confirmation counts as unconfirmed and queues, so neither event means "the post is still there" — only that nobody could prove it is gone), 21 → 23. Events: `status_writer_create`, `comment_writer_add`, `gif_writer_create`, `photo_writer_create`, `follow_writer_follow`, `follow_writer_unfollow`, `group_writer_join`, `group_writer_leave`, `group_writer_transfer`, `group_writer_create`, `group_writer_pending`, `notification_writer_send`, `reaction_writer_set`, `reaction_writer_remove`, `message_writer_send_new`, `message_writer_send_in_conversation`, `message_repo_unread_count`, `message_repo_is_participant`, `message_repo_root_conversation_id`, `message_repo_participants`, `message_repo_mark_viewed`, `orphan_repair_unconfirmed`, `orphan_repair_abandoned`. Counter is per-call (not dedup'd) so `/system/health` shows "the comment writer silently no-opped 1247 times in the last hour" not "we logged it once."
   - `search_lkg` / `served`, `search_lkg` / `unavailable_503` — bcc-search breaker-tripped responses (`SearchController::breakerTrippedResponse`).
   - `search_ft_index` / 1 event (`title_only_fallback`) — bcc-search `SearchRepository::searchCandidates` served an FT-eligible query (≥3 chars) via the title-prefix LIKE fallback because the FULLTEXT index is not installed. Content and category-name matching are silently absent for these queries. Sustained activation = the hourly `bcc_search_ensure_ft_index` self-heal isn't landing the index — rebuild from BCC System → Developer → Search Index. (Added 2026-07-19.)
@@ -1083,6 +1088,14 @@ signal + an async fan-out; everything else relies on storage
 guarantees. Do not add per-route Idempotency-Key handling without
 a clear reason that storage-layer guarantees can't satisfy.
 
+**Documented gap: texts a member sends.** Posts, comments and messages are
+PeepSo's rows, and the same text sent twice on purpose is allowed, so no
+UNIQUE key can tell a repeat from a second text. The canonical answer is
+`BCC\Trust\Core\Support\SendOnce` (bcc-trust): the client marks each press
+with a `send_id`, and a repeat gets the first answer. A new route that stores
+a member's text joins `SendOnce::ROUTES`; it does not get a mechanism of its
+own.
+
 **4. Retention belongs to `archiveBatch()`, not standalone DELETE.**
 The bcc_trust_activity / bcc_trust_audit_log table is bounded by
 `AuditLogRepository::archiveBatch(5000)` invoked from
@@ -1161,7 +1174,7 @@ remaining trail.
 ### Explicitly forbidden additions
 
 - Per-route Idempotency-Key handling without a documented
-  storage-guarantee gap.
+  storage-guarantee gap. For a member's texts use `SendOnce::ROUTES`.
 - New rate-limit primitives. `BCC\Core\Security\Throttle::allow` is
   the canonical gate.
 - A standalone audit-log purge cron alongside `archiveBatch`.
