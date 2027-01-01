@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.396 · 2027-01-01 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.397 · 2027-01-01 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -5266,7 +5266,8 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
     "bcc_announcement_hidden":    true,
     "bcc_announcement_restored":  true,
     "bcc_community_owner_appointed": true,
-    "bcc_validator_team_ended":   true
+    "bcc_validator_team_ended":   true,
+    "bcc_content_report_filed":   true
   },
   "push": {
     "enabled": false,
@@ -5316,6 +5317,10 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
   - `bcc_announcement_hidden`: *"A moderator hid your announcement "{title}" because it breaks a site rule. It is no longer visible to others."*
   - `bcc_announcement_restored`: *"Your announcement "{title}" was reviewed and restored."*
   - **Empty title:** the quoted title and its leading space are dropped (*"A moderator hid your announcement because…"*, *"Your announcement was reviewed and restored."*). These are exactly `NotificationDispatcher::announcementModeratedMessage()`.
+- **v1.397:** new bell key `bcc_content_report_filed` (default on, **in-app only**: no push variant, excluded from the email digest). To each administrator who may open the reports queue, when something is reported; never to the administrator who filed the report. A self-notification: `actor` is the recipient, and it names no member, no place and no reason. `external_id` is the reported thing (a post's or comment's activity id, or an announcement's id); `link` is `/admin/moderation`. One bell per reported thing until that administrator has read it; a report on it after that rings again. One member rings for at most ten things in 24 hours. This limits bells only: every report is stored and in the queue (`POST /me/reports`). Messages, verbatim:
+  - *"A post was reported. Open the reports queue to check it."* (this one too for a reply to a review, and for an announcement reported through its feed card)
+  - *"A comment was reported. Open the reports queue to check it."* (from the day comments can be reported)
+  - *"An announcement was reported. Open the reports queue to check it."*
 - `email_digest` defaults `false` (opt-in).
 - `push.enabled` is the master toggle. Defaults `false` until the user explicitly enables it (a browser permission prompt fires on enable; no silent dispatch).
 - `push.events.*` defaults are all-on per V2 Phase 1 §P1.C3 — anti-noise carries the load via debounce + 5-min aggregation in `PushDispatcher`. The push event taxonomy is intentionally narrower than the bell ("bell shows everything; push is 'you really need to know'"). Adding a new push event requires extending `NotificationPrefs::PUSH_TYPES` server-side and the corresponding subscriber wiring.
@@ -11343,6 +11348,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.397 — 2027-01-01 — additive — bell `bcc_content_report_filed`: administrators hear about a new report
+
+Ships with bcc-trust #1302. No new route, field or error code.
+
+- **New bell `bcc_content_report_filed`** (Notification preferences, `GET /me/notifications`), in the app only, for the administrators who may open the reports queue. It opens the queue and names nobody. When it rings, and the three messages: see Notification preferences.
+- **One switch:** `bell.bcc_content_report_filed`, default on, in both answers of `/me/notification-prefs`.
+- **Clients:** add `bcc_content_report_filed` to the notification `type` union and the bell preferences list. An unknown type already renders its server-built `message` and `link`.
 
 ### v1.NEXT — behaviour change — a delegator group's owner follows the page's operator
 
