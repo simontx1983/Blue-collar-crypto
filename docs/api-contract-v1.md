@@ -2659,7 +2659,7 @@ Silent-refresh seam: exchanges a recently-expired (or near-expiry) Bearer JWT fo
 - **Fields**, the same on `POST /auth/signup`, `POST /auth/wallet-signup`, `POST /auth/oauth-complete` and `POST /me/terms-confirmation`, in the JSON body:
   - `age_and_terms_confirmed`: only the JSON value `true` is a tick. `"true"`, `1`, `"1"`, an empty text and a missing field are not;
   - `terms_version`, `privacy_version`: the versions the page showed, each the effective date of its text as `YYYY-MM-DD`.
-- **What is saved:** one entry per answer, with four values: 18 or older, the version of the Terms agreed to, the version of the Privacy Policy shown, and the time in UTC. The time is the server's. Nothing else is kept: no age or date of birth, address or device. No route returns the entry. It is deleted with the account.
+- **What is saved:** one entry per member, a list with one item per answer, each with four values: 18 or older, the version of the Terms agreed to, the version of the Privacy Policy shown, and the time in UTC. The time is the server's. Nothing else is kept: no age or date of birth, address or device. No route returns the entry. It is deleted with the account.
 - **Sign-up while answers are required:** no tick → `bcc_age_not_confirmed` 400, "Please confirm that you're 18 or older and agree to the Terms." This is checked first, after the rate limit: a wallet's signed challenge, a `provider_token` and a handle are not used up, and the same request goes through once the box is ticked. While answers are only saved, a sign-up without a tick works and leaves no entry.
 - **A version the server does not accept:** a tick with a missing or unknown `terms_version` or `privacy_version` → `bcc_terms_changed` 409, "Our Terms have changed. Please reload the page.", whenever answers are saved. So an entry never names a text the member did not see.
 - **When a text changes:** the server accepts the new date first, then the page changes, and the old date is taken out later.
@@ -2668,7 +2668,8 @@ Silent-refresh seam: exchanges a recently-expired (or near-expiry) Bearer JWT fo
   - everything that is allowed while suspended (the list above);
   - reporting: `POST /me/reports`, `POST /report-user`;
   - the email address and the recovery email, with their verify steps;
-  - taking away: every `DELETE` (the account, a post, a comment, a picture, a review, a wallet), `POST /github/disconnect`, `POST /x/disconnect`, and leaving a group, a holder group, a validator group or a page's team.
+  - taking away: every `DELETE` (the account, a post, a comment, a picture, a review, a wallet), `POST /github/disconnect`, `POST /x/disconnect`, leaving a group, a holder group, a validator group or a page's team, and cancelling one's own request to join (`POST /me/groups/:id/request-join/cancel`);
+  - tidying up: `POST /me/notifications/mark-read`, and declining an invitation (`POST /me/groups/:id/invite/decline`, `POST /me/team-invites/:membershipId/decline`). Accepting one waits.
 - When the entry can't be read, a write that waits answers `503` `bcc_unavailable` ("try again"); everything open keeps working. A suspended member's writes answer `account_suspended`, not `terms_pending`.
 - After the answer every write works at once, with the same token.
 
@@ -4494,7 +4495,7 @@ A signed-in member's answer to the question `terms_pending` asks. The rules are 
 - **Response 200:** `{ "ok": true }`, `no-store`. Also when the member had answered before: nothing changes, and the first time stays.
 - **Errors:** `bcc_unauthorized` 401 · `bcc_not_found` 404 (all three switches are off: there is nothing to answer) · `bcc_rate_limited` 429 · `bcc_age_not_confirmed` 400 · `bcc_terms_changed` 409 (also for a version before the last one that needs a new yes) · `bcc_unavailable` 503 (nothing was saved; try again).
 - **Rate limit:** the shared bucket for own writes (§1.4.4).
-- **Mapping:** `MyTermsConfirmationEndpoint` → `TermsConfirmation` → one `wp_usermeta` row per answer.
+- **Mapping:** `MyTermsConfirmationEndpoint` → `TermsConfirmation` → one `wp_usermeta` row per member, a JSON list of the answers.
 
 ### 4.8 Ranks
 
