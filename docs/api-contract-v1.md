@@ -11400,6 +11400,14 @@ Ships with bcc-trust.
 - §4.32 no longer says that nothing is implemented.
 - **Clients:** additive. A client that draws the kind today keeps working; the title and summary are new to show. Ships with bcc-trust.
 
+### v1.383 — 2026-12-29 — accepts more, same shape — a community opens by every address it can have
+
+Ships with bcc-trust #1253. No new route, field or error code.
+
+- **`GET /groups/:slug` and `GET /halls/:slug`** (§4.7, §4.7.5) take every stored address: with `_`, with percent-encoded characters, and up to 200 characters long. They use the rule `GET /cards/:type/:id` has: the address as stored, or encoded once more.
+- **`GET /cards/:type/:id`:** an address may start with `_`.
+- **Clients:** `slug` is URL-safe as sent. Put it in a link as it is; encoding it again names another address.
+
 ### v1.397 — 2027-01-01 — additive — bell `bcc_content_report_filed`: administrators hear about a new report
 
 Ships with bcc-trust #1302. No new route, field or error code.
