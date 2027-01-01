@@ -7063,6 +7063,7 @@ Unlinks a wallet owned by the current user. Idempotent — a double-tap unlink a
   - If the delete itself fails after the sessions ended, the answer is the same 503. The wallet is still linked, the caller is signed out too and signs in again, also with that wallet.
   - With the option OFF no session ends, as before.
 - **When something could not be read *(v1.360)*:** the wallet itself, or whether the account's email is proven (the lockout guard needs that). Both answer `bcc_unavailable` 503 *"This wallet was not removed. Please try again."* and nothing is changed. This does not depend on the option.
+- **Communities afterwards *(v1.NEXT)*:** within minutes the server checks each holder and delegator community on that chain that the member is in, by the rules of the regular check. Another wallet that qualifies keeps the place; an owner always stays; no answer from the chain removes nobody and is asked again. The response doesn't wait for this, so the member's communities can change shortly after it. A wallet added again before the check keeps the places.
 
 #### Removed in v1.51 (BREAKING) — project-scoped wallet listing
 
@@ -11406,6 +11407,12 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — behaviour change — a wallet removal is followed by a check of the member's wallet communities
+
+- **`DELETE /wallets/{id}`:** within minutes, the member's holder and delegator communities on that chain are checked, instead of at the regular check's next turn. Same rules and, for delegator communities, the same notice.
+- **Joining a holder or delegator community:** the wallets are looked at once more right before the member is added. One that is gone by then answers the existing "couldn't verify" 503; a retry gives the right answer.
+- No field, code or message changes.
 
 ### v1.NEXT — additive — wallet sign-in and sign-up with a text of its own
 
