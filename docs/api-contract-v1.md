@@ -2645,7 +2645,8 @@ Silent-refresh seam: exchanges a recently-expired (or near-expiry) Bearer JWT fo
   - *(v1.345)* the member's own privacy settings: `PATCH /me/profile-prefs` (who sees the profile and its parts), `PATCH /me/profile/fields/:key/visibility` (who sees one field) and `PATCH /me/messages-prefs` (who may message them). They hold choices, no text. One field stays closed: a `PATCH /me/profile-prefs` that carries `mentor_opt_in` is refused as a whole, with the same `403` or `503` as a gated write, and saves nothing;
   - `DELETE /me/push-subscriptions/:id` (subscribing is refused);
   - `/me/blocks` and `/me/blocks/:id`;
-  - the password change, `PATCH /me/account/password`, in every state.
+  - the password change, `PATCH /me/account/password`, in every state;
+  - *(v1.NEXT)* the view count, `POST /posts/views`: a total that holds nothing about the reader.
 - **Account-identity writes** (`PATCH /me/account/email`, `POST /me/account/email/verify`, the recovery email and its verify step, `POST /auth/wallet-link`, `DELETE /me/account`): refused while suspended (`403` `account_suspended`). When the suspension state **cannot be read**, they answer `503` `bcc_unavailable` ("try again").
 - **Every other write** *(v1.344)* gives the same `503` `bcc_unavailable` "We could not confirm your account status. Please try again in a moment." when the state cannot be read. Nothing was written: keep what the member typed and let them try again. An unreadable state is never remembered, so the next request asks again. What is allowed while suspended (the list above) keeps working.
 - Anonymous requests and reads (GET/HEAD/OPTIONS) are never gated.
@@ -11110,6 +11111,7 @@ Relates to bcc-trust (the post view counts). One new route, one removed route, f
 
 - **`POST /posts/views`** (§4, new): `views[<place>][] = <act_id>`, as form fields or JSON, at most 50 different posts. A well-formed request always answers 204. It counts only the posts this reader may see, and never their own.
 - **`POST /posts/:id/view`** is **removed**. Its `kind=profile_visit` has no replacement.
+- **Suspended members:** `POST /posts/views` stays open to them, also when the suspension can't be read, so it never answers 403 or 503 for that.
 - **A view is a plain count.** No code is made per reader any more, so the 30-minute window and the daily unique count are gone. A client sends each post once per visit.
 - **`GET /me/posts/:id/analytics`:** `reach.daily_unique_viewers`, `reach.profile_visits` and `engagement.engagement_rate` are gone. A row of `reach.by_source` is `{ "views": int|null, "below_floor": [] | ["views"] }`.
 - **Off by default:** the option `bcc_post_views_enabled`. Off, the new route counts nothing and no feed item carries `view_count` (§3.3).
