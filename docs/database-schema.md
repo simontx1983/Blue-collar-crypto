@@ -815,7 +815,7 @@ keyed one-way hash per reader, post and UTC day, for a count of different reader
 no longer made. ⛔ Do not write to it again: view counts keep totals only.
 The table and its hourly sweep (`bcc_trust_post_reach_dedupe_sweep`: a 36-hour age TTL and
 a row cap) stay until a later release drops both, so that the rows still there go within
-the 48 hours the privacy copy promises. `RetentionHealthRepository` keeps watching it.
+48 hours. `RetentionHealthRepository` keeps watching it.
 - post_id · bigint unsigned · NO · PK (peepso_activities.act_id)
 - day · date · NO · PK (UTC, gmdate('Y-m-d'))
 - viewer_hash · binary(16) · NO · PK (keyed HMAC, per-day salt)

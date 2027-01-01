@@ -3335,7 +3335,7 @@ The section's posts, newest first.
   - **`can_comment.reason_code`** ∈ `feature_off | owner_closed | sender_restricted | unavailable`. The thread can still be read.
   - **`can_report`** is refused on one's own post (`own_post`), **`can_delete`** with `not_yours`.
   - **`comment_count`** is this reader's count, as on a feed item.
-- **Errors:** `bcc_unauthorized` 401 · `bcc_not_found` 404 (no such member) · `bcc_forbidden` 403 with `error.data.reason: "profile_private"` · `bcc_unavailable` 503 when something the answer needs could not be read. Never an empty or a shorter list instead. Retry.
+- **Errors:** `bcc_unauthorized` 401 · `bcc_not_found` 404 (no such member) · `bcc_forbidden` 403 with `error.data.reason: "profile_private"` · `bcc_unavailable` 503 when the posts or the blocks could not be read. Retry.
 - **Cache:** `Cache-Control: private, no-store`
 - **Mapping:** `ProfilePostsEndpoint` → `ProfilePostService` → `ProfilePostRepository`; who may see, write and comment is `ProfilePostAccess`.
 
