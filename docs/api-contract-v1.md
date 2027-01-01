@@ -11158,7 +11158,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ### v1.NEXT — additive — the operator of a validator page can be reported from the page
 
-Ships with bcc-trust `feat/report-from-the-page-server`.
+Ships with bcc-trust #1311.
 
 - **`POST /report-user`:** new optional `page_id`. Exactly one of `page_id` and `reported_user_id` is sent; `reported_user_id` alone works as before.
 - **New error codes:** `page_not_reportable` 409 (only for a `page_id`; the same answer for every reason) and `invalid_target` 400 (both or neither). A request without `reported_user_id` used to be WordPress's `rest_missing_callback_param` 400.
