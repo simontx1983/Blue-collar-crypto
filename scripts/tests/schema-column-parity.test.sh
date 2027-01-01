@@ -337,7 +337,7 @@ check "a private method that is also passed as a callback fails" 1 \
 
 # A call that the names in the file don't show.
 for call in 'self::$m("other_at");' '(new self())->{"add" . "Date"}("other_at");' 'array_map([self::class, $m], $names);' \
-  '$call = self::class . "::" . $m;' 'call_user_func($m, "other_at");' 'new ReflectionMethod($class, $m);'; do
+  '$call = self::class . "::" . $m;' 'call_user_func($m, "other_at");' 'new ReflectionMethod($class, $m);' '$given("other_at");'; do
   new_root
   parameter_class "'gone_at'" private
   mutate "$CODE" "self::addDate('born_at');" "self::addDate('born_at'); $call"

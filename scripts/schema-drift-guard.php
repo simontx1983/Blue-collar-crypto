@@ -787,7 +787,7 @@ function resolve_column_parameter(string $src, int $offset, string $var): array|
 
     // A method called by a name from a variable, or from a joined text, can be this one.
     if (preg_match(
-        '/(?:::|->)\s*(?:\$\w+|\{(?:[^{}]|\{[^{}]*\})*\})\s*\('
+        '/(?:\$\w+|(?:::|->)\s*\{(?:[^{}]|\{[^{}]*\})*\})\s*\('
         . '|\[\s*(?:[\w\\\\]+::class|__CLASS__|\$\w+|new\b[^,\]]*)\s*,(?!\s*[\'"]\w+[\'"]\s*\])[^,\]]+\](?!\s*=)'
         . '|::(?:[\'"]|\{?\$\w+\}?[\'"])'
         . '|\b(?:call_user_func(?:_array)?|Reflection(?:Class|Method|Object)|get_class_methods|eval)\b/i',
