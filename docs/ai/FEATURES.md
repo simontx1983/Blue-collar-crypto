@@ -107,6 +107,7 @@ NFT collections are claimed the same way by their **creator**. Only validators a
 - **Rule D3:** staff may act only on a staff-approved owner. A wallet- or key-proven owner is locked against staff action.
 - **Public badge:** `owner_verification.kind` is `wallet`, `node_key` or `staff`. It never carries the method detail or a date.
 - **Page ownership:** moved after commit by `PageOwnershipAligner`.
+- **Claiming on hold:** when a project says publicly that a validator's key is no longer safe, staff can put wallet claiming with that key on hold (`ClaimHoldService`). It covers every page with the key, changes no owner, and needs a second person when the same administrator also links the owner.
 - **Admin UI:** validator admin screens under `fe:/admin/validators`.
 
 ### Self-send (memo) claim [PLANNED; building blocks VERIFIED]
