@@ -6,7 +6,7 @@ what is being worked on is [ai/ROADMAP.md](ai/ROADMAP.md) and
 
 ## Backend
 
-- [ ] **Dead code:** `VoteService::{getPageVoteStats, getUserVotes, getUserVoteSummary, getSuspiciousVotesForPage}`; `AttestationService::{getViewerCanDisputeProfile, viewerIsTrustedPlus}`; the `bcc_onchain_refresh_page` handler; the render helpers in `includes/block-helpers.php`. Search every repo for callers before deleting.
+- [ ] **Dead code:** `VoteService::getPageVoteStats`; `AttestationService::{getViewerCanDisputeProfile, viewerIsTrustedPlus}`; the `bcc_onchain_refresh_page` handler; the render helpers in `includes/block-helpers.php`. Search every repo for callers before deleting.
 - [ ] **Orphan tables in development databases:** fresh installs drop them through `drop-legacy-orphans.php`; drop them from older development databases too.
 - [ ] **`app/Infrastructure/`** holds one class. Decide: move it, or keep the folder.
 - [ ] **NFT indexer backfill:** the EVM walker only moves forward from where it first starts, so holdings from before that are not indexed. A one-time backfill when NFT depth matters.
