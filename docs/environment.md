@@ -48,9 +48,10 @@ feature-gated and silent-degrades when absent — add only what you use.
 
 | Constant | Feature | Default | Secret | Read at |
 |---|---|---|---|---|
-| `BCC_OAUTH_BRIDGE_SECRET` | NextAuth SSO bridge (`POST /auth/oauth`). Fail-closed. | `''`⇒off | **yes** | `Core/REST/Auth/OAuthController.php:159-160` (moved out of AuthEndpoint; its logger prefix still says `[AuthEndpoint]`) |
-| `BCC_INTERNAL_CRON_SECRET` | `X-Bcc-Internal` for `POST /internal/indexer/tick` (Vercel cron → ETH indexer). Fail-closed. | `''`⇒off | **yes** | `Onchain/REST/IndexerTickEndpoint.php:150-151` |
-| `BCC_HELIUS_WEBHOOK_SECRET` | `Authorization` for the Helius (Solana) webhook. Fail-closed (rejects all). | `''`⇒reject | **yes** | `Onchain/REST/HeliusWebhookEndpoint.php:257` |
+| `BCC_OAUTH_BRIDGE_SECRET` | Signs the website's own requests: the NextAuth SSO bridge (`POST /auth/oauth`) and `POST /no-more-messages`. Same value in Vercel. Fail-closed. | `''`⇒off | **yes** | `Core/REST/Auth/OAuthController.php:162-163` (moved out of AuthEndpoint; its logger prefix still says `[AuthEndpoint]`); `Core/Support/SiteRequestSignature.php:68` |
+| `BCC_NO_MORE_MESSAGES_LIST_KEY` | `X-Bcc-List-Key` for `GET /no-more-messages/list`, the owner's list. Opens nothing else. Missing, or shorter than 32 characters ⇒ nobody gets in. | unset⇒off | **yes** | `Core/REST/NoMoreMessagesEndpoint.php:38,132` |
+| `BCC_INTERNAL_CRON_SECRET` | `X-Bcc-Internal` for `POST /internal/indexer/tick` (Vercel cron → ETH indexer) and `GET /internal/identity` (the daily site-url guard). Same value in Vercel and in this repo's Actions secrets. Fail-closed. | `''`⇒off | **yes** | `Onchain/REST/IndexerTickEndpoint.php:150-151`; `bcc-core/src/Rest/IdentityEndpoint.php:194-195` |
+| `BCC_HELIUS_WEBHOOK_SECRET` | `Authorization` for the Helius (Solana) webhook. Fail-closed (rejects all). | `''`⇒reject | **yes** | `Onchain/REST/HeliusWebhookEndpoint.php:344-345` |
 | `BCC_INTERNAL_VERIFY_SECRET` | Internal Polkadot signature-verify route (backend→frontend). | `''` | **yes** | `bcc-core/src/Crypto/PolkadotSignatureVerifier.php:186` |
 | `BCC_ETHERSCAN_API_KEY` | ETH on-chain signal fetch. Missing ⇒ ETH signals empty (scores understated) + admin notice. | `''` | **yes** | `bcc-trust.php:1793`; `Onchain/Services/SignalFetcher.php:183` |
 | `BCC_ALCHEMY_API_KEY` | Alchemy wallet NFT/balance discovery (V1). Missing ⇒ on-chain signals off + admin notice. | `''` | **yes** | `bcc-trust.php:1796`; `Core/Services/wallet/BlockchainQueryService.php:82,162` |
@@ -58,7 +59,7 @@ feature-gated and silent-degrades when absent — add only what you use.
 | `BCC_SUBSCAN_API_KEY` | Subscan (Polkadot validator fetch). | `''` | **yes** | `Onchain/Fetchers/PolkadotFetcher.php:255` |
 | `BCC_X_CLIENT_ID` / `BCC_X_CLIENT_SECRET` | X (Twitter) OAuth — X account verification. | `''`/`''` | secret=**yes** | `Core/Services/x/XOAuthService.php:31,32` |
 | `BCC_GITHUB_CLIENT_ID` / `BCC_GITHUB_CLIENT_SECRET` | GitHub OAuth — GitHub verification. | `''`/`''` | secret=**yes** | `Core/Services/github/GitHubOAuthService.php:35,36` |
-| `BCC_PUSH_VAPID_PUBLIC_KEY` / `_PRIVATE_KEY` / `_SUBJECT` | Web push (VAPID). Generate via `wp bcc push generate-vapid` (prints all three `define()` lines). | none⇒push off | private=**yes** | `Core/Services/PushDispatcher.php:307-315` |
+| `BCC_PUSH_VAPID_PUBLIC_KEY` / `_PRIVATE_KEY` / `_SUBJECT` | Web push (VAPID). Generate via `wp bcc-trust push generate-vapid` (prints all three `define()` lines). | none⇒push off | private=**yes** | `Core/Services/PushDispatcher.php:634-642` |
 | `BCC_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key: the CAPTCHA step-up on sign-in. Public. The constant, else the option `bcc_turnstile_site_key`. Either Turnstile key missing ⇒ step-up off, and the sign-in limits still apply. | `''`⇒off | no | `Core/Security/TurnstileVerifier.php:70` |
 | `BCC_TURNSTILE_SECRET_KEY` | Cloudflare Turnstile secret, for the same step-up. **The constant only:** a value stored in the database (option `bcc_turnstile_secret_key`) is ignored. An old row may still be there from before; runbook §9c says how it is removed. | `''`⇒off | **yes** | `Core/Security/TurnstileVerifier.php:76` |
 | `BCC_REPAIR_ENABLED` | Gates the wp-admin Repair tab + destructive `RepairService` ops. Must be `=== true`. | off | no | `includes/admin/tabs/tab-repair.php:19`; `Core/Services/Admin/RepairService.php:74` |
@@ -69,13 +70,13 @@ feature-gated and silent-degrades when absent — add only what you use.
 |---|---|---|
 | `BCC_ENV` | Env label for the wp-admin banner **and** the value this host reports to the daily `site-url-guard`. Closed, **case-sensitive** vocabulary — see below. | unset (banner reads `ENV UNKNOWN`) |
 | `BCC_LOG_DIR` | Log directory override. | `dirname(ABSPATH)/bcc-logs` |
-| `BCC_ETH_RPC_URL` / `BCC_SOL_RPC_URL` / `BCC_SOLANA_RPC_URL` / `BCC_HELIUS_RPC_URL` | RPC endpoint overrides. | public defaults (llamarpc / mainnet-beta) |
+| `BCC_ETH_RPC_URL` / `BCC_SOL_RPC_URL` / `BCC_SOLANA_RPC_URL` / `BCC_HELIUS_RPC_URL` | RPC endpoint overrides. An address with a key in it is a secret. | public defaults (llamarpc / mainnet-beta) |
 | `BCC_ETH_DAILY_RPC_BUDGET` / `BCC_ONCHAIN_MAX_API_CALLS` / `BCC_ONCHAIN_CACHE_HOURS` | On-chain indexer/test caps + cache TTL. | code defaults (e.g. 200 / 24h) |
 | `BCC_COSMOS_HOLDINGS_CONTRACT_CAP`, `BCC_TALIS_WHITELIST_CONTRACT`, `BCC_TALIS_WHITELIST_PAGE_CAP` | Cosmos fetch caps/whitelist. | unset / code default |
 | `BCC_REQUIRE_TRUSTED_PROXY_CONFIG` | Deny requests that carry proxy headers (`X-Forwarded-For` / `X-Real-IP` / `CF-Connecting-IP`) unless a trusted proxy or the Cloudflare opt-in is declared — it checks that config **exists**, it does not resolve anything. ⚠ The Cloudflare opt-in satisfies it **only when `REMOTE_ADDR` is itself a Cloudflare address**; a request reaching the origin directly with proxy headers is still denied (**fail-closed when enabled** — only set once `BCC_TRUSTED_PROXY_IPS` or `BCC_BEHIND_CLOUDFLARE` is set). | off |
 | `BCC_TRUSTED_PROXY_IPS` | Comma-separated **exact** IPs of reverse proxies in front of WordPress (no CIDR yet). For a request whose `REMOTE_ADDR` is one of them, the client IP is the **rightmost `X-Forwarded-For` hop that is not itself a listed proxy** (a malformed hop there → `REMOTE_ADDR`; `X-Real-IP` is never used). Applies to **every** IP use — rate-limit buckets, vote IPs, fingerprints, audit rows (bcc-core `Throttle::clientIp()`, which bcc-trust's `IpResolver` delegates to). The `bcc_trusted_proxy_ips` filter (array of IP literals) is the alternative when the constant is unset. **Precedence:** when a trusted-proxy list is set (constant or filter), `CF-Connecting-IP` is **never** consulted, even with `BCC_BEHIND_CLOUDFLARE`. ⚠ Without it, every client behind a proxy resolves to the proxy's IP. | `''` |
 | `BCC_BEHIND_CLOUDFLARE` | Opt in to trusting `CF-Connecting-IP` — only when `REMOTE_ADDR` is also in a published Cloudflare range (filter alternative: `bcc_behind_cloudflare`). Ignored whenever `BCC_TRUSTED_PROXY_IPS` / `bcc_trusted_proxy_ips` is set — the trusted-proxy list wins. Production is **not** behind Cloudflare; define it only if Cloudflare is ever put in front of the site. | off |
-| `BCC_DEGRADATION_ALERT_THRESHOLD` / `_EMAIL` / `_WEBHOOK` | DegradationMetric alerting threshold + sinks. | `1` / `''` / `''` |
+| `BCC_DEGRADATION_ALERT_THRESHOLD` / `_EMAIL` / `_WEBHOOK` | DegradationMetric alerting threshold + sinks. The `_WEBHOOK` address is a secret. | `1` / `''` / `''` |
 | `BCC_TRUST_TEST_MODE`, `BCC_HIGHLIGHTS_DEMO` | Test/demo bypasses — **never enable in prod.** | off |
 
 ### `BCC_ENV` — the canonical tokens
@@ -119,7 +120,10 @@ cross-check. Nothing guesses; nothing is rewritten at runtime.
 `BCC_ENCRYPTION_KEY`, `BCC_OAUTH_BRIDGE_SECRET`, `BCC_INTERNAL_CRON_SECRET`,
 `BCC_HELIUS_WEBHOOK_SECRET`, `BCC_INTERNAL_VERIFY_SECRET`, `BCC_ETHERSCAN_API_KEY`,
 `BCC_ALCHEMY_API_KEY`, `BCC_HELIUS_API_KEY`, `BCC_SUBSCAN_API_KEY`, `BCC_X_CLIENT_SECRET`,
-`BCC_GITHUB_CLIENT_SECRET`, `BCC_PUSH_VAPID_PRIVATE_KEY`, `BCC_TURNSTILE_SECRET_KEY`.
+`BCC_GITHUB_CLIENT_SECRET`, `BCC_PUSH_VAPID_PRIVATE_KEY`, `BCC_TURNSTILE_SECRET_KEY`,
+`BCC_NO_MORE_MESSAGES_LIST_KEY`, `BCC_DEGRADATION_ALERT_WEBHOOK`, and any `*_RPC_URL` with a
+key in it. What to change after a leak, and in which order:
+[operator-runbook.md §9c](operator-runbook.md).
 
 WordPress's own keys and salts are secrets too (below).
 
@@ -208,7 +212,7 @@ It gets a column here for that reason.
 | Concern | local | **CI** | staging | production |
 |---|---|---|---|---|
 | Stack | Local by Flywheel — nginx 1.26.1, MySQL 8.0.35 | `ubuntu-latest` + `shivammathur/setup-php` | LiteSpeed on Hostinger | LiteSpeed on Hostinger |
-| PHP | site **8.3.29**; ⚠ the `php` on PATH is **8.2.30** | **8.3** in all three plugin repos (`ci.yml`); the umbrella guards run 8.2 | **8.5.13** (since 2026-12-09; 8.3.30 before) | **8.5.13** (since 2026-12-09; 8.3.30 before) |
+| PHP | site **8.3.29**; ⚠ the `php` on PATH is **8.2.30** | **8.5** in bcc-trust, **8.3** in bcc-core and bcc-search (`ci.yml`); the umbrella guards run 8.2 | **8.5.13** (since 2026-12-09; 8.3.30 before) | **8.5.13** (since 2026-12-09; 8.3.30 before) |
 | Object cache | Redis drop-in present | none | — | — |
 | Redis | optional | none | recommended; mind the `WP_REDIS_TIMEOUT` gotcha | recommended; same gotcha |
 
@@ -221,7 +225,8 @@ It gets a column here for that reason.
 > before it can run the suite.
 >
 > ⚠ **Since the 2026-12-09 hosting move the remotes run 8.5.13**, so local (8.3)
-> and CI (8.3; umbrella guards 8.2) no longer match the servers' minor version. The rest of this
+> and CI (8.3 in bcc-core and bcc-search, umbrella guards 8.2; bcc-trust is on 8.5) no longer all match
+> the servers' minor version. The rest of this
 > note describes the state before the move.
 >
 > **Local's PHP minor version now matches the remotes** (local was 8.2.30 until the
@@ -231,11 +236,12 @@ It gets a column here for that reason.
 > release. Local by Flywheel offers whichever 8.3 build it ships; matching the patch
 > exactly requires its UI, not a config edit.
 
-### ⚠️ CI runs PHP 8.2 while both remotes run 8.3.30 — partly closed
+### ⚠️ bcc-core's and bcc-search's CI runs PHP 8.3 while both remotes run 8.5
 
 > ⚠ **Superseded on 2026-12-09:** both remotes now run PHP **8.5.13** (hosting
-> move). The 8.2-vs-8.3 analysis below is history; the open gap is now CI
-> (8.3 in all three plugin repos; umbrella guards 8.2) against the servers (8.5).
+> move). The open gap is now CI in bcc-core and bcc-search (8.3) and the umbrella
+> guards (8.2) against the servers (8.5); bcc-trust's CI runs 8.5. The 8.2-vs-8.3 analysis below the table is
+> history: that bump is done in every repo.
 
 ⚠ **This section was audited in 2026-08 and three of its findings had gone stale
 by 2026-11-19.** They are corrected below; the reasoning that follows them was
@@ -244,19 +250,20 @@ memory of it.
 
 | Repo | PHP pin | Where | Composer | `require.php` | `config.platform.php` |
 |---|---|---|---|---|---|
-| `bcc-core` | **8.3** — already bumped | `ci.yml:27` | `install` | `>=8.0` | unset |
-| `bcc-trust` | **8.2** in **FIVE** jobs | `ci.yml:42`, `:285`, `:335`, `:390`, `:456` | `install` *(since bcc-trust #379)* | `>=8.1` | **`8.2.0`** |
-| `bcc-search` | **8.2** | `ci.yml:42` | `install` | `>=8.1` | unset |
+| `bcc-core` | **8.3** | `ci.yml`, one job | `install` | `>=8.0` | unset |
+| `bcc-trust` | **8.5** in **SEVEN** jobs | `ci.yml`: `same-inputs`, `php-unit`, `php-static`, `integration-mysql`, `mutation-controls-db`, `mutation-controls-revocation`, `integration-mariadb` | `install` *(since bcc-trust #379)* | `>=8.1` | **`8.2.0`** |
+| `bcc-search` | **8.3** | `ci.yml`, one job | `install` | `>=8.1` | unset |
 
 All three commit `composer.lock`.
 
 **What had rotted:**
 
-1. **`bcc-trust` pins 8.2 in five jobs, not two.** The two this section named
-   (`:39`, `:187`) are gone; the file has since grown the verified-operator
-   resolver controls, the NFT revocation controls and the MariaDB engine job.
-   Bumping only two would leave three jobs behind *and* report a pass it had
-   not earned.
+1. **`bcc-trust` pins PHP in seven jobs, not two.** Bumping only some of them
+   would leave the rest behind *and* report a pass it had not earned, so list
+   them first: `grep -n php-version .github/workflows/ci.yml`. `same-inputs`
+   compares its PHP with the one the test jobs noted, so a job left behind makes
+   every run on `main` a full one. The other jobs (`inputs`, `php`, `integration`,
+   `main-result`) set up no PHP.
 2. **`bcc-trust` runs `composer install`, not `composer update`.** Changed in
    bcc-trust **#379** (issue **#191**, still open), which committed the lock for
    exactly this reason: `update`
@@ -267,8 +274,8 @@ All three commit `composer.lock`.
    **`8.2.0`**, and its lock carries a matching `platform-overrides`. That single
    line makes `bcc-trust` the most insulated of the three, not the most exposed.
 
-Classified **ACCIDENTAL** — nothing depends on 8.2 and no comment defends the
-choice; it is a pin that was correct when written and never revisited.
+The 8.2 pin was classified **ACCIDENTAL** — nothing depended on it and no comment
+defended the choice; it was correct when written and never revisited.
 
 This is the drift that matters most, and it is not because the gap is large. Local
 drift produces *confusion* — a developer sees odd behaviour and investigates. **CI
@@ -277,7 +284,7 @@ mean "this is safe for production", and it is issued by the only environment tha
 does not match production. A behaviour that differs between 8.2 and 8.3 is, by
 construction, invisible to the gate designed to catch it.
 
-**Nothing blocks the bump**, and two of the three things this section said to
+**Nothing blocked the bump to 8.3**, and two of the three things this section said to
 expect do not happen at all — measured on a real PHP 8.3.29 binary against
 `bcc-trust`, not inferred:
 
@@ -314,10 +321,11 @@ very thing bcc-trust #379 (issue #191) exists to prevent. It also moves PHPStan'
 which at level 8 can surface new findings. It therefore belongs in its own PR with
 its own review, never bundled with a runner bump.
 
-**Remaining work:** `bcc-search` is still on 8.2 and sets no platform, so the bump
-there moves both its runtime *and* its PHPStan target in one step — expect level-8
-findings and treat it as the less trivial of the two. `bcc-trust` is covered by
-#771.
+**Still open:** bcc-core's and bcc-search's CI on 8.3 against the servers' 8.5 (a CI change needs the owner's OK). `bcc-core` and
+`bcc-search` set no platform, so a bump there moves both the runtime *and* the
+PHPStan target in one step — expect level-8 findings. `bcc-trust` keeps its 8.2
+target through `config.platform.php`. None of the measurements above were
+repeated on 8.5.
 
 > GMP is a hard requirement, not a nicety — CI already installs it explicitly
 > (`extensions: gmp, mbstring, intl`) with the note that it *"is required by

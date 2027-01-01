@@ -67,7 +67,7 @@ echo "Expected: 604800 (7 days) for V1." . PHP_EOL;
 
 **Expected:** `JWT TTL_SECONDS = 604800 (7.0 days)`.
 
-**Failure means:** Someone tightened or relaxed the JWT lifetime without filing a refresh-flow plan. Per `AuthSupport::JWT_TTL_SECONDS` docblock, tightening requires (a) `/auth/refresh` endpoint, (b) NextAuth silent-refresh, (c) rotating refresh-token store. None of those exist in V1.
+**Failure means:** Someone tightened or relaxed the JWT lifetime without filing a refresh-flow plan. Per `AuthSupport::JWT_TTL_SECONDS` docblock, tightening requires (a) `/auth/refresh` endpoint, (b) NextAuth silent-refresh, (c) rotating refresh-token store. The first two exist (see 1.3 and 1.5); the third does not.
 
 ### 1.2 Sign in via the SPA
 
@@ -81,7 +81,7 @@ Browser steps:
 
 **Failure means:** Either `/auth/login` is broken, `JwtToken::encode` is failing, or the NextAuth credentials provider's `authorize()` callback is shape-mismatched against `AuthTokenResponse`. Investigate `bcc-frontend/src/lib/auth.ts:47-114` and `app/Domain/Core/REST/AuthEndpoint.php`'s login handler.
 
-### 1.3 Confirm token expiry blanks correctly
+### 1.3 Confirm how the sign-in stands
 
 Run in browser devtools after sign-in:
 
@@ -89,12 +89,12 @@ Run in browser devtools after sign-in:
 const s = await (await fetch('/api/auth/session', { credentials: 'include' })).json();
 const remainingMs = (s.bccTokenExpiresAt ?? 0) - Date.now();
 const remainingDays = remainingMs / 86400000;
-console.log({ remainingDays, bccTokenIsEmpty: s.bccToken === '' });
+console.log({ remainingDays, standing: s.bccSignIn, bccTokenIsEmpty: s.bccToken === '' });
 ```
 
-**Expected:** `remainingDays ≈ 7.0`, `bccTokenIsEmpty: false`.
+**Expected:** `remainingDays ≈ 7.0`, `standing: 'live'`, `bccTokenIsEmpty: false`. From a day after sign-in `standing` is `'renew-soon'`, until the next call has renewed the token in the background.
 
-**Failure means:** NextAuth's `jwt` callback (`bcc-frontend/src/lib/auth.ts:215-220`) blanked the token. That is correct behavior IF `bccTokenExpiresAt` has actually passed. If `bccTokenIsEmpty: true` and `remainingDays > 0`, the expiry math diverged.
+**Failure means:** `signInStanding()` in `bcc-frontend/src/lib/auth.ts` judged the token wrongly. An empty `bccToken` is correct only once the token has ended: `'renew-now'` in the first 24 hours after that (the token is then in `bccEndedToken`), `'over'` later. If `bccTokenIsEmpty: true` and `remainingDays > 0`, the expiry math diverged, or this computer's clock is wrong (`standing` goes by the server's clock). The four states are described in [pattern-registry.md](pattern-registry.md), "NextAuth token-refresh path".
 
 ### 1.4 Bearer auth round-trip
 
@@ -153,7 +153,7 @@ console.log({ missing: r2.status, malformed: r3.status });
 **Failure means:**
 - 200 with `tokenChanged: false` → endpoint returned the original token. Decoder isn't reaching `JwtToken::encode`. Check the handler at `AuthEndpoint::refresh`.
 - 401 on happy path with valid bearer → either the bearer is already past `REFRESH_GRACE_SECONDS + TTL_SECONDS` (real expiry; re-login required), or signature / revocation / suspended-user gate blocked. Check `wp-content/debug.log`.
-- 429 → Throttle bucket exhausted. The endpoint is per-IP at 30/60s; an integration smoke shouldn't trip it unless re-run rapidly.
+- 429 → Throttle bucket exhausted. The limit is 30/60s: per member while the token is live, per network once it has ended; an integration smoke shouldn't trip it unless re-run rapidly.
 
 ### 1.6 Full SPA refresh-on-401 chain
 
@@ -162,7 +162,7 @@ Verifies the client.ts retry-on-401 + NextAuth session-update merge end-to-end. 
 1. Body must include `csrfToken` from `GET /api/auth/csrf`.
 2. Payload must be wrapped under `data:` — NextAuth unwraps that and passes it as `session` to the jwt callback when `trigger === 'update'`.
 
-Both gotchas are documented in `bcc-frontend/src/lib/api/client.ts`'s `tryRefresh` helper.
+Both gotchas are documented in `bcc-frontend/src/lib/auth/session-update.ts`, which writes the session for the renewal, a new password, an email change and removing a wallet.
 
 Browser steps (signed in):
 
@@ -206,7 +206,7 @@ console.log({
 **Failure means:**
 - `tokenChanged: true` but `sessionCarriesFreshToken: false` → NextAuth received the update but didn't merge. Most likely cause: missing `csrfToken` OR missing `data:` wrapper. Both are required.
 - `tokenChanged: false` → refresh endpoint is broken (see Section 1.5).
-- `expAdvanced: false` → jwt callback in `auth.ts` isn't reading `session.bccTokenExpiresAt` from the merge payload. Check the `trigger === 'update'` branch.
+- `expAdvanced: false` → the jwt callback in `auth.ts` isn't taking over the new end. It reads it from the token itself, and uses `session.bccTokenExpiresAt` from the merge payload only when the token can't be read. Check the `trigger === 'update'` branch.
 
 ---
 
@@ -822,7 +822,7 @@ foreach (($dm["degradation_metrics"]["subsystems"] ?? []) as $name => $events) {
 **Expected (verified 2026-05-13):** at minimum these subsystems registered:
 
 - `throttle` (1 event — `activation`; every switch into rate-limit fail-closed mode)
-- `null_trust_read` (3 events — `activation`, plus the fail-closed `is_suspended` and `lock_active_vote_for_dispute`) + 9 other `null_*` NullService activations (each a single `activation` event; listed by name in `scripts/subsystem-count-allowlist.php`)
+- `null_trust_read` (3 events — `activation`, plus the fail-closed `is_suspended` and `lock_active_vote_for_dispute`) + 10 other `null_*` NullService activations (each a single `activation` event; listed by name in `scripts/subsystem-count-allowlist.php`)
 - `peepso_absence` (23 events — the newest two are F-542, 2026-11-24, bcc-core `OrphanedPostRepair`: `orphan_repair_unconfirmed` (a post the hijack guard destroyed, whose removal could not be CONFIRMED because the read that would confirm it is the read that had already failed, so a pinned best-effort trash ran and a bounded retry was queued) and `orphan_repair_abandoned` (that retry gave up with the post still unconfirmed). Since the F-615 follow-up the same two events also count the repair's draft target: a group post left published outside its group, put back to draft; the log line's `target` field tells them apart. ⚠ Neither event means "the post is still there" — only that nobody could prove it is gone, so both need the §12.3 check rather than a count alone; expected steady state zero)
 - `search_lkg` (2 events)
 - `search_ft_index` (1 event — FT-eligible query served by title-prefix fallback because the FULLTEXT index is missing; added 2026-07-19)
@@ -848,8 +848,9 @@ foreach (($dm["degradation_metrics"]["subsystems"] ?? []) as $name => $events) {
 - `meta_cache` (2 events — `post_meta_read` (a post-meta cache read could not be trusted) and `user_meta_read` (the same for user meta); bcc-core `MetaCacheGuard`, F-459, 2026-11-19; a post- or user-meta read is verified through `ProbesReads` before its result is cached, and a read that cannot be trusted caches nothing, so the next request reads again rather than being served a remembered answer — no behaviour change on a healthy database; ⚠ containment only — the failing request still reads the meta as absent, and F-460 / F-461 close the residual by teaching gates to refuse; expected steady state zero)
 - `page_privacy` (1 event — `member_list_over_cap` (a member's Reviews or Disputes list, read by anyone else, covers more than `PageAccess::HIDDEN_LIST_CAP` secret pages, so it was refused with 503 rather than checked page by page; since F-571 (v1.242) also a batch of member cards whose members together cover more than the cap, whose reviews and disputes counts then show 0 instead); bcc-trust `PageAccess::refuseOverCap()`, F-528, 2026-11-23; ⚠ persistent for that member while they stay over the cap, so any count means real tabs cannot be read, and the paired error log names the member; expected steady state zero)
 - `auth_token` (1 event — `revoke_write_failed` (a token revocation write did not land: the revoke-all version bump on a password or email change, sign out everywhere or a suspension, a sign-out's denylist entry, or a refresh's retired-list entry; the caller answers 503 or logs it and claims nothing); bcc-trust `JwtToken`, the F-495 follow-up, 2026-11-23; expected steady state zero, any activation is worth a look)
+- `suspension_check` (1 event — `write_refused_unknown` (it could not be read whether the member is suspended or banned, so the write was answered 503 "try again"; counted once per request); bcc-trust `SuspendedWriteGate`, registered ahead of it, 2026-12-24; expected steady state zero, a count that stays up means members cannot write)
 - `validator_relationships` (14 events — bcc-trust's validator owner and team relationship writers: `unknown_verification_method`, `log_lock_unavailable`, `claim_lock_unavailable`, `log_append_failed`, `followup_failed`, `page_owner_locked`, `page_owner_unknown`, `page_owner_misaligned`, `align_backlog_full`, `deletion_revoke_failed`, `log_chain_broken` (the daily log verification found a break; every administrator is emailed; any occurrence is an incident), `log_verify_incomplete`, `log_anchor_missing`, `directory_owner_unreadable` (the staff validator directory listed a page whose owner record is inconsistent, without an owner; added 2026-12-02); expected steady state zero, bake before alerting the rest; added 2026-11-24)
-- `validator_index` (1 event — `solana_shared_identity` (a Solana identity named more than one vote account in `getVoteAccounts`, so its row keeps no `vote_account` and it can't be self-claimed until that resolves; counted once per identity per run); bcc-trust `SolanaFetcher`, F-550, 2026-11-23; expected rare)
+- `validator_index` (1 event — `solana_shared_identity` (a Solana identity named more than one vote account in `getVoteAccounts`, so no new row takes a vote account from it, while a stored one stays; counted once per identity per run); bcc-trust `SolanaFetcher`, F-550, 2026-11-23; expected rare)
 - `cosmos_tx_proof` (3 events — `endpoint_disagreement` (the two proof operators returned different bytes, height, result code or block time for one transaction hash), `network_mismatch` (a proof node or a block header it served named a network other than the pinned one) and `contact_disagreement` (the operators returned different `security_contact` values, so no warning email is sent); bcc-trust `CosmosTxInclusionFetcher`, the validator memo claim's inclusion check. Each leaves the claim "not yet" or the email unsent; expected steady state zero)
 - `member_erasure` (1 event — `stuck` (a run of the erasure job while a deleted member's data could not be removed yet: a step keeps failing, or the 90-day round is overdue); bcc-trust's erasure job, E-59, registered ahead of it in bcc-core #238, 2026-12-22; expected steady state zero)
 - `solana_vote_authority` (2 events — `disagreement` (the two RPC endpoints gave different answers for one vote account, so nothing was decided: the owner-key claim is "not now" and the weekly re-verify skips the claim as unknown) and `owner_key_changed` (the weekly re-verify found both endpoints agreeing on a withdraw authority other than the wallet that proved an owner-key claim: in enforce mode the claim is ended, the relationship log records the reason and the member is told; in report mode it is audited; any count needs a look); bake before alerting, and `DegradationAlerter` sums both events against its one shared threshold, so a single `owner_key_changed` raises no alert by itself; bcc-trust `SolanaVoteAuthorityFetcher`, the Solana owner-key claim, F-591, 2026-12-03)

@@ -126,7 +126,7 @@ Facts behind the picture:
 - `can_moderate` in auth responses is **display-only** (it decides whether the frontend shows the Admin menu).
 - [UNKNOWN] No separate moderator capability was found.
 
-**Suspension.** `BCC\Core\Permissions\Permissions::suspensionState()` is tri-state, and "unknown" is never cached or acted on. Suspended members are read-only (`SuspendedWriteGate`).
+**Suspension.** `BCC\Core\Permissions\Permissions::suspensionState()` is tri-state, and "unknown" is never cached. Suspended members are read-only (`SuspendedWriteGate`); while the state is unknown a write answers 503 "try again".
 
 ### 3.4 PeepSo integration
 
@@ -138,7 +138,7 @@ PeepSo supplies the social data model: profiles, groups, pages (the `peepso-page
 
 **Reads.** Reads go through repositories such as `PeepSoActivityRepository`.
 
-**Why PeepSo stays behind adapters.** PeepSo is tolerated and replaceable, so services never call PeepSo classes directly. Its version is **pinned**: a core/add-on version mismatch once silently unregistered the add-ons (see [CONVENTIONS.md](CONVENTIONS.md) "Traps").
+**Why PeepSo stays behind adapters.** PeepSo is tolerated and replaceable, so services never call PeepSo classes directly. Its version is **pinned**: a core/add-on version mismatch once silently unregistered the add-ons ([TRAPS.md](TRAPS.md), trap 25).
 
 ### 3.5 Data access
 
@@ -264,7 +264,7 @@ Canonical sources: `bcc-frontend:docs/frontend-doctrine.md` (the reasons behind 
 **Auth** (`src/lib/auth.ts`):
 - NextAuth uses JWT sessions. The providers are Google, X (OAuth 2.0 against x.com), `bcc-verified` (accepts a BCC JWT minted by the backend after email/OTP/2FA) and `wallet`. There is deliberately **no** email/password Credentials provider.
 - The BCC bearer token lives inside the NextAuth session, never in localStorage.
-- Near expiry, the token is refreshed via `/auth/refresh`.
+- A sign-in renews itself while in use: from a day after it was made, and until 24 hours after its end, the token is exchanged via `/auth/refresh`. The states and the shared helpers are in [pattern-registry.md](../pattern-registry.md), "NextAuth token-refresh path".
 - The OAuth bridge to WordPress is HMAC-signed with a single-use nonce.
 
 **SEO** (`src/lib/seo/`, `src/app/robots.ts`, `src/app/sitemap.xml/`):

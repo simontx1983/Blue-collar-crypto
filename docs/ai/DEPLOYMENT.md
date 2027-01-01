@@ -25,7 +25,7 @@ This page connects them and records what was verified on 2026-11-25. Where those
 
 **Hosting.** Production and staging WordPress moved to a new Hostinger plan on 2026-12-09, with the same layout in one account. The rules that came out of the move are in [`hosting.md`](../hosting.md) ("The server account"): never use hPanel's Git deployments, keep the CDN off for `cms.` and `stage.`, how WP-Cron runs, why PeepSo's own background jobs stay off, and where each site's BCC logs are. The deploy secrets are environment secrets ([`deploy-runbook.md`](../deploy-runbook.md), "Secrets").
 
-**Runtime.** Production and staging run PHP 8.5 (since the 2026-12-09 move; 8.3 before). CI pins PHP 8.3 for all three plugins, so CI does not yet test on the version the servers run. The umbrella guards run on PHP 8.2. After any upgrade on the servers (a plugin, WordPress or PHP), run the checks in [`deploy-runbook.md`](../deploy-runbook.md#after-an-upgrade-on-the-servers); the PHP error log can't show deprecations while `WP_DEBUG` is off.
+**Runtime.** Production and staging run PHP 8.5 (since the 2026-12-09 move; 8.3 before). bcc-trust's CI runs PHP 8.5 too; bcc-core's and bcc-search's still pin 8.3, so those two are not yet tested by their own CI on the version the servers run. The umbrella guards run on PHP 8.2. After any upgrade on the servers (a plugin, WordPress or PHP), run the checks in [`deploy-runbook.md`](../deploy-runbook.md#after-an-upgrade-on-the-servers); the PHP error log can't show deprecations while `WP_DEBUG` is off.
 
 **Environment identity.** `BCC_ENV` uses a closed set of values ([`environment.md`](../environment.md)). `/bcc/v1/internal/identity` and the scheduled `site-url-guard` workflow catch a database restored into the wrong environment.
 
@@ -41,14 +41,15 @@ What each repo runs [VERIFIED, workflow files, 2026-11-25]:
 | Repo | Required check (branch protection) | Also runs (not required) |
 |---|---|---|
 | umbrella | "Cross-repo guards: contract · subsystem · cadence · dead-file". It checks out all four sibling repos at their default-branch tip and runs the five guards plus their regression tests | scheduled `site-url-guard` (daily) and `staging-cache-probe` (weekly) |
-| bcc-core | "PHP — PHPStan L8 · PHPUnit", plus a classmap guard (the committed `vendor/` is the deploy artifact) | — |
+| bcc-core | "PHP — PHPStan L8 · PHPUnit", plus a classmap guard (the committed `vendor/` is the deploy artifact) | on pull requests "Plugins that use bcc-core" (`dependents.yml`): bcc-trust's PHPStan, unit, MySQL and MariaDB tests and bcc-search's PHPStan and unit tests, run against this pull request |
 | bcc-search | "PHP — syntax · PHPStan L8 · PHPUnit" (checks out bcc-core) | deploy health-base guard |
-| bcc-trust | "PHP — PHPStan L8 · PHPUnit · guardrails" (unit tests, arch-guardrails, endpoint-exposure guard, mutation controls, golden-staleness, intent-guard harness) and "PHP integration (MySQL)" | MariaDB 11.8 integration, DB mutation controls |
+| bcc-trust | "PHP — PHPStan L8 · PHPUnit · guardrails" (green only when its two halves are: "PHP unit tests", and "PHP static checks and controls" with class map parity, PHPStan, arch-guardrails, endpoint-exposure guard, mutation controls, golden-staleness and the intent-guard harness) and "PHP integration (MySQL)" (green only when "PHP integration tests (MySQL)" is) | MariaDB 11.8 integration, DB mutation controls. On `main` only: "Same inputs as the pull request" and "Main is tested" |
 | bcc-frontend | "Frontend — tsc · lint · vitest" (plus knip for dead files) | the Vercel build status (not required, but read it: `next build` runs only there) |
 
 **How the repos interact:**
 - On every push to `main`, each sibling repo notifies the umbrella, which re-runs its cross-repo guards.
 - **A staging deploy fires only when the whole CI workflow succeeds**, including the jobs that aren't required for merge.
+- **bcc-trust's `main` doesn't repeat a run on the same inputs.** When the merged pull request's own run tested the same code with the same bcc-core, machine image, PHP and composer, `main` skips the test jobs, and the staging deploy follows sooner. Any doubt means the full run; a comparison without an answer is red, and nothing is deployed. Details: [ci-topology.md](../ci-topology.md).
 - Sibling checkouts in CI use the **current default-branch tip**, not a pinned SHA. So a trust PR that needs an unmerged core change fails until core merges. Re-running a job reuses the original merge ref; update the branch instead.
 
 ## Plugins: staging to production
