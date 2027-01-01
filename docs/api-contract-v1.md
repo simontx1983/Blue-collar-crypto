@@ -231,6 +231,8 @@ User-relationship errors (blocked, muted) use `bcc_blocked` (403). The frontend 
 | `bcc_queue_limit` | 409 | Messages (validator pages) | Sender already holds the maximum pending queued messages for this validator. Slots free as messages deliver. |
 | `bcc_unavailable` | 503 | Messages | Downstream (PeepSo) write failure on a send path. Transient — retry is safe. |
 | `bcc_password_breached` | 422 | Sign-up, password reset, password change | *(since v1.171, F-294)* The new password appears in a known data breach (Have I Been Pwned's Pwned Passwords). Choose another; nothing else about the request was wrong. Never returned when the breach list is unreachable (the check fails open). |
+| `bcc_age_not_confirmed` | 400 | Sign-up, `POST /me/terms-confirmation` | *(v1.NEXT)* `age_and_terms_confirmed` is not the JSON value `true`. Nothing was stored or used up: tick the box and send the same request again |
+| `bcc_terms_changed` | 409 | Sign-up, `POST /me/terms-confirmation` | *(v1.NEXT)* `terms_version` or `privacy_version` is missing or not a version the server accepts. Nothing was stored or used up: reload the page, so that the member sees the current text |
 
 #### 1.4.7 Client-side typed errors
 
@@ -2430,6 +2432,7 @@ Verifies a signed nonce, creates a new user (placeholder email if none supplied)
     "suspended": false
   }
   ```
+- **The box** *(v1.NEXT)*: `age_and_terms_confirmed`, `terms_version` and `privacy_version` in the JSON body; errors `bcc_age_not_confirmed` 400 and `bcc_terms_changed` 409. See **18 or older, and the Terms** below `GET /auth/session`.
 - **Errors:**
   - `bcc_invalid_request` 400 — missing field, bad address, or *(v1.397)* an address that is not in the chain's own form (see `GET /auth/nonce`); a typed `email` that isn't a valid address (*since v1.209 (F-458)*, including any address on the reserved `@noreply.bcc.local` domain); no live challenge for the address (expired, never issued, or already used).
   - `bcc_invalid_handle` 422 / `bcc_handle_reserved` 422 / `bcc_conflict` 409 — handle validation per §B6 *(the two 422s corrected in v1.390)*.
@@ -2522,6 +2525,7 @@ Creates an email/password account with a public handle. Mints no JWT — the acc
   { "ok": true, "email": "alice@example.com" }
   ```
   Deliberately carries **no JWT** — the account must be verified before it can sign in. The `email` is echoed so the client knows which address to name on the verification screen; *(since v1.189, F-410)* the frontend stores it client-side and routes to a **bare `/verify-email`**, with no address in the URL.
+- **The box** *(v1.NEXT)*: `age_and_terms_confirmed`, `terms_version` and `privacy_version` in the JSON body; errors `bcc_age_not_confirmed` 400 and `bcc_terms_changed` 409. See **18 or older, and the Terms** below `GET /auth/session`.
 - **Errors:** `bcc_invalid_request` 400 (missing/malformed email (*since v1.209 (F-458)*, including any address on the reserved `@noreply.bcc.local` domain) or password < 8) · `bcc_invalid_handle` 422 (fails §B6) · `bcc_handle_reserved` 422 · `bcc_conflict` 409 (handle taken or email already registered; since v1.147 the message adds that an unconfirmed sign-up frees up after 7 days) · `bcc_password_breached` 422 (*(since v1.171, F-294)* the password appears in a known data breach (Have I Been Pwned's Pwned Passwords): *"This password has appeared in a data breach; please choose a different one."*; checked after the email, password-length and handle checks, so a request that fails those is answered without it; no account is created) · `bcc_unavailable` 503 *(v1.380)* (another request is using the same address right now; nothing was created, so the same request may be sent again) · `bcc_rate_limited` 429 · `bcc_internal_error` 500 (`wp_insert_user` failure)
 - **An identical retry is the same sign-up (since v1.158, F-294):** a repeat of a sign-up (same `email`, `handle` and `password`) while that account is still unconfirmed and less than 10 minutes old answers the same `201`. No second account, no second email. Any difference, an older account or a confirmed one gets the usual `409`.
 - **Passwords known to have leaked are refused (since v1.171, F-294):** here, at `POST /auth/reset-password` and at `PATCH /me/account/password`. The server sends only the first 5 hex characters of the password's SHA-1 to Have I Been Pwned's range API (k-anonymity, with response padding) and matches the rest itself; the password never leaves the server. **Fails open:** if the breach list is unreachable, slow (2-second timeout) or answers badly, the password is accepted, so a sign-up is never blocked by a third-party outage. The 8-character minimum is unchanged.
@@ -2615,6 +2619,7 @@ Completes an OAuth (Google/X/GitHub) signup for a first-time user: exchanges the
   ```
   `provider_token`, `handle` required; `display_name` optional (defaults to the handle, as in the other sign-ups; *(v1.353)* the provider's name is neither used nor kept). `email` is **required iff the provider didn't supply one** (X/Twitter's OAuth2 user-context never returns an email; Google always does) and is ignored when it did.
 - **Response 201:** identical shape to `/auth/2fa/verify` (`{ user_id, handle, token, expires_in, token_type, in_good_standing, suspended }`) — the user is signed in immediately.
+- **The box** *(v1.NEXT)*: `age_and_terms_confirmed`, `terms_version` and `privacy_version` in the JSON body; errors `bcc_age_not_confirmed` 400 and `bcc_terms_changed` 409. See **18 or older, and the Terms** below `GET /auth/session`.
 - **Errors:** `bcc_invalid_request` 400 (missing provider_token) · `bcc_invalid_oauth_token` 400 (provider_token expired (15 min) or consumed — restart the OAuth flow) · `bcc_invalid_handle` 422 / `bcc_handle_reserved` 422 (§B6) · `bcc_invalid_email` 422 (email missing/invalid when the provider supplied none or supplied an unusable one; *since v1.209 (F-458)*, including any address on the reserved `@noreply.bcc.local` domain. A typed address is never taken as provider-verified) · `bcc_conflict` 409 (handle or email already taken; *(v1.302)* also "That account is already linked to a member. Sign in to that member first.": a member already has this provider account, so no second account is created and the `provider_token` stays valid; *(v1.375)* when Google or GitHub confirmed the address, `error.data.reason_code` says which of the two is taken: `"handle_taken"` or `"email_taken"`. Without a confirmed address (always with X), and for a provider account that is already linked, there is no `reason_code`. It never says what state the other account is in) · `bcc_rate_limited` 429 · `bcc_unavailable` 503 *(since v1.182, F-294)* "Your sign-up is still being completed. Please try again." (another submit with the same `provider_token` is still being processed; nothing was created by this submit; retry the same request; *(v1.302)* also sent when the provider account's own lock cannot be taken, or its records cannot be read, with the same meaning; *(v1.380)* also sent when another request is using the same address right now) · `bcc_internal_error` 500. Validation errors leave the provider_token intact so the user corrects and retries in place.
 - **A typed address waits for its owner *(v1.380)*:** an address the provider did not confirm is held **pending**, exactly as after `POST /auth/wallet-signup` → "held pending": the account carries a stand-in address on `@noreply.bcc.local` until the code or link from the mail comes back, and a pending address blocks nobody. An address that already belongs to an account is still refused (`bcc_conflict` 409). An address Google or GitHub confirmed is the account's at once.
 - **A retry is the same sign-up (since v1.182, F-294):** submits with one `provider_token` are processed one at a time (a submit waits up to 5 seconds, then answers the 503 above). After a successful create, **one** retry of the same request signs in as **that** account: a fresh token, the same 201 shape, no second account and no second mail. It counts only if it comes within **2 minutes**, carries the **same `handle`** (compared trimmed and lowercased, as the create does), and arrives before any "sign out everywhere" on the account. Anything else answers the spent-token `bcc_invalid_oauth_token` 400 "Session expired. Please sign in again.": a second retry, a later one, one with another handle (which also uses up the one retry), or one after the account's sessions were revoked. A double submit or a retry after a lost response used to answer "That handle is already taken." or "Session expired." for an account that existed. The narrow window is there because the token sits in the `/signup/complete-profile?pt=…` URL, where browser history keeps it. **Clients:** resend the same request once; after a 201, drop the `provider_token` (and strip it from the URL).
@@ -2672,10 +2677,29 @@ Silent-refresh seam: exchanges a recently-expired (or near-expiry) Bearer JWT fo
   - *(v1.345)* the member's own privacy settings: `PATCH /me/profile-prefs` (who sees the profile and its parts), `PATCH /me/profile/fields/:key/visibility` (who sees one field) and `PATCH /me/messages-prefs` (who may message them). They hold choices, no text. One field stays closed: a `PATCH /me/profile-prefs` that carries `mentor_opt_in` is refused as a whole, with the same `403` or `503` as a gated write, and saves nothing;
   - `DELETE /me/push-subscriptions/:id` (subscribing is refused);
   - `/me/blocks` and `/me/blocks/:id`;
-  - the password change, `PATCH /me/account/password`, in every state.
+  - the password change, `PATCH /me/account/password`, in every state;
+  - *(v1.NEXT)* `POST /me/terms-confirmation`. The answer doesn't lift the suspension.
 - **Account-identity writes** (`PATCH /me/account/email`, `POST /me/account/email/verify`, the recovery email and its verify step, `POST /auth/wallet-link`, `DELETE /me/account`): refused while suspended (`403` `account_suspended`). When the suspension state **cannot be read**, they answer `503` `bcc_unavailable` ("try again").
 - **Every other write** *(v1.344)* gives the same `503` `bcc_unavailable` "We could not confirm your account status. Please try again in a moment." when the state cannot be read. Nothing was written: keep what the member typed and let them try again. An unreadable state is never remembered, so the next request asks again. What is allowed while suspended (the list above) keeps working.
 - Anonymous requests and reads (GET/HEAD/OPTIONS) are never gated.
+
+**18 or older, and the Terms** *(v1.NEXT)*. The sign-up forms have one box, not ticked at the start: "I'm 18 or older, and I agree to the Terms of Service.", with links to the Terms and the Privacy Policy beside it. Three switches on the server, each off until an operator turns it on: **save** an answer, **require** it at sign-up, **ask** members who have not given one. Requiring or asking saves as well. While all three are off, the fields below are ignored and no answer carries `terms_pending`.
+- **Fields**, the same on `POST /auth/signup`, `POST /auth/wallet-signup`, `POST /auth/oauth-complete` and `POST /me/terms-confirmation`, in the JSON body:
+  - `age_and_terms_confirmed`: only the JSON value `true` is a tick. `"true"`, `1`, `"1"`, an empty text and a missing field are not;
+  - `terms_version`, `privacy_version`: the versions the page showed, each the effective date of its text as `YYYY-MM-DD`.
+- **What is saved:** one entry per member, a list with one item per answer, each with four values: 18 or older, the version of the Terms agreed to, the version of the Privacy Policy shown, and the time in UTC. The time is the server's. Nothing else is kept: no age or date of birth, address or device. No route returns the entry. It is deleted with the account.
+- **Sign-up while answers are required:** no tick → `bcc_age_not_confirmed` 400, "Please confirm that you're 18 or older and agree to the Terms." This is checked first, after the rate limit: a wallet's signed challenge, a `provider_token` and a handle are not used up, and the same request goes through once the box is ticked. While answers are only saved, a sign-up without a tick works and leaves no entry.
+- **A version the server does not accept:** a tick with a missing or unknown `terms_version` or `privacy_version` → `bcc_terms_changed` 409, "Our Terms have changed. Please reload the page.", whenever answers are saved. So an entry never names a text the member did not see.
+- **When a text changes:** the server accepts the new date first, then the page changes, and the old date is taken out later.
+- **`terms_pending`:** `true`, next to `suspended`, in every response that carries `suspended` (`/auth/refresh` and `GET /auth/session` included), for a member who is asked and has not answered. **Left out** otherwise, also when the entry could not be read. It is display state. A member without an entry is asked, and so is one whose yes is to a version before the last one that needs a new yes. Accounts made by staff have no entry and are asked at their first sign-in.
+- **Until they answer** they read everything, and every write waits: `403` `bcc_forbidden` with `error.data.reason_code: "terms_pending"`. Open all the same:
+  - everything that is allowed while suspended (the list above);
+  - reporting: `POST /me/reports`, `POST /report-user`;
+  - the email address and the recovery email, with their verify steps;
+  - taking away: every `DELETE` (the account, a post, a comment, a picture, a review, a wallet), `POST /github/disconnect`, `POST /x/disconnect`, leaving a group, a holder group, a validator group or a page's team, cancelling one's own request to join (`POST /me/groups/:id/request-join/cancel`), and archiving an announcement (`POST /validators/:pageId/announcements/:id/archive`; writing, editing, publishing and pinning one wait);
+  - tidying up: `POST /me/notifications/mark-read`, and declining an invitation (`POST /me/groups/:id/invite/decline`, `POST /me/team-invites/:membershipId/decline`). Accepting one waits.
+- When the entry can't be read, a write that waits answers `503` `bcc_unavailable` ("try again"); everything open keeps working. A suspended member's writes answer `account_suspended`, not `terms_pending`.
+- After the answer every write works at once, with the same token.
 
 **One press, one text (`send_id`, v1.391).** Nine routes that store a text take an optional `send_id` in the body. It marks one press of "send", so a request that arrives twice stores the text once.
 
@@ -4552,6 +4576,19 @@ Server half of the site-wide product-tour "seen" store (bcc-trust `MeToursSeenEn
 - **Errors:** `bcc_unauthorized` 401 · `bcc_rate_limited` 429 · `bcc_invalid_request` 400 (malformed `tour_id`).
 - **Rate limit:** the shared bucket for own writes (§1.4.4) *(v1.333)*
 - **Mapping:** `MeToursSeenEndpoint::markSeen` → `bcc_tours_seen` wp_usermeta (JSON array).
+
+### 4.7.10 18 or older, and the Terms
+
+#### `POST /bcc/v1/me/terms-confirmation` *(v1.NEXT)*
+
+A signed-in member's answer to the question `terms_pending` asks. The rules are under `GET /auth/session` → **18 or older, and the Terms**.
+
+- **Auth:** Bearer (401 anonymous). A suspended member may answer and stays suspended.
+- **Body:** `{ "age_and_terms_confirmed": true, "terms_version": "2027-01-01", "privacy_version": "2027-01-01" }`
+- **Response 200:** `{ "ok": true }`, `no-store`. Also when the member had answered before: nothing changes, and the first time stays.
+- **Errors:** `bcc_unauthorized` 401 · `bcc_not_found` 404 (all three switches are off: there is nothing to answer) · `bcc_rate_limited` 429 · `bcc_age_not_confirmed` 400 · `bcc_terms_changed` 409 (also for a version before the last one that needs a new yes) · `bcc_unavailable` 503 (nothing was saved; try again).
+- **Rate limit:** the shared bucket for own writes (§1.4.4).
+- **Mapping:** `MyTermsConfirmationEndpoint` → `TermsConfirmation` → one `wp_usermeta` row per member, a JSON list of the answers.
 
 ### 4.8 Ranks
 
@@ -11481,6 +11518,15 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2027-01-01 — additive — sign-up takes "18 or older, and the Terms"; members can be asked once
+
+Ships with bcc-trust #1315. Everything is off until an operator turns it on; until then nothing changes.
+
+- **`POST /auth/signup`, `POST /auth/wallet-signup`, `POST /auth/oauth-complete`:** new optional fields `age_and_terms_confirmed`, `terms_version` and `privacy_version`; new errors `bcc_age_not_confirmed` 400 and `bcc_terms_changed` 409.
+- **New route `POST /me/terms-confirmation`** (§4.7.10).
+- **`terms_pending`**, left out unless `true`, in every response that carries `suspended`.
+- **Writes of a member who still has to answer:** `403` `bcc_forbidden` with `reason_code: "terms_pending"`. What stays open is listed under `GET /auth/session`.
 
 ### v1.397 — 2027-01-01 — 42 changes that ship together
 
