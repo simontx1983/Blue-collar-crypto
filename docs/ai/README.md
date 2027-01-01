@@ -12,7 +12,7 @@ This folder is where an AI agent or a new human engineer starts on Blue Collar C
 | bcc-trust | `f789f5be` |
 | bcc-frontend | `3ef3054d` |
 
-The API contract is at v1.263.
+The API contract was at v1.263. This is the date of the last full audit, not today's state: the tips and the contract version of today are in [CURRENT_STATE.md](CURRENT_STATE.md#where-main-is).
 
 **Canonical location:** <https://github.com/simontx1983/Blue-collar-crypto/tree/main/docs/ai>. Each nested repo (bcc-core, bcc-trust, bcc-search, bcc-frontend) has an `AGENTS.md` that points here. [HANDOFF.md](HANDOFF.md) "Accessing the shared docs" explains how to reach these files from a worktree, a standalone clone or a cloud environment.
 
