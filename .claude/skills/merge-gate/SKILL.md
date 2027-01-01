@@ -13,8 +13,8 @@ Below, `R` is `simontx1983/<repo>` and `N` is the PR number.
 
 | Class | What | Goes in |
 |---|---|---|
-| Low | documents, tests, wording, looks | in a group |
-| Moderate | normal logic in one area, no change to stored data | in a group |
+| Low | documents, tests, wording, looks | in a group, whatever the area |
+| Moderate | normal logic in one area, no change to stored data | in a group, whatever the area |
 | High | sign-in, wallets, private data, permissions, scoring, bcc-core, timed jobs | in a group of its own area only |
 | Critical | deletes or changes stored data or tables; secrets; CI and deploy | alone, with the owner's yes and a written way back |
 
@@ -60,7 +60,14 @@ Below, `R` is `simontx1983/<repo>` and `N` is the PR number.
 
 A group branch starts at the newest `main` and merges approved heads **unchanged**. The members get no new commits, so their reviews stay valid. Groups are meant for the plugins. On bcc-frontend a group is one step onto the live site: the owner's yes must name every member.
 
-**What may be in it:** one subject, one class. No Critical PR. Nothing that needs a step before the next one (a count, a look, a dry run, a switch, a wait), and nothing that would block the next production release ("live only together with …").
+**What may be in it** (owner ruling, 2027-01-01, [DECISIONS.md](../../../docs/ai/DECISIONS.md) R23):
+- **Low and Moderate PRs, also from different areas.** Joining them needs no question to the owner. The group then counts as its highest class.
+- **High only with High of its own area.**
+- **Never a Critical PR.** It goes alone.
+
+The rest is as it was: every member has its own review before it joins, all required checks run on the joined version, a red group is split and tested again, and a production release needs the owner's yes and Approve click. The owner can take this back at any time.
+
+Whatever the class, nothing may be in it that needs a step before the next one (a count, a look, a dry run, a switch, a wait), and nothing that would block the next production release ("live only together with …").
 
 1. **Every member passes steps 1 to 5 by itself,** at its own head, marked ready and pointing at `main`. The group never stands in for a member's approval.
 2. **Name its reviewers first, then build it right after the previous merge;** its run and its review go side by side. From then on nothing else merges into that repo: if `main` moves, the group is built again and needs a new review.
