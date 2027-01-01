@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.397 · 2027-01-02 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.397 · 2027-01-01 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -2262,7 +2262,7 @@ Each endpoint listed has: method, path, auth requirement, request shape, respons
 
 #### `GET /bcc/v1/auth/nonce`
 
-Issues a single-use challenge nonce for wallet signing, for a **signed-in** member. (Anonymous wallet sign-in and sign-up use `POST /auth/wallet-nonce`, or the older `GET`.)
+Issues a single-use challenge nonce for wallet signing, for a **signed-in** member. (Anonymous wallet sign-in and sign-up use `GET /auth/wallet-nonce`.)
 
 - **Auth:** Bearer (required) — `bcc_unauthorized` 401 otherwise.
 - **Query:** `chain_slug` (required), `wallet_address` (required), `purpose` (optional, *since v1.130*):
@@ -2363,18 +2363,6 @@ Issues a single-use challenge nonce for **anonymous** wallet signing. Public sib
 - **One live challenge per (address, chain) (since v1.106, F-25):** while a challenge is live (5 min), a repeat request for the same address and chain returns **the same challenge** instead of replacing it, so a stranger requesting a nonce for someone else's address can no longer invalidate the one they are about to sign. A request for another chain gets its own challenge and leaves the first live.
 - **Cache:** `Cache-Control: no-store`
 
-#### `POST /bcc/v1/auth/wallet-nonce`
-
-*(v1.397)* Issues a text to sign that belongs to **this request alone**. `nonce` is its code: send it back as `nonce` to `/auth/wallet-login` or `/auth/wallet-signup`. New clients use this route; the `GET` above stays for clients that don't send the code yet.
-
-- **Auth:** Anonymous
-- **Body:** `{ "chain_slug": "cosmos", "wallet_address": "cosmos1abcdef…" }`, both required
-- **Response 200:** the same fields as the `GET`. Every call answers a new text; earlier ones stay usable until they expire (5 minutes) or are used.
-- **Errors:** as the `GET`, and `bcc_unavailable` 503 when the text could not be stored. Nothing to sign is answered then; try again.
-- **Rate limit:** the `GET`'s, and both count together.
-- **Keep the code private:** it belongs in a request body only, never in an address line, a log or an error report.
-- **Cache:** `Cache-Control: no-store`
-
 #### `POST /bcc/v1/auth/wallet-login`
 
 Verifies a signed nonce, looks up the BCC user the wallet is linked to, mints + returns a JWT. Wallet-as-credential equivalent of `/auth/login`.
@@ -2385,11 +2373,10 @@ Verifies a signed nonce, looks up the BCC user the wallet is linked to, mints + 
   {
     "wallet_address": "cosmos1abcdef…",
     "signature": "<base64 or hex signature>",
-    "nonce": "8f3a7b2e9c1d4f6a8f3a7b2e9c1d4f6a",
     "extra": { "pub_key": "<base64 pubkey, Cosmos only>" }
   }
   ```
-  `nonce` is optional *(v1.397)*: see **With a `nonce`** below. `extra` is an optional object passed verbatim to `WalletVerifier::verify` — Cosmos requires `pub_key` here (the base64 public key Keplr returns with the signature); ETH, Solana and Polkadot ignore it. `chain_id` may also be sent (the frontend sends the on-chain id) and is ignored: ADR-036 signs over an empty `chain_id`. *(Corrected in v1.256, F-524: this said `public_key`, a key the server has never read.)*
+  `extra` is an optional object passed verbatim to `WalletVerifier::verify` — Cosmos requires `pub_key` here (the base64 public key Keplr returns with the signature); ETH, Solana and Polkadot ignore it. `chain_id` may also be sent (the frontend sends the on-chain id) and is ignored: ADR-036 signs over an empty `chain_id`. *(Corrected in v1.256, F-524: this said `public_key`, a key the server has never read.)*
 - **Response 200:**
   ```json
   {
@@ -2410,12 +2397,6 @@ Verifies a signed nonce, looks up the BCC user the wallet is linked to, mints + 
   - `bcc_rate_limited` 429.
 - **Rate limit (changed in v1.97; keyed per address since v1.106):** **per wallet** — `WALLET_LOGIN_RATE_LIMIT` (5) / min per lower-cased address (the chain is only known once a signature verifies) — plus a route-wide ceiling of 300 / min; **no longer per IP** (this route is called server-side by the frontend, so every request shares one IP and a per-IP bucket let anyone lock out all wallet logins). The check runs **after** a live challenge for the address is found (a bare junk request for an address with none does not count) and **before** the CPU-bound verify step. Case-variant base58/SS58 addresses share a bucket (fail-closed). *(since v1.162)* Both buckets count **verified sign-ins only**: a signature that verifies against none of the address's challenges gives both slots back, and a refused request is not counted. Before, junk signatures spent them, so anyone could spend one wallet's 5 / min, or the whole route's 300 / min and lock every wallet out. *(since v1.177)* They count **completed sign-ins only**. A signature that verifies but does not sign anyone in also gives both slots back: `404 bcc_wallet_not_linked`, `409 bcc_invalid_state` (no handle), and `400` when the challenge was already consumed (a replay, or a concurrent duplicate that won). So valid signatures from throwaway wallets can't fill the 300 / min ceiling either.
 - **Bad-signature cap (since v1.162):** at most **5 signature checks per live challenge** (`WALLET_LOGIN_CHALLENGE_MAX_FAILURES`), counted **before** the verify step so concurrent requests cannot race past it. The **5th bad signature deletes that challenge**, and a check beyond the cap deletes it without verifying; the answer is then `400` (no live challenge). Up to 4 bad signatures followed by the right one still sign in. A new challenge starts a fresh count. This is what bounds the CPU-bound verifies now: 5 per issued challenge, and challenges come from the per-network-limited `/auth/wallet-nonce`. ⚠ A stranger can still spoil one wallet's current challenge with 5 junk signatures, as they could spend its 5 / min before; the owner's next attempt gets a fresh challenge. **Clients:** none — the frontend already requests a new nonce for every sign-in attempt.
-- **With a `nonce` *(v1.397)*:** the signature is checked against that one text from `POST /auth/wallet-nonce` and no other.
-  - The address must be the one the text was made for. A request for another address is refused and counts nothing.
-  - At most **5 tries per text**, each counted before the signature is checked. A wrong signature is `bcc_signature_invalid` 401. After the fifth try the text can't be used any more.
-  - A text works once. Unknown, expired, already used, made for another address and no tries left all give the same `bcc_invalid_request` 400.
-  - A `nonce` that is sent but empty or malformed gets that 400 too. It is read from the body only. Only a request **without** the field is checked against the shared texts of `GET /auth/wallet-nonce`.
-  - The per-wallet and route-wide limits above apply as they do without it.
 - **Verify before consume (since v1.106, F-25):** the signature is checked against the address's live challenges (at most one per chain, each against its own stored message), and **only the challenge it verifies against is consumed** — atomically, so a replay or a concurrent duplicate gets `400`. A wrong signature consumes nothing, so a stranger can no longer burn the challenge the wallet owner is about to sign — until the 5th (see **Bad-signature cap**), which deletes it so that a fresh one can be issued.
 - **Cache:** `Cache-Control: no-store`
 - **Side effects:** emits `user_login` audit row, fires `bcc_user_login` action. No WordPress auth cookie *(since v1.253; it set one before, which no client ever stored)*.
@@ -2430,14 +2411,13 @@ Verifies a signed nonce, creates a new user (placeholder email if none supplied)
   {
     "wallet_address": "cosmos1abcdef…",
     "signature": "<base64 or hex signature>",
-    "nonce": "8f3a7b2e9c1d4f6a8f3a7b2e9c1d4f6a",
     "handle": "alice",
     "display_name": "Alice",
     "email": "alice@example.com",
     "extra": { "pub_key": "<base64 pubkey, Cosmos only>" }
   }
   ```
-  `nonce` is optional *(v1.397)* and works as at `POST /auth/wallet-login`, five tries included: a try that ends in a taken handle or email counts as one. `extra` is as for `POST /auth/wallet-login` (Cosmos: `pub_key`; corrected in v1.256, F-524). `handle` is required (§B6 rules: 3–20 chars, lowercase + digits + hyphens). `display_name` and `email` are optional. The account's email is always a deterministic placeholder at first; a supplied `email` is held **pending** until it is verified *(since v1.182, F-294; see "Email state")*.
+  `extra` is as for `POST /auth/wallet-login` (Cosmos: `pub_key`; corrected in v1.256, F-524). `handle` is required (§B6 rules: 3–20 chars, lowercase + digits + hyphens). `display_name` and `email` are optional. The account's email is always a deterministic placeholder at first; a supplied `email` is held **pending** until it is verified *(since v1.182, F-294; see "Email state")*.
 - **Response 201:**
   ```json
   {
@@ -11502,7 +11482,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.397 — 2027-01-02 — 43 changes that ship together
+### v1.397 — 2027-01-01 — 42 changes that ship together
 
 One text for the bcc-trust and bcc-core changes named below, which go live in one release. Where an entry says "the entry below" or "the entry above", it means the one next to it in this section.
 
@@ -11552,13 +11532,6 @@ Ships with bcc-trust #1309.
 - **`DELETE /wallets/{id}`:** within minutes, the member's holder and delegator communities on that chain are checked, instead of at the regular check's next turn. Same rules and, for delegator communities, the same notice.
 - **Joining a holder or delegator community:** the wallets are looked at once more right before the member is added. One that is gone by then answers the existing "couldn't verify" 503; a retry gives the right answer.
 - No field, code or message changes.
-
-#### Additive — wallet sign-in and sign-up with a text of its own
-
-- **New `POST /auth/wallet-nonce`:** a text to sign that belongs to one request, named by its `nonce`. Same fields as the `GET`, which stays, and one rate limit for both.
-- **`POST /auth/wallet-login`, `POST /auth/wallet-signup`:** new optional body field `nonce`. With it, only that text is checked, at most five times, and it works once. A `nonce` that is empty, malformed or unknown is `bcc_invalid_request` 400. Without the field, nothing changes.
-- **`Cache-Control: no-store`** is now on every answer these routes give themselves, refusals included.
-- **Clients:** ask with `POST` and send `nonce` back in the body. A client meeting an older server gets a 404 from the `POST` and can use the `GET`. Requests without `nonce` will be refused in a later version, announced here first.
 
 #### Behaviour change — a refresh of the NFT holdings keeps the stored list until there is a new one
 

@@ -86,7 +86,6 @@ is a full resync rather than a diff. Present-tense reality:
 | `/bcc/v1/auth/nonce` | GET | `auth-endpoints.getWalletNonce` | ✅ | authed wallet-link challenge |
 | `/bcc/v1/auth/wallet-link` | POST | `auth-endpoints.linkWallet` | ✅ | |
 | `/bcc/v1/auth/wallet-nonce` | GET | `auth-endpoints.getPublicWalletNonce` | ✅ | anon challenge; `WalletAuthButton` (login + signup) |
-| `/bcc/v1/auth/wallet-nonce` | POST | `auth-endpoints.getPublicWalletNonce` | ✅ | a text of its own per request; used for sign-in and sign-up, and the GET only for a server without the POST |
 | `/bcc/v1/auth/wallet-login` | POST | NextAuth wallet Credentials provider (`lib/auth.ts`) | ✅ | No typed wrapper — the dead `walletLogin()` export was deleted 2026-06-12; login flows through NextAuth so the JWT lands in the session |
 | `/bcc/v1/auth/wallet-signup` | POST | `auth-endpoints.walletSignup` | ✅ | `WalletAuthButton` connect → sign → account |
 | `/bcc/v1/auth/forgot-password` | POST | `auth-endpoints.requestPasswordReset` | ✅ | `(auth)/forgot-password` |
