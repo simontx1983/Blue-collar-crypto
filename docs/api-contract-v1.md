@@ -6689,7 +6689,7 @@ Live holdings across the viewer's linked wallets, annotated with which are alrea
 
 - **Auth:** required.
 - **Query:**
-  - `force` (optional, boolean) — when truthy (`1` / `true`), bypasses the HoldingsService transient cache and re-fetches from chain. Costs one RPC round-trip per linked wallet. Default reads the 24h transient.
+  - `force` (optional, boolean) — when truthy (`1` / `true`), reads the chain although a list is stored. Default reads the 24h transient. *(v1.NEXT)* The same work and the same limit as `POST /nft-selections/refresh`; what happens to the stored list is written there.
 - **Response 200 data shape:**
   ```json
   {
@@ -6721,8 +6721,8 @@ Live holdings across the viewer's linked wallets, annotated with which are alrea
     - **Frontend treatment, as of 2026-11-10.** The treatment is a **label, not dimming**. Measured on bcc-frontend `origin/main` (`bfa84a08`), `src/components/onchain/NftPickerModal.tsx` assigns the flag to `unverifiedCollection` (`:322`) and uses it **twice**: a `NotYetActiveBadge` rendered on the tile (`:375`–`:377`; the component is `src/components/onchain/NotYetActiveBadge.tsx`), **and** a `"(collection's community not yet activated)"` suffix on the item's `aria-label` (`:337`). The file states the reasoning itself at `:320`: *"the treatment is a label only (NotYetActiveBadge): no dimming, which would read as disabled."* ⚠ An **absent** flag reads as verified, deliberately — badging on missing data would flash the whole grid during deploy skew (`:318`). The only `opacity` left on the tile is `:344` `opacity: disabled ? 0.5 : 1`, where `disabled` is the component's own prop (`:314`, `:339`) and is unrelated to this flag. This contract deliberately does **not** pin a visual treatment — only that the flag is display-only and gates nothing.
       ⚠⚠ **This paragraph has now been wrong in BOTH directions, so the history is kept.** The 2026-11-09 pass claimed the frontend *never* dimmed and that an `aria-label` was the flag's only consumer. That was false: dimming had shipped in bcc-frontend `53758c2` (2026-07-02), whose subject line reads *"dim unverified-collection holdings instead of hiding"*. The cause was searching the file for the FIELD name `collection_verified`, which appears exactly once, and stopping there while a local variable carried it to the further uses — **a single field-name hit is a starting point, never a consumer inventory.** A 2026-11-10 pass then reinstated the dimming description, and *that* went stale within the hour, because bcc-frontend PR **#199** merged at 19:07Z and removed the dimming. Hence the line numbers above are pinned to a named commit rather than to “origin/main”.
       ℹ bcc-frontend **#156** (*"collection_verified has no visible frontend treatment (only an aria-label in NftPickerModal)"*) carried the same false premise and is now **CLOSED** by #199.
-- **Errors:** `bcc_unauthorized 401`, `bcc_rate_limited 429` (10/60/user — shared bucket with `force=1` refreshes).
-- **Rate limit:** 10/60/user.
+- **Errors:** `bcc_unauthorized 401`, `bcc_rate_limited 429`. *(v1.NEXT)* `bcc_unavailable 503`, `Cache-Control: private, no-store`, when the holdings could not be read: with `force`, when any wallet could not be read; without it, when nothing was found and something could not be read, so "no items" always means that every wallet that can be listed was. Without `force`, items that were found are shown even when another wallet could not be read. A client keeps the list it has and offers to try again; it may repeat a read once by itself, never in a loop.
+- **Rate limit:** 10/60/user. *(v1.NEXT)* With `force=1` it is the 3/60/user of `POST /nft-selections/refresh`, one bucket for both; a refused refresh doesn't use up the 10.
 - **Cache:** `no-store` (transient is server-side; the response is per-request live). React Query `staleTime: 60_000`.
 
 #### `GET /bcc/v1/nft-selections`
@@ -6794,9 +6794,14 @@ Explicit force re-fetch of on-chain holdings. Functionally equivalent to `GET /p
 - **Auth:** required.
 - **JSON body:** none.
 - **Response 200 data shape:** same as `GET /picker` (post-refresh snapshot).
-- **Errors:** `bcc_rate_limited 429` — 3/60/user.
-- **Rate limit:** 3/60/user (separate bucket from picker GET).
-- **Side effects:** clears the HoldingsService transient cache for every linked wallet; stamps `wallet_links.last_holdings_refresh_at` on each successful per-wallet chain fetch.
+- **Errors:** `bcc_rate_limited 429` — 3/60/user. *(v1.NEXT)* `bcc_unavailable 503`, `Cache-Control: private, no-store`, when any wallet could not be read. The wallets that were read are refreshed all the same.
+- **Rate limit:** 3/60/user. *(v1.NEXT)* Shared with `GET /picker?force=1`; opening the picker has its own.
+- **Cosmos networks** *(v1.NEXT)*: every page is asked from the network, none is served from the server's day-old copy. All Cosmos wallets of the member share 20 seconds for their lists; a wallet not read by then counts as not read (the 503 above).
+- **Side effects** *(v1.NEXT)*, per linked wallet:
+  - read in full: the new list replaces the stored one, and `wallet_links.last_holdings_refresh_at` is stamped;
+  - could not be read (the chain didn't answer, or answered something unreadable): the stored list stays, and the answer is the 503 above;
+  - answered, but the list leaves something out (an asset we don't show, a collection beyond the cap, a contract that refuses the question): not a failure. What was found is in the answer, nothing is stored, and the older stored list goes;
+  - a network whose driver has no list (Ethereum-type chains today), one that is switched off and one that has stopped never cause the 503. Opening the picker can show Ethereum items from our own index; a refresh goes past that index.
 - **Frontend note:** the picker modal does NOT call this endpoint — it uses `GET /picker?force=1` directly because the picker is already open and the cache slot to seed is known. This POST exists for the wallets-section refresh use case.
 
 #### `POST /bcc/v1/nft-selections/reorder`
@@ -11381,6 +11386,18 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2026-12-31 — behaviour change — a refresh of the NFT holdings keeps the stored list until there is a new one
+
+No new route or field; same 200 shape.
+
+- **`POST /nft-selections/refresh` and `GET /nft-selections/picker?force=1`:** the stored list of a wallet is replaced only by a list read in full. When a wallet could not be read, its stored list stays and the answer is `bcc_unavailable` 503.
+- **`GET /nft-selections/picker`:** the same 503 when nothing was found and something could not be read, for example right after a wallet was linked. An empty `items` is never a failed read.
+- **Not a failure:** a chain that answered with something the list can't show. What was found is shown, as before.
+- **Community checks** are unchanged: a list that isn't complete is never stored and never decides who holds what.
+- **Cosmos networks:** a refresh asks the network and no longer answers from pages up to a day old, for at most 20 seconds in all.
+- **Rate limit:** `GET /nft-selections/picker?force=1` shares the 3 per minute of `POST /nft-selections/refresh`. Without `force` it stays 10.
+- **Clients:** nothing to change; both surfaces already offer to try again on `bcc_unavailable`.
 
 ### v1.NEXT — 2026-12-31 — behaviour change, no change of shape — three routes say when the chains can't be read
 
