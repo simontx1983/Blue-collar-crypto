@@ -11640,7 +11640,7 @@ No behaviour change. §4.7.3 `POST /me/groups/:id/join` now lists what the route
 - **`400 bcc_invalid_request`** also covers a delegator community, which has its own join route (§4.7.8), as it does a holder group or a Hall.
 - **Clients:** this 403 is not final. The caller can join once their score reaches the minimum.
 
-#### Additive, new route — the viewer's own card on `GET /me/badges`, and `GET /me/greeting`
+#### Additive, new route — the viewer's own card on `/me/badges`, and `/me/greeting`
 
 Ships with bcc-trust.
 
