@@ -3289,12 +3289,12 @@ What other members wrote on this member's profile. Three routes of their own; co
 - **Helpful marks** don't exist there: a comment carries no helpful keys, and the helpful routes answer 404.
 - **Links:** a bell or a report leads to `/u/{handle of the profile's owner}?tab=activity&profile_post={id}`. The client passes that number on as `post` and shows `linked_post` first.
 
-#### `GET /bcc/v1/users/:handle/profile-posts` *(v1.398)*
+#### `GET /bcc/v1/users/:slug/profile-posts` *(v1.398)*
 
 The section's posts, newest first.
 
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
-- **Path:** `handle`
+- **Path:** `slug` (the member's handle)
 - **Query:** `limit` (optional, default 10, clamped to 1–50) · `cursor` (optional, the `next_cursor` of the page before) · `post` (optional, the number of one post the viewer came for; sent with every page)
 - **Response 200:**
   ```json
@@ -3339,7 +3339,7 @@ The section's posts, newest first.
 - **Cache:** `Cache-Control: private, no-store`
 - **Mapping:** `ProfilePostsEndpoint` → `ProfilePostService` → `ProfilePostRepository`; who may see, write and comment is `ProfilePostAccess`.
 
-#### `POST /bcc/v1/users/:handle/profile-posts` *(v1.398)*
+#### `POST /bcc/v1/users/:slug/profile-posts` *(v1.398)*
 
 Write on another member's profile.
 
@@ -11578,7 +11578,7 @@ Ships with bcc-trust #1316, which carries #1311. It works as soon as the server 
 
 Ships with bcc-trust #1314. **Switched off by default**; until it is turned on, no answer changes except for the new key `shows_profile_posts: false` and the new bell key.
 
-- **New routes** (§4, [Posts from others](#profile-posts)): `GET` and `POST /users/:handle/profile-posts`, `DELETE /profile-posts/:id`.
+- **New routes** (§4, [Posts from others](#profile-posts)): `GET` and `POST /users/:slug/profile-posts`, `DELETE /profile-posts/:id`.
 - **New key `shows_profile_posts`** on `GET /users/:handle`.
 - **New bell key `bcc_profile_post`**, default on, in-app only.
 - **`post_visibility`** (`/me/profile-prefs`), a setting members already have, decides who can write.
