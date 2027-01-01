@@ -5206,7 +5206,8 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
     "bcc_announcement_hidden":    true,
     "bcc_announcement_restored":  true,
     "bcc_community_owner_appointed": true,
-    "bcc_validator_team_ended":   true
+    "bcc_validator_team_ended":   true,
+    "bcc_content_report_filed":   true
   },
   "push": {
     "enabled": false,
@@ -5256,6 +5257,10 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
   - `bcc_announcement_hidden`: *"A moderator hid your announcement "{title}" because it breaks a site rule. It is no longer visible to others."*
   - `bcc_announcement_restored`: *"Your announcement "{title}" was reviewed and restored."*
   - **Empty title:** the quoted title and its leading space are dropped (*"A moderator hid your announcement because…"*, *"Your announcement was reviewed and restored."*). These are exactly `NotificationDispatcher::announcementModeratedMessage()`.
+- **v1.NEXT:** new bell key `bcc_content_report_filed` (default on, **in-app only**: no push variant, excluded from the email digest). To each administrator who may open the reports queue, when something is reported; never to the administrator who filed the report. A self-notification: `actor` is the recipient, and it names no member, no place and no reason. `external_id` is the reported thing (a post's or comment's activity id, or an announcement's id); `link` is `/admin/moderation`. One bell per reported thing until that administrator has read it; a report on it after that rings again. One member rings for at most ten things in 24 hours. This limits bells only: every report is stored and in the queue (`POST /me/reports`). Messages, verbatim:
+  - *"A post was reported. Open the reports queue to check it."*
+  - *"A comment was reported. Open the reports queue to check it."* (from the day comments can be reported)
+  - *"An announcement was reported. Open the reports queue to check it."*
 - `email_digest` defaults `false` (opt-in).
 - `push.enabled` is the master toggle. Defaults `false` until the user explicitly enables it (a browser permission prompt fires on enable; no silent dispatch).
 - `push.events.*` defaults are all-on per V2 Phase 1 §P1.C3 — anti-noise carries the load via debounce + 5-min aggregation in `PushDispatcher`. The push event taxonomy is intentionally narrower than the bell ("bell shows everything; push is 'you really need to know'"). Adding a new push event requires extending `NotificationPrefs::PUSH_TYPES` server-side and the corresponding subscriber wiring.
@@ -11147,6 +11152,14 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.NEXT — 2027-01-01 — additive — bell `bcc_content_report_filed`: administrators hear about a new report
+
+Ships with the bcc-trust PR of the same subject. No new route, field or error code.
+
+- **New bell `bcc_content_report_filed`** (Notification preferences, `GET /me/notifications`), in the app only, for the administrators who may open the reports queue. It opens the queue and names nobody. When it rings, and the three messages: see Notification preferences.
+- **One switch:** `bell.bcc_content_report_filed`, default on, in both answers of `/me/notification-prefs`.
+- **Clients:** add `bcc_content_report_filed` to the notification `type` union and the bell preferences list. An unknown type already renders its server-built `message` and `link`.
 
 ### v1.394 — 2027-01-01 — behaviour change — trending hashtags count only posts a signed-out visitor sees in the feeds
 
