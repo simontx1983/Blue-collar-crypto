@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.394 · 2027-01-01 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.395 · 2027-01-01 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -3682,7 +3682,7 @@ List of available Halls (PeepSo Groups in BCC clothing).
     the authenticated response out of a shared cache, but says nothing
     about an ANONYMOUS response already cached under the same URL being
     replayed to a signed-in viewer; `Vary` is what keys those apart.
-- **Errors:** `bcc_invalid_request` 400 (`kind`, `q`) · `bcc_rate_limited` 429 · `bcc_unavailable` **503** *(v1.NEXT)*: the Halls or their total could not be read (retryable, `private, no-store` for everyone).
+- **Errors:** `bcc_invalid_request` 400 (`kind`, `q`) · `bcc_rate_limited` 429 · `bcc_unavailable` **503** *(v1.395)*: the Halls or their total could not be read (retryable, `private, no-store` for everyone).
 - **Mapping:** `peepso-group` CPT posts filtered to Halls (`_bcc_group_kind = 'hall'` meta), JOINed with `peepso_group_members` for `member_count` and viewer membership; the viewer's primary pointer comes from `bcc_primary_hall_group_id` usermeta.
 
 **`card`** *(v1.NEXT, topic Halls 2b)*: the Hall's §3.2.4 community Card, from the same builder and inputs as a `GET /groups` item's `card`. It carries the viewer's join verdict (a failed read is `unavailable`), the 7-day activity, the kicker naming the Hall's kind, a chain Hall's `validators` stat, and `links.self` = `/communities/{slug}`. It is `null` for a Hall whose group context cannot be resolved, never a wrong card.
@@ -10291,7 +10291,7 @@ Every published Hall, chain and topic alike, filtered as `GET /halls` is. *(v1.2
 - **Query:** `page` (default 1), `page_size` (default 20, max 50), `kind` (`chain` | `topic`; anything else is `400 bcc_invalid_request`), `chain` (a chain slug), `q` (a name search, at most 100 characters, else `400`), *(v1.268)* `status` (`active`, the default, or `archived`; anything else is `400`, `reason` `invalid_value`, `field` `status`).
 - **`status=archived`:** the archived Halls by name, with the same `kind` / `chain` / `q` filters and pagination. A list that cannot be read whole is `503 bcc_unavailable`, never a shorter list.
 - **Response 200:** `{ "items": AdminHall[], "pagination": { "page", "page_size", "total", "total_pages" } }`. `total` uses the same filters as the rows.
-- **Errors:** `400 bcc_invalid_request`, `503 bcc_unavailable` when the Halls could not be read, *(v1.NEXT)* their names, the total and the `chain` filter included.
+- **Errors:** `400 bcc_invalid_request`, `503 bcc_unavailable` when the Halls could not be read, *(v1.395)* their names, the total and the `chain` filter included.
 - **Mapping:** `AdminHallsEndpoint::list` → `AdminHallsService::list` (the `GET /halls` reads, then `findManyByIds` + `HallRepository::kindFactsForHalls`; `status=archived` reads `HallRepository::archivedHallIds`). Every item's `archived` comes from a verified status read; when it cannot be read the answer is `503`, never a guessed `false`.
 
 #### `POST /bcc/v1/admin/halls`
@@ -11150,7 +11150,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-24 — behaviour change — a Halls list that could not be read answers 503
+### v1.395 — 2027-01-01 — behaviour change — a Halls list that could not be read answers 503
 
 Ships with bcc-trust #1126. No new route, field or error code.
 
