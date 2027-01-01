@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.391 · 2027-01-01 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.392 · 2027-01-01 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -3560,7 +3560,7 @@ Claims a validator or collection page with a wallet the member has **already lin
   - `bcc_rate_limited` **429**. *(v1.267, S2)* Also from a **Solana validator's owner-key read**, which has limits of its own on top of this route's: **5 per member and 20 per validator, per 10 minutes**. They apply only when the member has a wallet to check, and they refuse before any read. Same message as the route's own limit (`Too many claim attempts. Please wait.`). Nothing is read or written. *(v1.NEXT)* The member's limit counts every such attempt. The validator's limit counts **chain reads**: a settled owner-key answer is reused for up to a minute, and an attempt answered from it makes no read and is not counted against the validator.
   - `bcc_unavailable` **503 (new in v1.86)** — the claim could not be completed for a **server-side, transient** reason: an advisory-lock timeout (two submissions in quick succession), a failed write, or a database error. **Retryable** — a client may re-submit the same claim unchanged, and should offer that rather than suggesting the wallet is wrong.
     - **(v1.173, F-339)** with `error.data.reason: "verification_unavailable"` — a **Solana** collection whose creator could not be read this time (the on-chain provider failed, or answered something unreadable): `We couldn't verify this collection's creator on-chain right now. Try again in a few minutes.` **Retryable**, and never a statement about the wallet.
-    - **(v1.267, S2)** with the same `error.data.reason: "verification_unavailable"` — a **Solana validator** whose owner key could not be settled this time: the two chain endpoints failed, disagreed, or answered something that is not this validator's vote account. *(v1.NEXT)* The same answer when BCC has not yet stored the vote account's credit history, or can't confirm that it goes on. Message: `We couldn't check this validator's owner key on-chain right now. Try again in a few minutes.` **Retryable**. Nothing is decided or written, and it never says the wallet is wrong.
+    - **(v1.267, S2)** with the same `error.data.reason: "verification_unavailable"` — a **Solana validator** whose owner key could not be settled this time: the two chain endpoints failed, disagreed, or answered something that is not this validator's vote account. *(v1.392)* The same answer when BCC has not yet stored the vote account's credit history, or can't confirm that it goes on. Message: `We couldn't check this validator's owner key on-chain right now. Try again in a few minutes.` **Retryable**. Nothing is decided or written, and it never says the wallet is wrong.
     - Every other 503 cause carries no `reason`.
   - ⚠⚠ **Why the last two are a behaviour change and not just new documentation.** Both causes previously fell through to the **403** above, so a server fault and a missing entity both told a legitimate operator that *their wallet does not match the validator*. The plausible reaction to that message is to unlink a correct wallet or give up, and it left support with nothing to diagnose. A client that treats 403 as "wallet is wrong" MUST now distinguish these: 503 is retryable, 404 is not, and neither says anything about the wallet.
 - **Rate limit:** **10 per minute per member** (the `claim_entity` bucket). *(Corrected in v1.258: this listed 3/hour/user, 10/day/IP and 30 attempts/day/page, none of which the route enforces; see §7 decision 8.)*
@@ -11141,7 +11141,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
-### v1.NEXT — 2026-12-30 — changed behaviour, same shapes — a Solana validator is its vote account
+### v1.392 — 2027-01-01 — changed behaviour, same shapes — a Solana validator is its vote account
 
 Ships with bcc-trust. No new route, field, code or message.
 
