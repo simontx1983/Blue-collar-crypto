@@ -35,7 +35,7 @@ Role definitions: [ENGINEERING_TEAM.md](ENGINEERING_TEAM.md). Nobody merges, dep
 
 ## Where `main` is
 
-The API contract is at v1.397.
+Source tips, not deployment records. The API contract is at v1.397.
 
 | Repo | main tip |
 |---|---|
@@ -45,10 +45,8 @@ The API contract is at v1.397.
 | bcc-trust | `2ad1e615` |
 | bcc-frontend | `723eb4f5` |
 
-**All four are live since 1 January 2027**, so at this moment `main` is what people use. That can change with the next merge:
-
-- **Website:** a merge to `main` goes live at once.
-- **Plugins:** a merge reaches staging only. What is merged but not released yet is not recorded in this public repo. It is in the handoff notes; ask ops. The release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
+- **Website:** a merge to `main` goes live at once, so its `main` is what visitors see.
+- **Plugins:** a merge reaches staging only. **What is in production, and what is merged but not released yet, is deliberately not recorded in this public repo.** It is in the handoff notes; ask ops. The release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
 - **Nothing lands on a plugin's `main` without the coordinator's word.** Ops merges what the coordinator has named, and nothing else.
 - **Staging frontend:** the existing Vercel custom environment `staging`. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
 
@@ -65,11 +63,11 @@ The API contract is at v1.397.
 | `retire-worktree.py --open-pr` removes a folder whose PR is still open, if GitHub has exactly the same version | [CONVENTIONS.md](CONVENTIONS.md) §8 |
 | Claude Code is the only coding agent | R21 |
 
-**Approved once, not a standing rule (owner, 2027-01-01):** the release of 1 January also held High and Critical changes of several areas. The rule in the table (R20, R23) stays as it is.
+**Approved once, not a standing rule (owner, 2027-01-01):** the change joined on 1 January (below) also held High and Critical changes of several areas. The rule in the table (R20, R23) stays as it is.
 
-## The release of 1 January 2027
+## On `main` with v1.397
 
-The open pull requests were joined per area, tested together on staging and released on one day: bcc-core#289, bcc-search#75, bcc-trust#1312, the website FE#925 and the contract text umbrella#745 (v1.397). Each of them lists its members.
+The open pull requests were joined per area, tested together on staging and merged on 1 January 2027: bcc-core#289, bcc-search#75, bcc-trust#1312, the website FE#925 and the contract text umbrella#745. Each of them lists its members.
 
 **What is new for members:**
 
@@ -86,11 +84,11 @@ The open pull requests were joined per area, tested together on staging and rele
 
 ## Open pull requests
 
-**By group; GitHub has the full list:** `gh pr list -R simontx1983/<repo> -L 200`, and each PR's Handoff section for its state.
+**A selection by group; GitHub has the full list:** `gh pr list -R simontx1983/<repo> -L 200`, and each PR's Handoff section for its state.
 
 ### Already on `main`, still shown as open
 
-The release holds every commit of these. They stay open only because their base is another branch. **Don't build on them and don't merge them;** the coordinator has them closed once the owner has said yes. Their branches stay.
+`main` holds every commit of these. They stay open only because their base is another branch. **Don't build on them and don't merge them;** the coordinator has them closed once the owner has said yes. Their branches stay.
 
 | Repo | PRs |
 |---|---|
@@ -111,12 +109,11 @@ All of them wait until the coordinator names them to ops. "Off" means: built so 
 | Reports: a validator page's operator can be reported from the page; three more reasons | trust#1311, #1316, #1318 (one stack); FE#935 |
 | Sign-up: one box for "18 or older" and the Terms, and one question for earlier members, off | trust#1315; umbrella#744; FE#932, #933. Older versions: trust#913, #914; umbrella#435, #437; FE#440, #921 |
 | An end date for some stored data and for our own log files, off | core#292; trust#1317 |
-| A form to ask for a picture to be removed, off | core#293; trust#1319 |
 | More posts load only on a press of "Load more" | FE#931 |
 | The suspension notice says where to write if it is a mistake | FE#934 |
 | Copyright and privacy texts | umbrella#433, #436; FE#439 |
 | Checks and libraries | core#281, #290; FE#851, #927 |
-| Replaced by FE#923 and FE#920, which are live | FE#326, #330 |
+| Replaced by FE#923 and FE#920, which are on `main` | FE#326, #330 |
 
 ### Branches without a pull request
 
@@ -153,7 +150,7 @@ Older small items that nobody has checked again are in [the page as it stood on 
 
 ## Shipped 2026-12-24 → 2027-01-01 (merged to `main`)
 
-Source changes only; a selection, without the release of 1 January (above). The contract text of the combined candidate is umbrella#735.
+Source changes only; a selection, without the changes of v1.397 (above). For the plugins, merged does not mean live. The contract text of the combined candidate is umbrella#735.
 
 | Area | What | PRs |
 |---|---|---|

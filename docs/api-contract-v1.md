@@ -11509,7 +11509,7 @@ Ships with bcc-trust #1162, together with the entry "why the owner can't open a 
 - **A review is stored whole or not at all.** When its text can't be saved, `POST /posts` answers `bcc_unavailable` 503 and the grade isn't stored either.
 - **The minimum of points** stays 3. Staff can no longer change it in the admin area.
 - **Unchanged:** the badges and `status` values, who may dispute and vote, the quorum, and removing a review without an open dispute.
-- **Clients:** send `end_dispute=true` only after the member was told what it means. The website does this since 31 December 2026, before the plugin release. An older client shows a general error for the 409. `bcc-frontend/src/lib/api/types.ts` follows with it.
+- **Clients:** send `end_dispute=true` only after the member was told what it means. The website does this since 31 December 2026. An older client shows a general error for the 409. `bcc-frontend/src/lib/api/types.ts` follows with it.
 
 #### Additive — sitemap announcements section; lastmod (F-678)
 
