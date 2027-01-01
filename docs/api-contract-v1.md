@@ -11381,6 +11381,13 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 
 ## 10. Changelog
 
+### v1.NEXT — 2026-12-31 — changed behaviour, same shapes — a Solana validator's new address is taken over by itself
+
+Ships with bcc-trust. No new route, field, code or message.
+
+- **A Solana validator's page shows its new identity address** once two complete index runs have seen it and two services confirm that the vote account and its credit history go on. Staff confirm only what is not that clear. A new entry in the list under an address that another validator had before gets no page by itself. The page, its handle, owner and reviews stay.
+- **Clients:** nothing to do. An operator address can change under the same page, so never use it as a page's key.
+
 ### v1.399 — 2027-01-01 — additive + behaviour change — a NEAR validator that is listed but does no work reads `inactive`
 
 Ships with bcc-trust `feat/near-listed-without-work`.
