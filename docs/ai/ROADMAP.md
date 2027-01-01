@@ -30,8 +30,8 @@ Removed as finished: Topic Halls cards and archive, the Halls admin screen, card
 | Validator teams: management screens and delegated tools | [PLANNED] | Team routes (trust#990, #991) and the read-only and member screens (FE#581, #588) are merged. The earlier drafts (FE#395, #576; trust#992, #993, #995) were closed on 2026-12-29: a new build starts from today's `main` |
 | Validator self-send (memo) claim, end to end | [PLANNED] | Building blocks merged (core#183, #184; trust#874). Rulings in [DECISIONS.md](DECISIONS.md) W3–W5. The design doc lags the rulings, so confirm with the owner first |
 | Explained 72-hour locks for new owners | [PLANNED] | Tied to the self-send claim |
-| Reposts frontend | [IN PROGRESS: FE#326, draft] | The server parts are on `main` (trust#747, #1006, #1015); waits for the owner's go. The feed has changed since, so the screens are a new build |
-| My Groups home tab | [IN PROGRESS: FE#330, draft] | The server part is on `main` (`GET /feed?scope=groups`); waits for the owner's go. The feed has changed since, so the screen is a new build |
+| Reposts frontend | [IN PROGRESS: FE#326, draft] | The server parts are on `main` (trust#747, #1006, #1015); the owner said yes on 2027-01-01. The feed has changed since, so the screens are a new build, for the next release |
+| My Groups home tab | [IN PROGRESS: FE#330, draft] | The server part is on `main` (`GET /feed?scope=groups`); the owner said yes on 2027-01-01. The feed has changed since, so the screen is a new build, for the next release |
 | Mobile wallet connect, later stages | [IDEA] | "Open in wallet app" is merged (FE#401) |
 | Dependency updates | [IN PROGRESS] | Those that change CI need the owner's yes |
 

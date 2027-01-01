@@ -210,6 +210,12 @@ should point at exactly one source-of-truth class or method per concept.
   with graceful per-user fallback. Any endpoint hydrating N member
   summaries MUST route through this, never loop `getSummary` bare.
   ([app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Support/MemberSummaryPrefetcher.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Core/Support/MemberSummaryPrefetcher.php))
+- **The validator pages behind a whole public address** (operator address, on
+  Solana the vote account too) →
+  `BCC\Trust\Onchain\Repositories\ValidatorAddressRepository::pageIdsFor()`
+  ([ValidatorAddressRepository.php](../app/public/wp-content/plugins/bcc-trust/app/Domain/Onchain/Repositories/ValidatorAddressRepository.php)).
+  It reads the validator table and the page's mark only, never wallet links,
+  claims or members.
 - **List-hydration batch prefetch (page cards: validator / project /
   creator)** → `BCC\Trust\Core\Support\PageCardPrefetcher::primeFor($pageIds,
   $viewerId)` — same bundle/fallback contract as MemberSummaryPrefetcher;
@@ -402,8 +408,12 @@ only when the page resolves to exactly one verified operator; ambiguous
 and unclaimed pages fail closed. The profile is BCC-owned data and must
 not be stored in `wp_users.description` or PeepSo profile fields.
 
+Addresses an operator types (the fixed ones and their own links) are
+accepted or refused in one place, `OperatorLinkRules`; reuse it for any
+other link an operator may set.
+
 Canonical implementation: `OperatorProfileRepository`,
-`OperatorProfileEndpoint`, and `schema-operator-profiles.php` in the
+`OperatorProfileEndpoint`, `OperatorLinkRules`, and `schema-operator-profiles.php` in the
 bcc-trust Onchain domain. `PageCardPrefetcher` batches profile reads for
 directory cards; the single-card path uses the same repository resolver.
 
@@ -470,9 +480,9 @@ directory cards; the single-card path uses the same repository resolver.
     lock) and take it **before** it calls a door. Residual: PeepSo's own
     UI/AJAX doors do not take it; the headless frontend does not use
     them.
-  - **These four changes to a community itself share one lock**
-    (bcc-core #240, #241): `transferOwnership()`, `appointOwner()`,
-    `updatePlainGroup()` and `removeGroupCover()` run their checks AND
+  - **These five changes to a community itself share one lock**
+    (bcc-core #240, #241, #278): `transferOwnership()`, `appointOwner()`,
+    `releaseOwner()`, `updatePlainGroup()` and `removeGroupCover()` run their checks AND
     writes under the owner lock, `bcc_group_owner_{groupId}`
     (`PeepSoGroupWriter::withOwnerLock()`). **The order is fixed:** the
     owner lock first, then the per-person locks, lowest user id first. A
@@ -482,7 +492,16 @@ directory cards; the single-card path uses the same repository resolver.
     (edit, archive and restore a Hall) doesn't take it yet, and stores
     the whole post. A transfer or an appointment has the lock, but still
     moves `post_author` with `wp_update_post()`, which stores the whole
-    post too.
+    post too. A release writes that one field only.
+- **Who owns a validator page's delegator group** →
+  `DelegatorGroupOwnerAligner` (bcc-trust #1223), called by
+  `PageOwnershipAligner` only. The page's verified claims decide:
+  `PeepSoGroupWriter::releaseOwner()` takes the group from a former
+  operator (they stay an ordinary member, and the group stays without an
+  owner), `appointOwner()` gives it to the new one. Don't move the owner
+  of such a group anywhere else: staff appointments and transfers refuse
+  this kind. `releaseOwner()` doesn't check who is asking or why; the
+  caller decides first that this member no longer owns the group.
 - **Join requests and invitations** (closed / secret groups, F-272) →
   `PeepSoGroupWriter::requestJoin` / `cancelJoinRequest` /
   `approveJoinRequest` / `denyJoinRequest` / `invite` / `revokeInvite`
@@ -517,12 +536,17 @@ directory cards; the single-card path uses the same repository resolver.
   `PeepSoGroupWriter::setMemberRole` / `ban` / `liftBan`, and
   `updatePlainGroup` / `removeGroupCover` for the community itself.
   They return an array: `outcome` (`done` / `unchanged` / `refused` /
-  `conflict` / `unavailable`) and `reason`. They don't check who is
+  `conflict` / `unavailable` / `unconfirmed`) and `reason`. For the last two
+  doors `unavailable` means that nothing was written, and `unconfirmed` that
+  part or all of it may be stored. They don't check who is
   asking: the caller checks for a site administrator first
   ([DECISIONS.md](ai/DECISIONS.md) P29). They are for ordinary
   communities only: one with a kind (Hall, holder, delegator, system, or
   a kind they don't know) is `refused` with the reason `not_ordinary`,
-  and a kind that can't be read is `unavailable`.
+  and a kind that can't be read is `unavailable`. The last two doors also
+  refuse a **secret** community under the lock (`is_secret`); one whose
+  privacy can't be read is `unavailable`. `updatePlainGroup` returns
+  `privacy_from`, the privacy read under the lock: record that one.
   - **⚠ THE SAME EXCEPTION, EXTENDED (2026-12-23, bcc-core #240,
     #241):** role, ban and lift ban write `peepso_group_members` directly, through the
     same repository. The reason is the same: `member_modify()` and
@@ -535,7 +559,10 @@ directory cards; the single-card path uses the same repository resolver.
     membership, as PeepSo's own unban does. `transferOwnership()` and
     `appointOwner()` change the owner rows the same way
     (`promoteToOwner()`, `demoteOwner()`), each only from the state that
-    was checked.
+    was checked. So does `releaseOwner()` (bcc-core #278): the member's
+    owner and helper rows become ordinary ones unless the group's owner
+    field names another living account, and `clearOwnerField()` empties
+    that field (`post_author`) only while it names this member.
   - **Name and description** are written directly too, with one statement:
     `PeepSoGroupMembershipWriteRepository::updateGroupText()`. PeepSo's
     `PeepSoGroup::update()` uses `wp_update_post()`, which stores every
@@ -800,6 +827,8 @@ The platform is intentionally resilient — fail-closed throttles, fail-open cac
       aligner did not move a page's ownership: its page lock was busy, the
       claims could not be read, or the author is someone no claim names
       (reported, never overwritten). The page stays on the retry list.
+      The last two also count for the page's delegator group; its second
+      look, 20 groups per run, finds the group again.
     - `align_backlog_full` — that retry list reached its cap.
     - `deletion_revoke_failed` — an account deletion purged claims it could not
       revoke through the audited path.
@@ -882,7 +911,7 @@ The platform is intentionally resilient — fail-closed throttles, fail-open cac
   | bcc-search | `search` | bcc-search/bcc-search.php | `ft_index_installed` flag + `persistent_cache` prerequisite |
   | bcc-trust | `trust_engine` | `Plugin.php:1743` | `recalc_queue_depth`, `read_model_drift`, `read_model_coverage` |
   | bcc-trust | `cron_status` | `Plugin.php:1743` | per-canonical-cron `next_run_ts` + `in_seconds`. `null` means "not currently scheduled" — alarm signal that a hook fell out of the activation registry. Covers: `bcc_disputes_reconcile_orphans`, `bcc_gated_group_provision`, `bcc_gated_group_reconcile_sweep`, `bcc_nft_eth_indexer_tick`, `bcc_nft_enrichment_tick`, `bcc_helius_dedupe_sweep`, `bcc_trust_daily_graph_update`, `bcc_trust_process_recalculations`. |
-  | bcc-trust onchain | `solana_vote_accounts` | `SolanaVoteGate::contributeHealth` | Solana validators with an open case (waiting, suspected, held), how many could not be compared for more than 10 days, how many credit histories the last complete run could not read, and since when the brake is on. Numbers only |
+  | bcc-trust onchain | `solana_vote_accounts` | `SolanaVoteGate::contributeHealth` | Solana validators with an open case (waiting, suspected, held), how many could not be compared for more than 10 days, how many listed entries are held back under another validator's former address, how many credit histories the last complete run could not read, and since when the brake is on. Numbers only |
   | bcc-trust onchain | `nft_indexer` | `NftIndexerHealthSnapshot::contribute` | NFT indexer state, last successful run, breaker state |
 
   **Adding a new contributor**: `add_filter('bcc_system_health', function (array $health): array { $health['my_subsystem'] = [...]; return $health; })`. Add the subsystem's row to the table above when the contribution lands. Use a top-level key unique to your subsystem; nested blocks within a key are fine.
@@ -1096,17 +1125,29 @@ with a `send_id`, and a repeat gets the first answer. A new route that stores
 a member's text joins `SendOnce::ROUTES`; it does not get a mechanism of its
 own.
 
-**4. Retention belongs to `archiveBatch()`, not standalone DELETE.**
-The bcc_trust_activity / bcc_trust_audit_log table is bounded by
-`AuditLogRepository::archiveBatch(5000)` invoked from
-`UserLifecycleService::archiveActivity` inside
-`CronService::dailyCleanup` (line 74). **Do not add a standalone
-`AuditLogger::cleanOldLogs()` call to the cron path** — it will
-preempt the archive INSERT and the archive table will silently
-stay empty (see commit `eed5d4f`'s message for the historical
-regression). The retained method on `AuditLogger` exists for any
-future direct-purge caller; if you need one, audit your assumption
-first.
+**4. Retention has two steps, both in `CronService::dailyCleanup`.**
+- After 90 days a row moves from bcc_trust_activity to
+  bcc_trust_activity_archive:
+  `AuditLogRepository::archiveBatch(5000)`, through
+  `UserLifecycleService::archiveActivity`.
+- After 12 months (`BCC_TRUST_CLEANUP_ACTIVITY_MONTHS`), counted from
+  its own `created_at`, `AuditLogRepository::applyRetention()` deals
+  with it in both tables. Records of staff actions, page owners, votes
+  and disputes stay, with `ip_address` set to NULL. Every other row is
+  deleted for good. Bounded batches; `null` and an error line when a
+  statement failed. Where the Privacy page names this number, change
+  the two together.
+
+**A new audit action needs a decision: kept or deleted.** Staff actions
+start with `admin_` and are kept. Any other action goes either into
+`AuditLogRepository::KEPT_ACTIONS` or onto the list of deleted ones in
+`AuditLogRetentionListTest`, which fails until it is on one of them. An
+action on no list is deleted.
+
+**Never add a DELETE with a limit shorter than the archive's 90 days** —
+it would preempt the archive INSERT and the archive table would
+silently stay empty (see commit `eed5d4f`'s message for the historical
+regression).
 
 ### Observability hook
 
@@ -1177,7 +1218,7 @@ remaining trail.
   storage-guarantee gap. For a member's texts use `SendOnce::ROUTES`.
 - New rate-limit primitives. `BCC\Core\Security\Throttle::allow` is
   the canonical gate.
-- A standalone audit-log purge cron alongside `archiveBatch`.
+- A third audit-log purge beside `archiveBatch` and `applyRetention`.
 - Auditing every read path. Audit is for **state transitions**, not
   request volume.
 

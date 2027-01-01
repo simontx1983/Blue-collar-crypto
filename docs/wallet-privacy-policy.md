@@ -44,6 +44,12 @@ Also forbidden on any non-self surface:
 - a boolean "Wallet verified" badge or filter facet
 - chain-level or collection-level **aggregates** not attributable to one member
 - contract addresses (a contract is not a member wallet)
+- **finding a validator's page by its public address.** Typing the whole address,
+  as the network lists it, finds that validator's page. The answer is the same
+  whether or not the page is claimed, and linked wallets are never searched. This
+  allows the search only; it doesn't put the address on a card (#4). On Polkadot
+  and THORChain a validator's address is also its operator's wallet; the product
+  owner decided that the search covers every network
 - the user's **own** wallets, on their own account surface, sourced from the
   session-scoped `GET /me/wallets` — never from another member's profile payload
 

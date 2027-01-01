@@ -88,6 +88,7 @@ NFT collections are claimed the same way by their **creator**. Only validators a
 - **No signature at claim time.** The wallet must already be linked and verified. [HISTORICAL] Older docs and the glossary describe a signature in the claim; the contract was corrected in v1.258.
 - **Validator:** the member's verified wallet on the right chain must be the operator address. Delegators never match.
 - **Solana validator:** the wallet must hold the owner key of the stored vote account, and two services must show that account's credit history going on. What can't be confirmed is "try again", never "wrong wallet".
+- **A Solana validator's new identity address** is taken over by the index run when a second complete run shows it again, two services agree, and no other validator ever had that address. The page, owner and reviews stay. Everything else waits for staff (Chains, Validators), also a new entry under an address another validator had before: it is not added by itself. Former addresses are kept in `wp_bcc_onchain_former_addresses`.
 - **Collection:** the owner or creator matches; a holder is refused. A Solana creator is identified by its update authority.
 - **No proof possible:** a validator whose operator BCC cannot prove answers `not_claimable` *before* any wallet check, so nobody is told "wrong wallet" when no wallet could work.
 - **Concurrency and records:** a per-page advisory lock is held, `bcc_page_claimed` is emitted and an audit row is written. Uniqueness is backed by a DB constraint, and the runtime resolver returns UNCLAIMED, RESOLVED or AMBIGUOUS and fails closed.
@@ -99,13 +100,15 @@ NFT collections are claimed the same way by their **creator**. Only validators a
 - Disconnecting the wallet revokes the claims that depend on it.
 - The `bcc_claim_reverify_mode` option is either `report` (audit only) or `enforce`. With Solana claims, use `report`.
 - A renounced creator (zero address) keeps the badge.
+- A creator claim stays while any of the member's verified wallets on that chain owns the contract. On EVM it ends only when a second, independent source (`EvmOwnerSecondSource`) names the same other owner.
 
 ### Staff linking [VERIFIED]
 
 `ValidatorRelationshipService` lets staff link, revoke or cancel a page owner, with an evidence type (`website`, `keybase`, `manual`) and a **step-up code**.
 - **Rule D3:** staff may act only on a staff-approved owner. A wallet- or key-proven owner is locked against staff action.
 - **Public badge:** `owner_verification.kind` is `wallet`, `node_key` or `staff`. It never carries the method detail or a date.
-- **Page ownership:** moved after commit by `PageOwnershipAligner`.
+- **Page ownership:** moved after commit by `PageOwnershipAligner`. The page's delegator group follows (`DelegatorGroupOwnerAligner`); while nobody operates the page, the group stays without an owner.
+- **Claiming on hold:** when a project says publicly that a validator's key is no longer safe, staff can put wallet claiming with that key on hold (`ClaimHoldService`). It covers every page with the key, changes no owner, and needs a second person when the same administrator also links the owner.
 - **Admin UI:** validator admin screens under `fe:/admin/validators`.
 
 ### Self-send (memo) claim [PLANNED; building blocks VERIFIED]
@@ -132,7 +135,7 @@ A **member's** self-send proves access only: groups, badges and quests. Trust we
 ### Related operator features [VERIFIED]
 
 - Delegator groups (operator opt-in, with a minimum delegation).
-- The operator profile (`/me/operator-profile`).
+- The operator profile (`/me/operator-profile`): name, text, logo, website, X, Discord, Telegram, YouTube, and up to five links of the operator's own.
 - Validator messaging: a pre-claim queue plus operator DMs, behind the `bcc_validator_messaging_enabled` option (default off; see [`validator-messaging-rollout.md`](../validator-messaging-rollout.md)).
 - Announcements (below).
 - No vouch, back or report actions on **unclaimed** pages, and no review of a validator before its page is claimed.

@@ -719,6 +719,95 @@ function parse_create_columns(string $body, int $baseLine): array {
 }
 
 /**
+ * Columns an ALTER adds through the first parameter of the private method it
+ * stands in: `self::addDateColumn('seen_at')`. Every call has to name the
+ * column literally. Private and not in a trait: then no other file can call
+ * it with a name this one doesn't show, and this one calls no method by a name
+ * it puts together. It is the only parameter, and in the
+ * whole method it stands in a text or is handed to prepare(), nothing else:
+ * then it has the value of the call, in every round of a loop too. Otherwise
+ * the answer is null.
+ *
+ * @return list<string>|null|false false when the variable is no such
+ *                                 parameter, or a foreach binds it again
+ */
+function resolve_column_parameter(string $src, int $offset, string $var): array|null|false {
+    if (!preg_match_all(
+        '/\b((?:(?:private|protected|public|static|final)\s+)*)function\s+([a-z0-9_]+)\s*\(\s*(?:string\s+\$([a-z0-9_]+)\b(\s*\))?)?/i',
+        substr($src, 0, $offset),
+        $fm,
+        PREG_SET_ORDER | PREG_OFFSET_CAPTURE
+    )) {
+        return false;
+    }
+    $f = $fm[count($fm) - 1];
+    if (($f[3][0] ?? '') !== $var) {
+        return false;
+    }
+
+    // From the method's first brace to its last. Closed before the ALTER:
+    // the ALTER stands after the method, not in it.
+    $open = strpos($src, '{', (int) $f[3][1]);
+    if ($open === false || $open >= $offset) {
+        return false;
+    }
+    // PHP's own tokens: a brace in a text is no brace.
+    $start = '<?php ';
+    $end   = $open - strlen($start);
+    $depth = 0;
+    foreach (token_get_all($start . substr($src, $open)) as $token) {
+        [$id, $text] = is_array($token) ? $token : [$token, $token];
+        $end        += strlen($text);
+        $depth      += ['{' => 1, T_CURLY_OPEN => 1, T_DOLLAR_OPEN_CURLY_BRACES => 1, '}' => -1][$id] ?? 0;
+        if ($depth === 0 && $end > $open) {
+            break;
+        }
+    }
+    if ($end <= $offset) {
+        return false;
+    }
+    $body = substr($src, $open, $end - $open);
+
+    $v = '\$' . preg_quote($var, '/') . '\b';
+    if (preg_match('/\bas\s+(?:[^)]*=>\s*)?&?\s*' . $v . '/i', substr($src, $open, $offset - $open)) === 1) {
+        return false;
+    }
+    // Its only parameter: a table or a definition beside it would not be read.
+    if (($f[4][0] ?? '') === ''
+        || stripos($f[1][0], 'private') === false
+        || preg_match('/\btrait\s+[a-z0-9_]+\s*\{/i', $src) === 1
+        || preg_match('/\b(?:function|fn|extract|eval|include|include_once|require|require_once)\b|\$[${]/i', $body) === 1
+        || preg_match('/' . $v . '/', preg_replace(
+            ['/(->prepare\((?:[^()]|\([^()]*\))*?,)\s*' . $v . '\s*(?=[,)])/', '/\{' . $v . '\}/'],
+            ['$1', ''],
+            $body
+        ) ?? '$' . $var) === 1) {
+        return null;
+    }
+
+    // A method called by a name from a variable, or from a joined text, can be this one.
+    if (preg_match(
+        '/(?:\$\w+|(?:::|->)\s*\{(?:[^{}]|\{[^{}]*\})*\})\s*\('
+        . '|\[\s*(?:[\w\\\\]+::class|__CLASS__|\$\w+|new\b[^,\]]*)\s*,(?!\s*[\'"]\w+[\'"]\s*\])[^,\]]+\](?!\s*=)'
+        . '|::(?:[\'"]|\{?\$\w+\}?[\'"])'
+        . '|\b(?:call_user_func(?:_array)?|Reflection(?:Class|Method|Object)|get_class_methods|eval)\b/i',
+        $src
+    ) === 1) {
+        return null;
+    }
+
+    $name  = preg_quote($f[2][0], '/');
+    $calls = preg_match_all('/(?:self::|static::|\$this->)' . $name . '\s*\(/i', $src);
+    $named = preg_match_all('/(?:self::|static::|\$this->)' . $name . '\s*\(\s*([\'"])([a-z_][a-z0-9_]*)\1\s*\)/i', $src, $cm);
+    // The name anywhere else, such as in [self::class, 'name'], is a call this can't read.
+    $seen = preg_match_all('/\b' . $name . '\b/i', $src);
+
+    return $named > 0 && $named === $calls && $seen === $calls + 1
+        ? array_values(array_unique(array_map('strtolower', $cm[2])))
+        : null;
+}
+
+/**
  * Columns a variable in an ALTER resolves to, through the nearest preceding
  * `foreach (X as $k => $v)` that binds it. Null = unresolvable.
  *
@@ -852,7 +941,7 @@ function scan_declared_columns_in_file(string $file, array $symbols, array $func
             $adds = [];
             $unresolved = false;
             // ADD [COLUMN] <literal> <type>
-            if (preg_match_all('/\bADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?!' . $kw . ')`?([a-z_][a-z0-9_]*)`?\s+[a-z]/i', $clause, $m)) {
+            if (preg_match_all('/\bADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?!' . $kw . ')`?([a-z_][a-z0-9_]*)`?\s+[a-z{$]/i', $clause, $m)) {
                 foreach ($m[1] as $col) {
                     $adds[] = strtolower($col);
                 }
@@ -860,16 +949,25 @@ function scan_declared_columns_in_file(string $file, array $symbols, array $func
             // ADD [COLUMN] {$var} …, and a whole-clause variable
             // (`ALTER TABLE {$t} {$clause}`) — each resolved through its foreach.
             $varAdds = [];
-            if (preg_match_all('/\bADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?\{?\$([a-z0-9_]+)\}?/i', $clause, $vm)) {
-                foreach ($vm[1] as $var) {
-                    $varAdds[] = [$var, false];
+            if (preg_match_all('/\bADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(\(|[^\s$]*\$\S*)/i', $clause, $vm)) {
+                foreach ($vm[1] as $name) {
+                    if (preg_match('/^(?:\$([a-z0-9_]+)|\{\$([a-z0-9_]+)\})$/i', $name, $nm) === 1) {
+                        $varAdds[] = [$nm[2] ?? $nm[1], false];
+                    } else {
+                        $unresolved = true; // `{$var}_at` is not the name the variable holds; `(` is a list.
+                    }
                 }
             }
             if (preg_match('/^\s*\{?\$([a-z0-9_]+)\}?\s*$/i', $clause, $wm)) {
                 $varAdds[] = [$wm[1], true];
             }
             foreach ($varAdds as [$var, $isClause]) {
-                $cols = resolve_column_variable($src, $offset, $var, $isClause, $funcArrays);
+                // The parameter first: a foreach of an earlier function may
+                // bind a variable of the same name.
+                $cols = $isClause ? false : resolve_column_parameter($src, $offset, $var);
+                if ($cols === false) {
+                    $cols = resolve_column_variable($src, $offset, $var, $isClause, $funcArrays);
+                }
                 if ($cols === null) {
                     $unresolved = true;
                 } else {
