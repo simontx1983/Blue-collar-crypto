@@ -87,6 +87,7 @@ NFT collections are claimed the same way by their **creator**. Only validators a
 `POST /bcc/v1/pages/:id/claim` with `{entity_type, entity_id}`, routed through `trust:app/Domain/Onchain/Services/ClaimService.php`.
 - **No signature at claim time.** The wallet must already be linked and verified. [HISTORICAL] Older docs and the glossary describe a signature in the claim; the contract was corrected in v1.258.
 - **Validator:** the member's verified wallet on the right chain must be the operator address. Delegators never match.
+- **Solana validator:** the wallet must hold the owner key of the stored vote account, and two services must show that account's credit history going on. What can't be confirmed is "try again", never "wrong wallet".
 - **Collection:** the owner or creator matches; a holder is refused. A Solana creator is identified by its update authority.
 - **No proof possible:** a validator whose operator BCC cannot prove answers `not_claimable` *before* any wallet check, so nobody is told "wrong wallet" when no wallet could work.
 - **Concurrency and records:** a per-page advisory lock is held, `bcc_page_claimed` is emitted and an audit row is written. Uniqueness is backed by a DB constraint, and the runtime resolver returns UNCLAIMED, RESOLVED or AMBIGUOUS and fails closed.
@@ -96,7 +97,7 @@ NFT collections are claimed the same way by their **creator**. Only validators a
 `ClaimReverifySweepService` runs weekly with three outcomes: **KEEP**, **REVOKE** (a closed list of definite reasons only) or **UNKNOWN** (never revokes; retried next week).
 - A jailed, inactive or out-of-set validator is **kept**.
 - Disconnecting the wallet revokes the claims that depend on it.
-- The `bcc_claim_reverify_mode` option is either `report` (audit only) or `enforce`.
+- The `bcc_claim_reverify_mode` option is either `report` (audit only) or `enforce`. With Solana claims, use `report`.
 - A renounced creator (zero address) keeps the badge.
 
 ### Staff linking [VERIFIED]
