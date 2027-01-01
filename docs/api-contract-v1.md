@@ -4364,8 +4364,8 @@ Cross-kind discovery list, ordered by activity *(v1.269, F-631; bcc-trust #969)*
 
 **Who owns it (v1.NEXT).** The group follows the page: its owner is the page's one verified operator, as the claims say it now. When the page's operator changes or ends, a background job brings the group in line, normally within a few minutes.
 - **Nobody operates the page:** the former owner stays in the group as an ordinary member, and nobody owns it. The group stays, open or closed as it was, with its name, posts, members and minimum. No member is removed for it, and joining and the checks below go on.
-- **A new operator is verified:** they become the owner, without needing a delegation, and get the bell `bcc_community_owner_appointed`. A ban in the group is not lifted and a suspended account gets nothing: the group then waits without an owner.
-- **The claims name two operators, or can't be read:** nothing changes.
+- **A new operator is verified:** they become the owner, without needing a delegation, and get the bell `bcc_community_owner_appointed`. That holds for one who could only read in the group too (`member_readonly`): they become its full owner. A ban in the group is not lifted and a suspended account gets nothing: the group then waits without an owner. An owner who is suspended later keeps the group.
+- **The claims name two operators, or can't be read:** nothing changes. The same when the group itself has two owners: staff correct that by hand.
 - **Clients:** a delegator group without an owner is normal. For the minimum, go by the page's operator (`can_edit_min_stake`), never by the group's owner.
 
 Shape mirrors §4.7.1 exactly, with a `validator_stats` block replacing `collection`. `verification` and `activity` are the §4.7.1 shared blocks verbatim.
