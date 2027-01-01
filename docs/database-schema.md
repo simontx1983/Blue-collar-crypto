@@ -307,7 +307,7 @@ Per-(voter,page,category) trust vote with weight + vesting lifecycle.
 - weight_corrected_at · datetime · YES · K
 - reason · varchar(100) · YES
 - explanation · text · YES
-- status · tinyint · NO — `0` retracted by the voter (re-casting restores the row; purged after `BCC_TRUST_CLEANUP_VOTES` days) · `1` active (the only value any score, feed or count reads) · `2` removed by accepted dispute (re-vote blocked; never purged by the cleanup sweep) · `3` removed by moderation — admin clear, ring invalidation, account deletion (re-vote blocked; restorable via `VoteRemovalService::restoreModeratedVotes()` for `MODERATION_RESTORE_WINDOW_DAYS` = 90 days, then purged). Constants on `VoteRepository::STATUS_*`. Bulk removal only ever moves `1 → 3` (bcc-trust #428)
+- status · tinyint · NO — `0` retracted by the voter (re-casting restores the row; purged after `BCC_TRUST_CLEANUP_VOTES` days) · `1` active (the only value any score, feed or count reads) · `2` removed by accepted dispute (no new downvote on this page after a decision by BCC staff; an upvote is possible; never purged by the cleanup sweep) · `3` removed by moderation — admin clear, ring invalidation, account deletion (re-vote blocked; restorable via `VoteRemovalService::restoreModeratedVotes()` for `MODERATION_RESTORE_WINDOW_DAYS` = 90 days, then purged; a downvote that BCC staff found unfair in a dispute is not restored). Constants on `VoteRepository::STATUS_*`. Bulk removal only ever moves `1 → 3` (bcc-trust #428)
 - ip_address · varbinary(16) · YES · K
 - created_at · datetime · NO · K
 - updated_at · datetime · NO
@@ -1118,6 +1118,7 @@ releases only claims that were never settled.
 - active_vote_lock · bigint unsigned · YES · UQ (STORED GENERATED)
 - resolution_enqueued_at · datetime · YES
 - awaiting_staff_at · datetime · YES (since when the dispute waits for staff)
+- review_deleted_at · datetime · YES (when the writer deleted the review while the dispute was open, UTC; their 30 days without a new review of this page or member count from here. Emptied when the writer's account is deleted)
 - Indexes: PRIMARY (id) [uq]; uq_active_vote (active_vote_lock) [uq]; idx_vote; idx_page; idx_reporter; idx_reporter_created; idx_status; idx_status_created; idx_adjudication; idx_reconcile (status,adjudication_status,resolved_at)
 
 #### wp_bcc_dispute_decisions
