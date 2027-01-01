@@ -24,7 +24,7 @@ Path prefixes: `core:`, `trust:` and `search:` mean the plugin repos; `fe:` mean
 - **Password rules:** at least 8 characters everywhere, and breached passwords are refused.
 - **Captcha:** a Turnstile step-up appears only after repeated failures. It is configuration-driven and off until keys exist.
 - **Account changes:** changing email, changing password or deleting the account needs the current password **or** a wallet signature bound to that purpose.
-- **Suspended members** can sign in **read-only**. The only change they may make is their password.
+- **Suspended members** can sign in **read-only**. They may still change their password, who can see their profile and who can message them. They can read their own wallets, whether X and GitHub are connected, and their security activity. They can't post, comment, write messages or change any text or picture.
 
 Contract: §1 (auth), §4.1 (wallet auth), §4.24 (wallets and recovery).
 
@@ -87,6 +87,7 @@ NFT collections are claimed the same way by their **creator**. Only validators a
 `POST /bcc/v1/pages/:id/claim` with `{entity_type, entity_id}`, routed through `trust:app/Domain/Onchain/Services/ClaimService.php`.
 - **No signature at claim time.** The wallet must already be linked and verified. [HISTORICAL] Older docs and the glossary describe a signature in the claim; the contract was corrected in v1.258.
 - **Validator:** the member's verified wallet on the right chain must be the operator address. Delegators never match.
+- **Solana validator:** the wallet must hold the owner key of the stored vote account, and two services must show that account's credit history going on. What can't be confirmed is "try again", never "wrong wallet".
 - **Collection:** the owner or creator matches; a holder is refused. A Solana creator is identified by its update authority.
 - **No proof possible:** a validator whose operator BCC cannot prove answers `not_claimable` *before* any wallet check, so nobody is told "wrong wallet" when no wallet could work.
 - **Concurrency and records:** a per-page advisory lock is held, `bcc_page_claimed` is emitted and an audit row is written. Uniqueness is backed by a DB constraint, and the runtime resolver returns UNCLAIMED, RESOLVED or AMBIGUOUS and fails closed.
@@ -96,7 +97,7 @@ NFT collections are claimed the same way by their **creator**. Only validators a
 `ClaimReverifySweepService` runs weekly with three outcomes: **KEEP**, **REVOKE** (a closed list of definite reasons only) or **UNKNOWN** (never revokes; retried next week).
 - A jailed, inactive or out-of-set validator is **kept**.
 - Disconnecting the wallet revokes the claims that depend on it.
-- The `bcc_claim_reverify_mode` option is either `report` (audit only) or `enforce`.
+- The `bcc_claim_reverify_mode` option is either `report` (audit only) or `enforce`. With Solana claims, use `report`.
 - A renounced creator (zero address) keeps the badge.
 
 ### Staff linking [VERIFIED]
@@ -134,7 +135,7 @@ A **member's** self-send proves access only: groups, badges and quests. Trust we
 - The operator profile (`/me/operator-profile`).
 - Validator messaging: a pre-claim queue plus operator DMs, behind the `bcc_validator_messaging_enabled` option (default off; see [`validator-messaging-rollout.md`](../validator-messaging-rollout.md)).
 - Announcements (below).
-- No vouch, back or report actions on **unclaimed** pages.
+- No vouch, back or report actions on **unclaimed** pages, and no review of a validator before its page is claimed.
 
 ## Trust and reputation
 
@@ -152,7 +153,7 @@ Formulas live in code and docs; point to them, don't re-derive them.
 **Votes.**
 - Only Trusted and Elite members can downvote.
 - Contribution alone cannot reach Trusted.
-- Vote weight matures with account age.
+- Vote weight matures with account age, and so does what a vouch or a back adds (90 days, the same curve).
 
 **Attestations** [VERIFIED; contract §4.20]:
 
@@ -164,6 +165,7 @@ Formulas live in code and docs; point to them, don't re-derive them.
 
 - `endorse` is legacy wire naming for vouch [HISTORICAL table dropped].
 - Caution and Risky members cannot attest.
+- While a giver is suspended or banned, their vouches and backs don't count for the score or for Elite. Their reviews do.
 - [DISCREPANCY] §4.20's "not yet shipped" banner is stale: `MeAttestationsEndpoint` and `EntityAttestationsEndpoint` exist.
 
 **Anti-inflation** (constitution §J.4):
@@ -242,7 +244,7 @@ Formulas live in code and docs; point to them, don't re-derive them.
 - No cadence-pressure copy ([PROJECT.md](PROJECT.md)).
 - `@mention` fans out through the same dispatcher.
 
-**Watching.** `/me/watching*` is a rename of PeepSo follow. The old Pull/Binder vocabulary is removed [HISTORICAL].
+**Watching.** Watching a member is a PeepSo follow; watching a page is only the page (`bcc_page_follows`) and follows nobody. Both are in `/me/watching*`. The old Pull/Binder vocabulary is removed [HISTORICAL].
 
 ## Communities, groups and Halls [VERIFIED; contract §4.7, §4.34]
 
@@ -360,6 +362,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) §3.9 for the two-surface rule.
 
 **Moderation tools:**
 - content reports (`/me/reports`, `/report-user`);
+- feedback from members (`/me/feedback`; wp-admin, BCC Moderation → Feedback; mailed to the address set on that page);
 - auto-hide with a notice;
 - "Undo last override";
 - announcement takedowns;

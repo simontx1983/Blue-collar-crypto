@@ -1,6 +1,6 @@
 # Current state
 
-**Snapshot: 2026-12-22, about 05:30 UTC** (coordination, repo tips, work in flight and dated checks; the rest dates from 18 December). The Articles lines: 2026-12-22, about 21:30 UTC. Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
+**Snapshot: 2027-01-01, about 03:00 UTC.** Update this page whenever a workstream starts, finishes or changes hands, and change the date when you do.
 
 **Feature pause (owner, 2026-12-17):** until 14 February 2027 only fixes, safety work and one alert feature, "Tell me when my validator changes". Two exceptions (owner): the Articles page (2026-12-22, [DECISIONS.md](DECISIONS.md) P26), and the staff tools in the app (2026-12-23, A20, P29, P30).
 
@@ -8,193 +8,192 @@
 
 1. Read [README](README.md), [HANDOFF](HANDOFF.md) and [CONVENTIONS](CONVENTIONS.md), then this page.
 2. One review per change; a second only for sign-in, wallets, money, private member data or security ([DECISIONS.md](DECISIONS.md) R18).
-3. Ask the owner or the ops role for release status and holds. This page never says what is in production.
-4. One pass per page: scan the whole page, list every fix, then one PR.
-5. Delete your own finished worktrees with `scripts/agent/retire-worktree.py` (a dry run, then `--apply`).
+3. Read "Rules that changed this week" below, then [`merge-gate`](../../.claude/skills/merge-gate/SKILL.md) if you merge.
+4. Finish before you start: many pull requests are open, and most of them are reviewed and only wait for their turn. Take new work only when the coordinator gives it to you.
+5. One pass per page: scan the whole page, list every fix, then one PR.
+6. Delete your own finished worktrees with `scripts/agent/retire-worktree.py` (a dry run, then `--apply`).
+7. The private notes are in the gitignored handoffs folder (`.claude/handoffs/`), on one PC only. They hold the exact order of the line, each agent's list of what is left, and what this page leaves out.
 
 ## Who coordinates
 
-The team that wrote the first 18 December snapshot has finished its work. Its coordinator, "main agent 3", closes after the Explore and Communities change (FE#658). The open PRs from earlier work are listed below.
+One coordinator ("Leader agent", Claude Code) holds every open workstream until the handoff: site speed, security, plugin releases, Articles, disputes and the platform audit. The current coordinator stays until the handoff is done. The project owner names the next one. After that, record a change of hands here ([HANDOFF.md](HANDOFF.md) "Roles").
 
-Site speed (fewer server calls, capacity), security, plugin releases and the platform engineering audit: coordinated by "Leader agent" (Claude Code, Anthropic), from 22 December, taking over from main agent 5.
+| Job | Does |
+|---|---|
+| Leader (coordinator) | file claims, order of the line, names each PR to ops, one question at a time to the owner |
+| Ops | the only one who merges; contract numbers, staging log, releases |
+| Review agent | independent reviews, risk classes |
+| Security reviewer | the second review where one is owed; never the author |
+| Code quality | the order of the waiting work, the combined candidate, the joined contract text, the weekly efficiency report |
+| Frontend | the website's pull requests and their order |
+| Server and wallet builders | plugin pull requests in their own area, with their contract entries |
+| QA | the walk on staging before a release, tries by hand |
+| Errors and CI | Sentry, test runs, the test machines |
+| Validator and NFT texts | introductions and staking guides, each fact-checked before it goes live |
 
-Any other workstream has no coordinator. New sessions coordinate fresh from these docs, and whoever takes a workstream records it here ([HANDOFF.md](HANDOFF.md) "Roles").
+Role definitions: [ENGINEERING_TEAM.md](ENGINEERING_TEAM.md). Nobody merges, deploys or approves for somebody else.
 
 ## Where `main` is
 
-Source tips, not deployment records. The API contract is at v1.311.
+Source tips, not deployment records. The API contract is at v1.391.
 
 | Repo | main tip |
 |---|---|
-| umbrella | `b3e4f2e5` |
-| bcc-core | `5b0c4c29` |
-| bcc-search | `97d8dca9` |
-| bcc-trust | `ce2a38fb` |
-| bcc-frontend | `206ac7a8` |
+| umbrella | `3cf1d185`, before this page |
+| bcc-core | `8cf63cde` |
+| bcc-search | `12d8f954` |
+| bcc-trust | `85b3f5bf` |
+| bcc-frontend | `f0cb38fd` |
 
-**What is deployed to production for the plugins, and what the next release contains, is deliberately not recorded in this public repo.** Security and hardening work is not listed here either. The maintainers track both privately; ask the project owner or the ops role. The general release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
+- **Website:** a merge to `main` goes live at once, so its `main` is what visitors see.
+- **Plugins:** a merge reaches staging only. **What is in production, and what is merged but not released yet, is deliberately not recorded in this public repo.** It is in the handoff notes; ask ops. The release procedure is in [DEPLOYMENT.md](DEPLOYMENT.md).
+- **Staging frontend:** the existing Vercel custom environment `staging`. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
 
-**Staging frontend:** the frontend's staging target is the existing Vercel custom environment `staging`. No automatic Git branch mapping is confirmed; verify the pinned deployment SHA and hostname mapping before testing.
+## Rules that changed this week
 
-**Staging:** see the local private notes (`.claude/handoffs/readiness-assessment-2026-12-17/`, not in the repo).
+| Rule | Where |
+|---|---|
+| Every PR has a risk class (Low, Moderate, High, Critical). Finished PRs of one subject and one class go in together as a group of unchanged, approved heads. Critical ones go alone | [`merge-gate`](../../.claude/skills/merge-gate/SKILL.md); [DECISIONS.md](DECISIONS.md) R20 |
+| All waiting plugin PRs are tried together on the newest `main` once a day | the same |
+| No wait after each plugin landing on staging, before launch. Ops reads the staging log once per batch, and always before a production release. Critical PRs keep their full wait before and after | R22 |
+| A bcc-core pull request also runs the tests of bcc-trust and bcc-search | [ci-topology.md](../ci-topology.md) |
+| bcc-trust's `main` doesn't repeat a run on the same inputs | [DEPLOYMENT.md](DEPLOYMENT.md) |
+| The review check asks for a second reviewer by itself when a PR touches a risky path, in every repo | [HANDOFF.md](HANDOFF.md) "Review format" |
+| `retire-worktree.py --open-pr` removes a folder whose PR is still open, if GitHub has exactly the same version | [CONVENTIONS.md](CONVENTIONS.md) §8 |
+| Claude Code is the only coding agent | R21 |
 
-## In flight
+**Approved once, not a standing rule (owner, 2026-12-31):** one combined release candidate across areas. It was used on 1 January 2027. Whether it becomes the usual way is a separate question to the owner.
 
-- Site speed (fewer server calls, capacity) and security: Leader agent's workstream (see "Who coordinates"). Ask it which files its agents hold before you start nearby work.
-- Platform engineering audit, read-only, across all five repos. Roles and rules: [ENGINEERING_TEAM.md](ENGINEERING_TEAM.md). Findings are kept privately; fixes arrive as ordinary PRs.
-- Articles: one page for all members' articles, a readable article page, and Blogs renamed to Articles ([DECISIONS.md](DECISIONS.md) P25 to P28, S13, S14). Coordinated by Leader agent.
-  - Merged: core#232 (a feed of one kind of post), trust#1062, trust#1071 and umbrella#595 (the list route and its contract).
-  - Open: trust#1066 with umbrella#593 (an article's full text on its own page), then FE#677 and FE#679, which wait for the plugin release and the owner's go.
-  - After that: the daily limit, picture upload and the sitemap. Category and chain filters are a later build.
+## The order of the plugin line
 
-## Decided on 18 December (owner)
+bcc-core, bcc-trust and bcc-search land one at a time, a group counting as one. Core goes first when a release holds both.
 
-- Photo files are removed at delete time (the owner chose "right away"). This covers a photo post, a comment photo, an account, a page image and a blog cover. It also adds `wp bcc-core clean-orphans`, which by default only counts and deletes only with `--apply`. Done: core#227, trust#1045. `clean-orphans` finds the members' folder when run from the command line: core#228.
-- Explore holds every group BCC creates, and Communities every group members create. Explore's tabs, in order: Chain Halls (first, the page Explore opens on), Validators (now `/explore/validators`), Validators Communities (delegator groups), Projects, and NFT Collections (views Collections and Groups, the NFT holder groups). On phones the tabs are one menu button that shows the current tab. Communities lists member-made groups, and its "My communities" tab lists every group the member has joined (secret groups excepted, by contract). Old links forward to the new places. Done: FE#658.
-- Project and creator card backs show REPUTATION and OWNER rows. Done: FE#656.
-- Chains are shown by their proper names. Done: FE#656, #657.
-- Card flip fixes. Done: FE#652, #654, #655.
-- The "Confirm your email" card in Settings. Done: FE#653.
-- Test projects: done.
-- Faster trust CI (splitting the jobs) was declined. Don't propose it again unless the owner raises it.
-- Releases start when the owner is ready. Ops does all its checks, then asks him "ready to click?" before each dispatch (core, search, trust). The backup stays a full one, and his Approve click and every other step stay as they are. The rule is in [DEPLOYMENT.md](DEPLOYMENT.md) "Release checklist".
-
-## Waiting on the owner
-
-Each needs the owner's own yes.
-
-- His Figma drawing of the phone bottom bar and of the member card backs. That work is on hold until then.
-- The Polkadot key steps (local `.claude/handoffs/release-2026-12-18/POLKADOT-KEY-STEPS.md`).
-- FE#486 (post view counts).
-- The rest of the readiness assessment list (local `.claude/handoffs/readiness-assessment-2026-12-17/`).
-
-## For the new team
-
-- **Site speed and server calls.** Coordinated by Leader agent (see "Who coordinates"). Earlier notes are in the local private folder `.claude/handoffs/readiness-assessment-2026-12-17/`.
-- **After the Explore change (FE#658):**
-  - Group pages stay at `/communities/<slug>`, so the site nav marks Communities on every BCC group's page (Halls, NFT holder and delegator groups), while its back link names the Explore list.
-  - The old `/communities?tab=…` redirects are temporary (307). Make them permanent (308) once the layout settles.
-  - The Communities lede ("Communities started by members around shared interests.") also sits above "My communities", which now lists BCC groups too. The wording is the owner's call.
-  - Some comments and test mocks still call the validator list `/explore` or say "Communities ▸ Halls".
-  - bcc-trust's Halls link (`CardUrlMap::HALLS_LIST_URL`) still goes through the old `/communities?tab=halls` redirect; it could point straight at `/explore`.
-  - "My communities" never lists secret groups (by contract), so a member who is only in secret groups reads "You haven't joined anything yet."
-- **More project facts** (website, chain, category, start date, and a form for the owner) need backend work.
-- **Halls:** the server should send a chain label in Hall and group payloads.
-- **NFT card backs:** the server doesn't send the Holders and Supply figures.
-- **Group card fronts** show "—" for Posts (7d) and Active.
-- **Small frontend follow-ups:**
-  - Confirm-email card: a test for a wrong code then a right one; a fence while a send is in flight; a sentence for one unmapped error (it needs the owner's wording); reuse of the session-lost notice; the stale session address.
-  - A test that Bitcoin isn't in the community chain catalog.
-  - The Hall tile's fallback uppercases names.
-  - Firefox shows a one-frame flash when a card flip reverses.
-- **Older list:**
-  - Solana pages owned by a program should not be claimable.
-  - The "Access denied" wording.
-  - Outdated comments (see "Known doc drift" below).
-  - A member who mistyped their email and has no wallet can't correct it.
-  - Dependency warnings on bcc-frontend.
-  - Drop the frontend's description decodes that the plain-text API change (trust#1041) made unneeded. Ask ops first whether it is live.
-  - Creator pages are built to show floor price and volume, against "Never about price" ([DECISIONS.md](DECISIONS.md) P1). None are live.
-
-## Dated checks
-
-- **20 December, after 20:30 UTC:** the day-3 check (local `.claude/handoffs/release-2026-12-17/DAY-3-CHECK.md`). It needs the owner's yes for server access.
-- **12 January 2027:** after the Cronos upgrade, re-check the words on `/staking/cronos-pos`.
-
-The uptime check due on 18 December is done and healthy: most active Cosmos-type validators show uptime again. The NEAR staking page check (FE#640) on 18 December is done too: most NEAR validator pages show a commission, the sampled figures match each validator's own record, and the live texts match the approved ones.
-
-## Shipped 2026-12-17 → 12-18 (merged to `main`)
-
-Source changes only; feature work, not hardening.
-
-| Area | What | PRs |
+| Step | What | State |
 |---|---|---|
-| GitHub sign-in | Sign in and sign up with GitHub; a notice email when a sign-in method is added, and its outcome logged | trust#1036, #1043; core#222; FE#644; umbrella#570 |
-| Photos | Uploaded photos, avatars and covers are stored upright, without embedded metadata or location; `wp bcc-core clean-images` for pictures stored before; phone photos are shrunk in the browser; picture files are removed when their photo, comment, account, page image or blog cover is deleted; `wp bcc-core clean-orphans` for files left before | core#223, #225–#228; trust#1040, #1045; FE#646 |
-| Email confirmation | The API says whether a member's email is confirmed; the welcome mail goes only to a new sign-up; the "Confirm your email" card; a code box after an X sign-up | trust#1042, #1044; FE#648, #653; umbrella#573 |
-| Plain text | Member-typed text leaves the API, and the mail greeting, as typed | trust#1041, #1043; umbrella#572, #574 |
-| Validators | Explore lists validators active on their network first; a stopped network has no self-stake for the floor or sort, and its claim is refused | trust#1035, #1038; umbrella#569, #571 |
-| Cards | Readable on a phone; a blank validator back says so; flip fixes; project and creator backs gain REPUTATION and OWNER rows; every Hall chain has its proper name | FE#643, #652, #654–#657 |
-| Website | Solana and NEAR staking pages; one pass over the validator page; site tidy (one corner rule, buttons, chips, rows, dark state boxes); onboarding starts with two cards | FE#640, #645–#647, #649–#651 |
-| Deploys | A deploy whose connection never opens tries again on a fresh runner; the runbook says how to read such a run | core#224; search#62; trust#1039; umbrella#575 |
+| 1 | The combined candidate: 38 approved PRs, as core#288, trust#1295 and search#74, with the joined contract text umbrella#735 | merged on 1 January |
+| 2 | trust#1296 (the unit tests run in four parts), alone | approved; needs the newest `main`, a fresh run and a short look at the difference |
+| 3 | trust#1281 with umbrella#729 (a Solana validator is recognised by its vote account), alone and with a release of its own | approved; FE#895, which had to go first, is live |
+| 4 | trust#1294 (the same bonus written twice counts as written), alone | approved; needs the newest `main` and a fresh run |
+| 5 | A second group: the communities and Halls row, then what is left of the smaller groups | needs the owner's word, or goes in groups by area |
+| 6 | The PRs that need the newest `main` merged in after step 5 | see the table below |
+| 7 | Critical PRs, one by one | each with the owner's yes |
+| 8 | The disputes, in one landing and one release | the website's warning, FE#905, had to be live two days before; it went live on 31 December |
 
-## Shipped 2026-12-15 → 12-17 (merged to `main`)
-
-Source changes only; feature work, not hardening.
-
-| Area | What | PRs |
-|---|---|---|
-| Validator figures | Each chain's own signing window; Solana sends none; the site dropped the old uptime figure | trust#1013, #1018; FE#605; umbrella#552, #557 |
-| Validator figures | Honest status and rank: "Locked out", delisted validators stop reading active, no rank for inactive ones, every due validator gets read | trust#1017, #1022, #1024–#1026, #1028; FE#616, #622, #625; umbrella#556, #560 |
-| NEAR and Solana | NEAR commissions and a new public RPC server; Solana published names and logos, with a staff take-down | trust#1020, #1030, #1031, #1034; umbrella#564 |
-| Stopped networks | Stargaze and Kujira show no current figures and are left out of search; their Halls send no validator count | trust#1032; FE#600, #636; umbrella#565 |
-| Validator pages | Chain name on every card, page facts and an indexable flag, active validators lead Explore, page titles follow the validator's name | trust#1011, #1019, #1029, #1033; umbrella#549, #558, #563 |
-| Validator pages (website) | Blocks signed or produced, in words true for each chain; operators write a description for their pages; the claim box names the operator and the private group; stopped-network pages say so and ask search engines to skip them; the post search rule and the search-switch words | FE#639, #628, #611, #637, #618 |
-| Operators | Fleet rows and summary; staff can hide a profile, and a suspension hides it | trust#1016, #1027; FE#590, #612; umbrella#555, #562 |
-| Validator teams | Invite bell and email, read-only roster and "my teams", the member's own side | trust#1007; FE#581, #583, #588; umbrella#546 |
-| Providers | Cosmos validator-list diagnostics and NEAR snapshot reuse | trust#997 |
-| Search engines | Server-rendered Explore and floor posts, old addresses forward, titles and descriptions, empty and opted-out pages kept out | trust#1021; FE#584, #595–#599, #601, #604, #610, #615; umbrella#559 |
-| Education | Guides section, staking pages (Cosmos Hub, Osmosis, Akash, Cronos POS, Polkadot, Injective), unstaking times, choosing a validator, introductions on validator pages | FE#608, #614, #619, #621, #626, #629–#631 |
-| Look and feel | One site frame, a member profile and front page pass, theme panels, buttons, form fields, phone widths | FE#577, #579, #585, #589, #594, #603, #606, #607, #609, #617, #620, #623, #624, #627, #634, #635, #641, #642 |
-| Cards and reviews | Score and tier from the start; no Vouch on unowned pages; removing a review erases its text | trust#1012; FE#586, #587, #591, #613; umbrella#551 |
-| Feed | Reposts and quotes (read side), `can_repost` and `can_quote`, blog counting | trust#1006, #1015; core#218, #220; umbrella#544, #554 |
-| Halls and search | Join and leave refusals say why; member and group search cache and accents; Hall descriptions and POL | trust#977, #984, #1023; FE#565; search#59–#61; umbrella#509, #515, #547 |
-| Accounts and notices | GitHub and X linking returns to our own page; settings lists; digest opt-in; no repeat dispute emails; staff bell when an owner claim ends | trust#983, #985, #1003, #1014; FE#578, #580, #582, #592; umbrella#516, #553 |
-| Health and tooling | Send-failure and read-model health checks, cron registry, the safe worktree tool, one review by default | core#217, #219, #221; trust#1005, #1008; umbrella#566, #567 |
+The members, their heads and the conditions of each step are in the handoff notes. **Between a cut and a clean release nothing else lands on that plugin,** because a release takes the tip of `main`.
 
 ## Open pull requests
 
-State at the snapshot; check `gh pr list -R simontx1983/<repo>` and each PR's comments for the live state.
+**A selection by group; GitHub has the full list:** `gh pr list -R simontx1983/<repo> -L 200`, and each PR's Handoff section for its state. "Draft" mostly means "waits for its turn".
 
-| PRs | What | State |
+### Plugins and their contracts
+
+Contract PRs go in right after the plugin change they describe.
+
+| Group | PRs | Waits for |
 |---|---|---|
-| trust#1004, umbrella#542 | Remove nine routes no client calls | approved |
-| trust#1009 | Chunk the wallet link lookup instead of truncating it | approved |
-| trust#981, umbrella#512, FE#569 | Sitemap: announcements section and `updated_at` | approved; contract, then backend; frontend after the release |
-| trust#979, umbrella#510, #511 | Plain group join: ban reason code and documented refusals | approved |
-| FE#593 | Vouch, review and finding confirms use the app's own dialog | needs review |
-| FE#486 | Post view counts and author stats | approved; waits for the owner's launch date |
-| trust#992, #993, #995; FE#395, #576; umbrella#534 | Validator teams: delegated tools and management screens | drafts; #995 has conflicts |
-| trust#913, #914; FE#440; umbrella#435, #437 | Signup age eligibility | drafts |
-| FE#438, #439; umbrella#433, #436 | Copyright links and privacy disclosures | drafts |
-| FE#441 | Sentry 11 upgrade with telemetry privacy kept | draft |
-| FE#326, #330, #354 | Reposts, My Groups tab, wallet sign-up email | drafts; each waits on a backend |
-| FE#304 | Dependency update (Dependabot) | needs review |
-| umbrella#518, #519 | Agent hooks (output logger, session state) | changes requested |
-| umbrella#520, #521 | Agent scripts (`wait-ci.sh`, `show-at-main.sh`) | needs review |
-| umbrella#491 | Directory navigation staging trial record | draft |
+| Communities and Halls: reads that failed say so, one visibility rule, names and texts | core#260, #261, #263, #268; trust#1126, #1131, #1154, #1157, #1164, #1183, #1221; umbrella#633, #638, #649 | trust#1154 owes a repair; core#260, #261, #263 and #268 go live only together with it |
+| A community opens by every address it can have | trust#1253; umbrella#712; FE#844 | the row above |
+| A delegator group's owner follows the page | core#278; trust#1223; umbrella#692 | changes requested on trust#1223 |
+| Reviews: a removed review takes its comments along; deleting its card deletes the review | trust#1250, #1254; umbrella#709, #713; FE#845 | Critical, one by one |
+| Disputes: members vote, staff confirm ([DECISIONS.md](DECISIONS.md) T11) | trust#1106 to #1109, #1128, #1130, #1132, #1146 to #1148, #1155, #1162; umbrella#618 to #620, #635, #637, #644, #645, #650, #655; FE#718, #742, #743, #759 | the reviews row; one stack, trust#1162 holds the others |
+| After the disputes: no vouch for an own page, "Well regarded" | trust#1139, #1163; umbrella#640, #656 | trust#1162 |
+| Comments: helpful marks, reports | trust#1149, #1150; umbrella#646, #647 | trust#1149 owes a test repair, #1150 follows it |
+| What others see of a member | trust#1092, #1100; umbrella#610, #612 | trust#1100 has a repair to review; #1092 needs a fresh run |
+| Messages: saved with every word that was typed | core#287 | two reviews |
+| A post on another member's profile | core#259 | a doubled test helper has to go first |
+| NFT holdings and names | trust#1104, #1170, #1182, #1202; umbrella#616, #663 | trust#1182 and #1202 wait for the owner; #1170 for other PRs on the same code; #1104 is Critical, alone |
+| Validators: figures, names and the hourly run | trust#1133 to #1135, #1151, #1192, #1216, #1227 | #1216 and #1227 are approved and wait for their turn, #1227 alone (Critical); the others wait for trust#1281 and #1216 |
+| Search: a result names its chain | trust#1156; search#64; umbrella#652; FE#761 | the newest `main` and a full green run each; core#262, which they need, is merged |
+| Points from other networks | trust#1120, #1121, #1123 | the owner's answer |
+| How long the log is kept; stored addresses | core#270; trust#1189; umbrella#668; FE#778 | last, alone |
+| Sitemap: announcements and `updated_at` | trust#981; umbrella#512; FE#569 | all three have conflicts; one job for one agent |
+| Sign-up age check; copyright and privacy texts | trust#913, #914; umbrella#433, #435 to #437; FE#439, #440 | the owner: yes or no. The code is old, a yes means building it new |
 
-## Not started
+To close, with the owner's yes: umbrella#634, #636, #639, #657, #669, #693, #711 and #720. Their text is on `main` with umbrella#735, or stands in the open umbrella#709, #712 and #713. Keep their branches: #647 is built on #639's and #709 on #711's.
 
-**Website**
-- Make the card front pick its chain the way the tab and card back do; today it can leave "Blocks produced" off.
-- When the first claim is verified, check on the live site that staff can hide and show an operator's description.
-- Add tests for the own-profile vouches line, a blank roster load, the handle's full stop and the touch-screen move buttons.
-- Change the findings that still read "On file <date>".
-- Replace "group" in the community pages outside the profile.
-- `/for-validators`: "After you claim" lists only announcements, and the wallet step names only Cosmos and Polkadot. Check both against what works today, one pass.
-- Drop UNCLAIMED from the top strip of a stopped, unclaimed validator page.
-- Message button on list cards of stopped validators (needs a flag on list cards).
-- Name the sign-in bot check provider in the Privacy Policy. Changing it moves the policy's date, so it needs the owner's yes.
-- Validator-team slices C and D; button cleanup PRs 2 to 5 (check first what the site tidy, FE#647 and #650, already did).
+### Website
 
-**Backend**
-- Make "Locked out" clear for a validator removed from its chain.
-- Give operators who linked a wallet before their page existed a page.
-- Order the dispute-notice migration after the schema step: it can run before its column exists and logs one error line before it succeeds on the next run.
+| PRs | What | Waits for |
+|---|---|---|
+| FE#911 | 18 Solana introductions name past outages | its turn |
+| FE#852 | Report and Block in a conversation | a try with two test accounts |
+| FE#820, #821, #835 | Polkadot accounts and one time limit for wallet requests | the owner's go-live |
+| FE#749 | A page to stop messages | the owner's go-live |
+| FE#228 | The password sign-in builds its session from one route | one real password sign-in on a local site |
+| FE#326, #330 | Reposts; My Groups on Home | the owner's go; the server parts are on `main`, the screens have to be built again |
+| FE#486 | Post view counts | the owner's launch day |
 
-**Ideas and checks**
-- IndexNow; vote accounts on Solana pages (a question for the owner).
-- NFT collection pages in Explore, without prices: after 14 February 2027.
-- Many old local worktrees remain. Five of the frontend builder's could not be removed because a program still held them; retry after the old windows close. Removing any worktree that is not yours needs the owner's yes.
+### Branches without a pull request
 
-## Earlier (to 2026-12-14)
+Some finished pieces are stored as branches without a PR; see the handoff notes. **A stored branch says nothing about tests or reviews.** Each gets its draft PR at its turn.
 
-This includes the Cosmos validator-list diagnostics and NEAR snapshot reuse (trust#997), the PeepSo self-test target (core#217) and the sponsored-placement wording on the homepage and Who We Are page (FE#575). For the rest, see the merged PRs in each repo (`gh pr list --state merged`) and the contract changelog.
+## Waiting on the owner
+
+Questions go through the coordinator, one at a time, with options to click.
+
+- The combined candidate: a one-time trial, or the usual way?
+- Closing the eight contract drafts named above.
+- Go-live of FE#820 and #821, then #835; FE#749; FE#845.
+- trust#1182 (the weekly creator check counts all of a member's wallets), trust#1202 (an NFT owner list under another name), trust#1120, #1121 and #1123 (points from other networks).
+- One yes for four small updates of a CI tool. Every CI change goes alone and with the owner's yes.
+- The disputes as one landing: it needs a line in the merge-gate.
+- The sign-up age check, reposts, My Groups, and the day view counts start.
+- The owner's Figma drawing of the phone bottom bar and of the member card backs. That work is on hold until then.
+
+## First jobs for the new team
+
+- The first browser test of a whole journey on the website; the owner has said yes, and a plan is in the handoff notes.
+- Articles, second build: filter by category and chain ([DECISIONS.md](DECISIONS.md) P25 to P28). Then the sitemap job in the table above.
+- Try by hand what nobody has tried yet, before launch and with the owner: sign-up by email, Google, X and GitHub, claiming a page, a real phone, Safari and Firefox.
+- The weekly efficiency report: 4 and 11 January.
+- **More project facts** (website, chain, category, start date, and a form for the owner) need backend work.
+- bcc-trust's Halls link (`CardUrlMap::HALLS_LIST_URL`) still goes through the old `/communities?tab=halls` address.
+- Findings on a profile still read "On file <date>".
+
+Older small items that nobody has checked again are in [the page as it stood on 24 December](https://github.com/simontx1983/Blue-collar-crypto/blob/2802ffcbe5cc4c472e771f11494fa5eaaf66315f/docs/ai/CURRENT_STATE.md), under "For the new team" and "Not started". Check each against the code before you build it.
+
+## Dated checks
+
+- **4 and 11 January 2027:** the weekly efficiency report.
+- **12 January 2027:** after the Cronos upgrade, re-check the words on `/staking/cronos-pos`.
+- **25 January, 24 February and 26 March 2027:** what the NFT and Hall introductions changed in search results.
+
+## Shipped 2026-12-24 → 2027-01-01 (merged to `main`)
+
+Source changes only; a selection. For the plugins, merged does not mean live. The contract text of the combined candidate is umbrella#735.
+
+| Area | What | PRs |
+|---|---|---|
+| Articles | The whole article on its own page; a draft is kept while you type; at most 5 new articles a day; Post or Article is chosen at the top; footnotes keep to their article; the Articles tab respects blocks | trust#1111, #1119, #1129; FE#679, #685, #746, #795, #853, #884; umbrella#622 |
+| Mentions | "Deleted member" where the account is gone; a mention carries the handle | trust#1112, #1114; FE#728, #735; umbrella#623, #625 |
+| Feed and posts | A view counts only for a reader who may see the post; Following can take the posts of watched pages; photo posts follow the default audience; captions and posts keep what was typed; a text sent again carries the same mark; the recent line on an empty feed follows the viewer rules; one press of "send" stores one text; a text keeps its backslashes | core#256, #275, #286, #284; trust#1115, #1124, #1282, #1290, #1194; FE#730, #750, #776, #828, #872; umbrella#626, #631, #730 |
+| Messages | A message reads as it was typed; a member's profile opens from a conversation; the list follows the badge; a page of a conversation counts only messages that exist | trust#1278; FE#803, #825, #827, #843, #907; umbrella#727; core#245 |
+| Notifications | A bell opens what it is about and keeps its whole sentence; announcement text comes back as typed; a bell's text never breaks off inside a character | trust#1097, #1125, #1218, #1258; FE#796; umbrella#611, #632, #687, #717; core#247 |
+| Profiles | Watch, Vouch and Back in view, the rest in a menu, About as a tab; the bio has a switch of its own; a chosen name and a removed picture show at once; the note at "Pages you run" says what the switch does to posts | trust#1187, #1241, #1262; FE#748, #802, #812, #819, #840, #857, #888; umbrella#703, #719 |
+| Validator pages | A page shows its own picture and link; its verified operator decides about the picture; reviews once it is claimed; every validator gets a page; an About tab; an operator can edit and archive an announcement; a claim offers the way by hand when the check on the chain keeps failing | trust#1152, #1195, #1198, #1201, #1207, #1212; FE#777, #804, #875, #880, #856, #895; umbrella#673, #676, #679, #682, #670 |
+| Watching and bonus | Watching a page is only the page; the on-chain bonus is on every page a member owns ([DECISIONS.md](DECISIONS.md) W22) | trust#1180, #1199, #1220; umbrella#662, #675, #681, #689 |
+| Validator teams | A team ends with its last owner | trust#1205; umbrella#678 |
+| Communities | Staff can appoint an owner for a community that has none; a refused join says why; what could not be read says "try again"; the groundwork for staff settings refuses a secret community; group names and member counts for a list of any length | core#249, #251, #252, #257, #277; trust#1267, #1127; FE#681, #744, #794, #858, #865; umbrella#722 |
+| Introductions and guides | Introductions on validator, NFT collection and Hall pages; the guide "What is staking?"; four guides on crypto wallets; "Read more" on introductions; a known problem always stands in the visible text | FE#766, #771, #773, #792, #793, #798, #799, #801, #805, #811, #814, #816, #829, #874, #878, #893, #894, #896, #898, #899, #900, #886, #904, #906, #909, #910, #912 |
+| Account | A member reads their own email address in Settings; the last sign-up step names what is taken; clearer sign-in messages; a goodbye after deleting an account; a disconnected X or GitHub account can go to another member; "admin" and "support" are kept for staff; a change is only sent while the shown member is still signed in; a password is counted and compared as WordPress stores it | trust#1251, #1257, #1268, #1292, #1245; FE#823, #826, #838, #860, #863, #864, #870, #879, #883, #887, #897, #902; umbrella#710, #714, #724, #731 |
+| Scores, vouches and reviews | A vouch grows with its giver's account and stops while they are suspended; Vouch, Back and Review say why before the press; the repair buttons use the normal recalculation, and page repair covers every owned page; deleting a disputed review says first that the dispute ends | trust#1203, #1236, #1252, #1265; FE#905 |
+| Comments | A site administrator can delete a comment they can read; a comment hidden by moderation leaves the thread and its counts | trust#1137, #1141 |
+| Regular jobs | A failed or skipped run of thirteen jobs is no longer recorded as a success, and System Health shows a failed one until its next good run; the NFT indexer skips ahead only on an answer the database gave; a group of requests says for each address how it ended | core#265, #276; trust#1160, #1161, #1167, #1168, #1255 |
+| Validator's chain | The plugins share one way to read the chain name of a validator page | core#262; umbrella#651 |
+| Suspended members | Every form says why; own privacy settings stay open; a suspended member can read their own wallets, connections and security activity | trust#1185, #1226; FE#768, #797; umbrella#664 |
+| Feedback | A place to tell the team what works and what doesn't | trust#1242, #1243; FE#831; umbrella#704, #705 |
+| Staff screens | Simpler Users screen; report filters as menus; several NFT collections added from one list; each refused admin password has its reason; NFT Discovery shows how many pieces a collection has and has its own words for two answers of a chain; the chain refresh says when its details really come; one rule for addresses in the audit log | trust#1176, #1178, #1166, #1181, #1190, #1206, #1234; FE#734, #741, #817, #839 |
+| Search | The member search finds every name; fewer requests while someone types; the statistics keep only short, ordinary words; a failed read is recorded without the search text; a community's link uses its address as WordPress stores it; a whole address that somebody searches for stays out of the page's own address | search#63, #65, #69, #72, #73, #71; FE#739, #785, #903; umbrella#697; trust#1291 |
+| Look and access | Readable words on the accent colour and in small text; the keyboard keeps its place; what has focus is never hidden; in the light design a page is light from the first moment | FE#757, #758, #780, #841, #842, #866, #890, #892, #901 |
+| Speed | One read behind a page and its title; requests for one address at the same moment share one read; a guest's right column comes with the page; fewer requests in the first seconds of a page | FE#733, #745, #813, #818, #824, #869, #885, #889, #760; trust#1143 |
+| Badges | The badge answer also carries a celebration that hasn't been shown yet | trust#1171; umbrella#659 |
+| Tests and tooling | PHP 8.5 and a faster test database in bcc-trust's CI; the plugins' tests on every bcc-core PR; the live code of bcc-core runs without notices on newer PHP versions | core#285, #258, #274; trust#1184, #1191, #1225, #1279, #1283, #1289, #1293, #1144, #1175, #1263; umbrella#671, #674, #700, #716, #725, #728, #732, #733; FE#908 |
+
+**Earlier:** the tables for 15 to 24 December are in [the page as it stood on 24 December](https://github.com/simontx1983/Blue-collar-crypto/blob/2802ffcbe5cc4c472e771f11494fa5eaaf66315f/docs/ai/CURRENT_STATE.md). For everything else, see the merged PRs in each repo (`gh pr list --state merged`) and the contract changelog.
 
 ## Known doc drift
 
-Fix these opportunistically in small, separate PRs. The PR that added this page fixed only the items in the last list.
+Fix these opportunistically in small, separate PRs. Checked again on 2026-12-31 where a search could answer it.
 
 **API contract** (`docs/api-contract-v1.md`):
 - The safety-net `_meta` contents still differ; see [ARCHITECTURE.md](ARCHITECTURE.md) §5.
@@ -207,18 +206,16 @@ Fix these opportunistically in small, separate PRs. The PR that added this page 
 - A claim is described as "a wallet signature"; since v1.258 the claim request takes no signature.
 
 **Other umbrella docs:**
-- The docs-staleness guard reports about 30 stale symbol citations (renamed or removed classes and methods) across `api-contract-v1.md`, `trust-attestation-layer.md`, `TODO.md`, `domain-seams.md`, `cron-registry.md`, `database-schema.md` and `v2-roadmap.md`. Check each surrounding sentence, not just the symbol. A sweep is queued.
-- `domain-seams.md`: stale line counts, and a link to the deleted `DisputeParticipationService.php`.
+- The docs-staleness guard reports about 30 stale symbol citations (renamed or removed classes and methods) across `api-contract-v1.md`, `trust-attestation-layer.md`, `domain-seams.md`, `cron-registry.md`, `database-schema.md` and `v2-roadmap.md`. Check each surrounding sentence, not just the symbol. A sweep is queued.
+- `domain-seams.md`: stale line counts.
 - `cron-registry.md`: stale line references.
 - `database-schema.md`:
   - its header says the drift guard is "being added", but it has been armed since 2026-07-23;
   - its scanner-tables note conflicts with `bcc-trust:docs/scanner-schema-drop-runbook.md`.
-- `proposal-cohort-overlap-dampener.md`, `proposal-fan-in-coordination.md`, `proposal-reciprocity-attestation-dampener.md`: they say "unmerged", but they merged on 2026-10-13 at multiplier 1.00.
-- `v2-roadmap.md` (as of 2026-07-19) and `TODO.md` (2026-08-06) are stale; see [ROADMAP.md](ROADMAP.md).
-- `rollback-procedure.md` and `testnet-deploy-checklist.md`: "production frozen pre-launch" is historical.
-- `environment.md`:
-  - it says CI runs trust and search on PHP 8.2 (CI pins 8.3);
-  - its staging REST cache claim conflicts with `testnet-deploy-checklist.md` and with the staging cache probe.
+- `proposal-cohort-overlap-dampener.md`, `proposal-reciprocity-attestation-dampener.md`: they say "unmerged", but they merged on 2026-10-13 at multiplier 1.00.
+- `v2-roadmap.md` (as of 2026-07-19) is stale; see [ROADMAP.md](ROADMAP.md).
+- `rollback-procedure.md`: "production frozen pre-launch" is historical.
+- `environment.md`: its staging REST cache claim conflicts with `testnet-deploy-checklist.md` and with the staging cache probe.
 - `dev-setup.md`: its local PHP version conflicts with `environment.md`.
 - `deploy-runbook.md`: omits the deploy variable that bcc-search's production deploy requires.
 - `domain-cutover-runbook.md`: its historical frontend `staging` branch reference is stale; no current staging branch is known or confirmed.
@@ -235,20 +232,11 @@ Fix these opportunistically in small, separate PRs. The PR that added this page 
 - `bcc-frontend:.github/workflows/ci.yml`: cites `knip.json`, but the file is `knip.jsonc`.
 
 **bcc-frontend docs:**
-- `README.md` lists only "Credentials + Wallet" auth providers; there are also Google and X.
+- `README.md` lists only "Credentials + Wallet" auth providers; there are also Google, X and GitHub.
 - It places OG images under `app/api/`, but they are colocated `opengraph-image.tsx` files.
 
 **Repo hygiene:**
-- `bcc-core` has no README and no tracked agent instructions.
-- Several open PR titles carry obsolete hold labels (FE#354, FE#330), and some merged PR titles still say "[HELD]".
+- `bcc-core` has no README.
+- An open PR title still carries an obsolete hold label (FE#330), and some merged PR titles still say "[HELD]".
 - `bcc-trust` `tests/golden/cards.json` predates `score_state` and `handle_is_machine_made`. `scripts/verify-golden.sh` needs a live WordPress and is not in CI, and the CI staleness guard only checks that pinned fields are still emitted, so an added field is invisible to it. Re-capture both fields from a local seeded site.
 - Some frontend surfaces shipped before their backend field: the card cover photo (FE#411) and the Hall Validators stat (FE#423/#425). [UNKNOWN] Confirm they degrade gracefully while the field is absent.
-
-**Fixed by the PR that added `docs/ai/`:**
-- Root `CLAUDE.md`:
-  - it omitted the `code-cleanup`, `peepso-write-guard` and `ux-review` skills and the `sentry` MCP server;
-  - it presented `/security-review` as a project skill (it is a built-in command);
-  - it pointed at the untracked `bcc-trust/CLAUDE.md` as the only home of §1–§9.
-- `README.md`: its "tracks only" list.
-- `docs/dev-setup.md` §6: the "intentionally no architecture map" note.
-- `.gitignore`: its comment said "four bcc-* plugins".

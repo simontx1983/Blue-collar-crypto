@@ -210,7 +210,7 @@ Recommended build (follow-up slice, pending approval):
 
 - Admin path exercised as smoke user A (id 141) temporarily promoted to
   administrator via wp-cli; **reverted to subscriber** at session end
-  (admin list verified back to: admin, bluecollarcryptolearning, Tialuxe).
+  (admin list verified back to what it was).
 - wp-login has a ReCaptcha that blocks headless login; wp-admin walk used
   wp-cli-generated auth cookies injected into the browser context.
 - Report #1 (spam, "Audit smoke test report 2026-07-21 — safe to dismiss")

@@ -5,7 +5,7 @@ description: How to review a BCC pull request and record the review so the merge
 
 # Reviewing a pull request
 
-This file is the single source for every agent: Claude Code loads it as a skill, and Codex reads it through `AGENTS.md`. The rules it applies live in [HANDOFF.md](../../../docs/ai/HANDOFF.md) ("Review format", "Approval gates") and [CONVENTIONS.md](../../../docs/ai/CONVENTIONS.md) (§1, §2, §3, §4, §6). This file is the procedure.
+This file is the single source for every agent. Claude Code loads it as a skill. The rules it applies live in [HANDOFF.md](../../../docs/ai/HANDOFF.md) ("Review format", "Approval gates") and [CONVENTIONS.md](../../../docs/ai/CONVENTIONS.md) (§1, §2, §3, §4, §6). This file is the procedure.
 
 **A review counts only when it is posted on the PR, as a comment whose first line is the header, at the PR's current head.** A review relayed in chat or a handoff note counts for nothing until it is posted.
 
