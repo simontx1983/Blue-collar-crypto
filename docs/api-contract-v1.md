@@ -10193,13 +10193,13 @@ The app's `/sitemap.xml` is built from these routes (F-518; `announcements` sinc
 - **Query:** `after` (optional, default 0, at least 0) · `limit` (optional, default 500, 1–1000). A value out of range, or not a whole number, is refused with `bcc_invalid_request` **400**, never clamped.
 - **Response 200:**
   ```json
-  { "data": { "items": [ { "path": "/v/example-validator", "updated_at": "2026-03-01T10:00:00Z" } ], "next_after": 1234 },
+  { "data": { "items": [ { "path": "/v/example-validator" } ], "next_after": 1234 },
     "_meta": { "version": "v1" } }
   ```
   Items ascend by id. `path` is the page's canonical path, the one its canonical tag and `links.self` carry; the client adds its origin.
-- **`updated_at`** *(v1.NEXT, F-678; optional)*: ISO 8601 UTC, for the sitemap's `<lastmod>`. It is the later of the item's publish time and last modified time.
-  - Sent on `pages`, `groups` and `announcements` items. An item whose time is not set carries no key rather than an invented date.
-  - **Never sent on `members` items.** No stored time records a profile change, so nothing trustworthy exists to send.
+- **`updated_at`** *(v1.NEXT, F-678; optional)*: ISO 8601 UTC, for the sitemap's `<lastmod>`. It is the later of the announcement's publish time and last modified time.
+  - Sent on `announcements` items only. An announcement whose time is not set carries no key rather than an invented date.
+  - **Never sent on `members`, `pages` or `groups` items:** they carry `path` and nothing else. A public date belongs to a published text.
   - A client treats it as optional on every section and omits `<lastmod>` when it is absent.
 - **Paging:** keyset. Pass `next_after` back as `after`. `next_after` is the last id **scanned**: eligibility is checked after the scan, so a page can hold fewer than `limit` items, even none, and still have a next page. It is `null` only when the scan reached the end.
 - **Errors:** `bcc_invalid_request` 400 · `bcc_rate_limited` 429 · `bcc_unavailable` **503** when any read behind the page could not be trusted. ⚠ **Never a partial list:** a 503 carries no items, and a client keeps its last good copy.
@@ -11174,7 +11174,7 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 Ships with bcc-trust #1308. Additive: no existing field, code or status changes.
 
 - **New (§4.33):** `GET /bcc/v1/sitemap/announcements` lists public validator-page announcements at `/v/{slug}/a/{id}`. It lists exactly those that pass the §4.32.1 public rule and whose page `GET /sitemap/pages` lists as a validator page, so an announcement on a page kept out of search (`indexable: false`) is not listed. It has the same envelope, paging, bounds, cache headers and fail-closed 503 as the other three, and shares their one rate-limit bucket. With the announcements feature off it answers an empty page.
-- **New field (§4.33):** optional `updated_at` (ISO 8601 UTC) on `pages`, `groups` and `announcements` items, for `<lastmod>`. It is the later of the publish and last-modified time. `members` items never carry it, because no trustworthy profile-change time exists. An item whose time is not set carries no key.
+- **New field (§4.33):** optional `updated_at` (ISO 8601 UTC) on `announcements` items, for `<lastmod>`. It is the later of the publish and last-modified time; an announcement whose time is not set carries no key. `members`, `pages` and `groups` items carry no date.
 
 ### v1.396 — 2027-01-01 — behaviour change — a member's own settings pages say when settings can't be read or saved
 
