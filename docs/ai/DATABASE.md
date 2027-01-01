@@ -72,7 +72,7 @@ These are the backend architecture rules. Until this page they were written down
 - `query()` returns `0` for successful DDL.
 - A failed `get_users()` lookup is cached.
 - `wp_cache_add` in a fallback can make a poisoned entry permanent.
-- The Redis drop-in returns its in-memory copy on a same-request re-read.
+- The object-cache drop-in returns its in-memory copy on a same-request re-read.
 
 ## Transactions and locks [VERIFIED]
 

@@ -17,7 +17,7 @@ Nothing here is a commitment until the project owner prioritises it.
 
 ## Near term
 
-Removed as finished: Topic Halls cards and archive, the Halls admin screen, card cover photos, the verification badge, the shared detail layout, profile redesign PR4, the "findings unavailable" state and the subsystem-count guard direction.
+Removed as finished: Topic Halls cards and archive, the Halls admin screen, card cover photos, the verification badge, the shared detail layout, profile redesign PR4, the "findings unavailable" state, a Solana validator recognised by its vote account, and the subsystem-count guard direction.
 
 | Item | Status | Notes |
 |---|---|---|
@@ -33,7 +33,6 @@ Removed as finished: Topic Halls cards and archive, the Halls admin screen, card
 | Reposts frontend | [IN PROGRESS: FE#326, draft] | The server parts are on `main` (trust#747, #1006, #1015); waits for the owner's go. The feed has changed since, so the screens are a new build |
 | My Groups home tab | [IN PROGRESS: FE#330, draft] | The server part is on `main` (`GET /feed?scope=groups`); waits for the owner's go. The feed has changed since, so the screen is a new build |
 | Mobile wallet connect, later stages | [IDEA] | "Open in wallet app" is merged (FE#401) |
-| Solana validator vote-account use | [IN PROGRESS: trust#1281, umbrella#729] | Approved; lands alone, with a release of its own |
 | Dependency updates | [IN PROGRESS] | Those that change CI need the owner's yes |
 
 ## Product ideas (spec first, owner decides)
