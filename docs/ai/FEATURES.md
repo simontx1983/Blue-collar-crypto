@@ -24,7 +24,7 @@ Path prefixes: `core:`, `trust:` and `search:` mean the plugin repos; `fe:` mean
 - **Password rules:** at least 8 characters everywhere, and breached passwords are refused.
 - **Captcha:** a Turnstile step-up appears only after repeated failures. It is configuration-driven and off until keys exist.
 - **Account changes:** changing email, changing password or deleting the account needs the current password **or** a wallet signature bound to that purpose.
-- **Suspended members** can sign in **read-only**. They may still change their password, who can see their profile and who can message them. They can't post, comment, write messages or change any text or picture.
+- **Suspended members** can sign in **read-only**. They may still change their password, who can see their profile and who can message them. They can read their own wallets, whether X and GitHub are connected, and their security activity. They can't post, comment, write messages or change any text or picture.
 
 Contract: §1 (auth), §4.1 (wallet auth), §4.24 (wallets and recovery).
 
@@ -152,7 +152,7 @@ Formulas live in code and docs; point to them, don't re-derive them.
 **Votes.**
 - Only Trusted and Elite members can downvote.
 - Contribution alone cannot reach Trusted.
-- Vote weight matures with account age.
+- Vote weight matures with account age, and so does what a vouch or a back adds (90 days, the same curve).
 
 **Attestations** [VERIFIED; contract §4.20]:
 
@@ -164,6 +164,7 @@ Formulas live in code and docs; point to them, don't re-derive them.
 
 - `endorse` is legacy wire naming for vouch [HISTORICAL table dropped].
 - Caution and Risky members cannot attest.
+- While a giver is suspended or banned, their vouches and backs don't count for the score or for Elite. Their reviews do.
 - [DISCREPANCY] §4.20's "not yet shipped" banner is stale: `MeAttestationsEndpoint` and `EntityAttestationsEndpoint` exist.
 
 **Anti-inflation** (constitution §J.4):
