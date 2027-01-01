@@ -11536,7 +11536,9 @@ Ships with bcc-trust #1308. Additive: no existing field, code or status changes.
 
 ### v1.NEXT — additive — staff can edit an ordinary community
 
-Ships with bcc-trust. - **New (§4.7.3), site administrators only:** `GET` and `PATCH /me/groups/:id/settings`, `DELETE /me/groups/:id/cover`.
+Ships with bcc-trust #1309.
+
+- **New (§4.7.3), site administrators only:** `GET` and `PATCH /me/groups/:id/settings`, `DELETE /me/groups/:id/cover`.
 - **Additive (§4.7.5):** `can_edit` on `GET /groups/:slug`.
 - **No change** to `POST /me/groups`: it shares the rules for a name and a description, with the same answers.
 - **Clients:** send only the changed fields; show `description` as text; the cover dialog says that the photo post stays; the form can send `privacy` on its own; after `unconfirmed` on a change to `secret`, a 404 is shown as "most likely secret now". `types.ts` gets `CommunitySettings`, `CommunitySettingsUpdate` and `can_edit?: boolean`.
