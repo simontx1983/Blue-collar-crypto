@@ -477,7 +477,7 @@ the user), `transfer_out` (the user transferred ownership away) —
 `create`). Every event (re)arms the actor's 30-day GLOBAL custody
 cooldown, which the CapabilityResolver reads **live** as
 `MAX(created_at)` per user
-(`CommunityOwnershipLogRepository::lastCustodyEventAt`) — nothing is
+(`CommunityOwnershipLogRepository::lastCustodyEventAtOrFail`) — nothing is
 materialized, and rows are NEVER updated or deleted. Currently-owned
 group counts (the per-rank caps 2/5/10) are read **live from the
 PeepSo owner rows** (`PeepSoGroupRepository::countOwnedUserGroups`),
