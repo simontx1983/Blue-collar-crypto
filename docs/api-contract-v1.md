@@ -5259,7 +5259,7 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
   - `bcc_announcement_restored`: *"Your announcement "{title}" was reviewed and restored."*
   - **Empty title:** the quoted title and its leading space are dropped (*"A moderator hid your announcement because…"*, *"Your announcement was reviewed and restored."*). These are exactly `NotificationDispatcher::announcementModeratedMessage()`.
 - **v1.397:** new bell key `bcc_content_report_filed` (default on, **in-app only**: no push variant, excluded from the email digest). To each administrator who may open the reports queue, when something is reported; never to the administrator who filed the report. A self-notification: `actor` is the recipient, and it names no member, no place and no reason. `external_id` is the reported thing (a post's or comment's activity id, or an announcement's id); `link` is `/admin/moderation`. One bell per reported thing until that administrator has read it; a report on it after that rings again. One member rings for at most ten things in 24 hours. This limits bells only: every report is stored and in the queue (`POST /me/reports`). Messages, verbatim:
-  - *"A post was reported. Open the reports queue to check it."*
+  - *"A post was reported. Open the reports queue to check it."* (this one too for a reply to a review, and for an announcement reported through its feed card)
   - *"A comment was reported. Open the reports queue to check it."* (from the day comments can be reported)
   - *"An announcement was reported. Open the reports queue to check it."*
 - `email_digest` defaults `false` (opt-in).
