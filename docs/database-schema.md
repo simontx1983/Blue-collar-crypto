@@ -17,7 +17,7 @@
 > inventory now matches code-declared == live. Row counts below remain the 2026-06-25
 > snapshot unless noted.
 
-Prefix: `wp_`. Engine: InnoDB. **64** `wp_bcc_*` tables live — all active; no orphans.
+Prefix: `wp_`. Engine: InnoDB. **65** `wp_bcc_*` tables live — all active; no orphans.
 (Recounted 2026-08-04: the prior "48" was the 2026-07-23 reconcile snapshot and had
 gone stale as Rank Phases 1–5, validator messaging, and search analytics appended
 rows without bumping it. Rank Phase 6 itself is a net-zero swap —
@@ -32,7 +32,9 @@ Rank helping emitters (2026-08-04) added `wp_bcc_trust_helpful_marks`,
 (2026-12-23) added `wp_bcc_gone_handles`, 61 → 62. The page to stop
 messages (2026-12-24) added `wp_bcc_no_more_messages`, 62 → 63. The
 feedback form (2026-12-28) added `wp_bcc_feedback`, 63 → 64. The
-inventory below holds 63 Active rows + 1 RETIRED marker (`wp_bcc_user_ranks`).)
+credit history of Solana vote accounts (2026-12-30) added
+`wp_bcc_onchain_solana_votes`, 64 → 65. The
+inventory below holds 64 Active rows + 1 RETIRED marker (`wp_bcc_user_ranks`).)
 
 Row counts are exact (`SELECT COUNT(*)`) for orphan candidates and ambiguous
 tables; the rest are the InnoDB `information_schema` estimate (≈), adequate for a
@@ -158,6 +160,7 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_collection_signals | 2 | Per-(user,collection) demand/verify stance signals (airdrop-proof demand queue) | schema-collection-signals.php / CollectionSignalRepository | Active |
 | wp_bcc_onchain_collection_pieces | 0 | Individual NFT pieces within a collection (TTL) | schema-collection-pieces.php | Active |
 | wp_bcc_onchain_validators | 3060 | Validator registry + enrichment (Cosmos/etc.) | schema-validators.php | Active |
+| wp_bcc_onchain_solana_votes | 0 | Per Solana validator: the last finished epoch and credit total seen on its vote account, and its open case if there is one | schema-solana-votes.php / SolanaVoteRepository | Active |
 | wp_bcc_onchain_delegations | 0 | Per-wallet validator delegations (TTL) | schema-delegations.php | Active |
 | wp_bcc_validator_msg_activation | 0 | Validator-messaging first-activation record (one row per validator page; the pre-claim backlog belongs to the first verified operator claim) | schema-validator-msg-activation.php | Active |
 | wp_bcc_validator_msg_queue | 0 | Validator-messaging pre-claim message queue (messages to a not-yet-claimed validator; delivered to the first verified operator on claim) | schema-validator-msg-queue.php | Active |
@@ -2639,11 +2642,23 @@ Validator registry + enrichment (Cosmos/etc.).
 - last_enriched_at / next_enrichment_at(K) / retry_after · datetime · YES
 - enrichment_attempts · tinyint unsigned · NO
 - identity · varchar(64) · YES
-- vote_account · varchar(64) · YES — Solana only: the validator's vote account (`votePubkey` from `getVoteAccounts`), written by the index run (`SolanaFetcher` → `ValidatorRepository::bulkUpsert`). NULL on other chains, before the first run after deploy, and for an identity that names more than one vote account. A Solana claim reads the validator's authorities from it (F-550)
+- vote_account · varchar(64) · YES — Solana only: the validator's vote account (`votePubkey` from `getVoteAccounts`), written by the index run (`SolanaFetcher` → `ValidatorRepository::bulkUpsert`). It is what makes a Solana validator the same one (`SolanaRowDecision`). On a validator with a page, a claim or a linked wallet, a stored value is never cleared or replaced because its identity address names another account; a row with none of these takes the new one when its own is gone from the list and no other row has the new one. NULL on other chains, and on a row that never had one. A Solana claim reads the validator's authorities from it (F-550)
 - logo_url / logo_source_ref · varchar(2048) · YES — the locally stored automatic logo and the source it came from. With no logo stored, `logo_source_ref` can be the source last tried (an address, or `keybase:<username>`), or `removed-by-staff` for a logo staff took down, which nothing fetches again until it is allowed (Chains ▸ Validator logos)
 - logo_checked_at · datetime · YES
 - last_indexed_at · datetime · YES — the start of the last CLEAN validator-index run that returned this row (`ChainRefreshService` → `ValidatorRepository::markIndexed`, which runs only after a fetch passes partial-fetch detection). NULL until a clean run returns the row. Each chain's last three clean-run instants live in the option `bcc_onchain_validator_clean_runs`; a row stored as `active` whose `last_indexed_at` is older than its chain's second most recent clean run reads status `unknown` to members (`ValidatorStatusProjection`; a stored `jailed` or `inactive` is never judged this way, and reads `unknown` only when the chain's data is stale). Nothing is written to `status`, and the next clean run that returns the row restores it
 - Indexes: PRIMARY (id) [uq]; uq_chain_operator (chain_id,operator_address) [uq]; wallet_link_id; operator_address; chain_id; status; voting_power_rank; expires_at; identity (the same-operator lookup on a validator page); idx_enrichment_schedule (next_enrichment_at,retry_after); idx_chain_last_indexed (chain_id,last_indexed_at)
+
+#### wp_bcc_onchain_solana_votes
+One row per Solana validator: what proves that its vote account is still the same one, and its open case if there is one. Public chain data only. A row without a stored history can't be claimed yet.
+- validator_id · bigint unsigned · NO · PK — `wp_bcc_onchain_validators.id`
+- vote_account · varchar(64) · YES — whose history this is
+- epoch / credits · bigint unsigned · YES — the last finished epoch seen and the credit total at its end
+- case_kind · varchar(20) · YES — `new_identity`, `identity_taken`, `history`, `other_vote`, `names_many`, `no_vote`; NULL without an open case
+- case_state · varchar(12) · YES · K — `waiting` (staff decide; its figures go on), `suspected` (two services are asked), `held` (it takes nothing)
+- seen_identity / seen_vote · varchar(64) · YES — what the validator list showed for the case
+- case_since(K) / unclear_since / checked_at · datetime · YES — UTC
+- keep_name · tinyint(1) · NO — the stored name stays until the new identity publishes one
+- Indexes: PRIMARY (validator_id) [uq]; idx_case (case_state,case_since)
 
 #### wp_bcc_onchain_delegations
 Per-wallet validator delegations (TTL).
