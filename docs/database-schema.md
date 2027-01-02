@@ -124,8 +124,8 @@ schema-install path in `tables.php` is itself routed through the same runner.
 | wp_bcc_trust_user_verifications | 2 | Per-user external verifications (GitHub/X/domain/wallet) | TableRegistry::userVerifications | Active |
 | wp_bcc_trust_quest_log | 9 | Onboarding quest completions per user | TableRegistry::questLog | Active |
 | wp_bcc_post_shortcodes | 133 | Sidecar act_id → 8-letter public shortcode for post permalinks (`/u/{handle}/post/{code}`) | PostShortcodeRepository / schema-post-shortcodes.php | Active |
-| wp_bcc_trust_post_reach_daily | 0 | F-324 post analytics REACH: additive views / daily-unique-viewers / profile-visits per (post, UTC day, source). Day-keyed so no lifetime row goes hot; deliberately NO 'cold-start' source (FeedColdStartService forbids per-block comparison) | TableRegistry::postReachDaily / schema-post-reach-daily.php | Active |
-| wp_bcc_trust_post_view_dedupe | 0 | F-324 post analytics: a per-day guard so one reader counts once per post per day, with rows swept at a 36-hour age TTL (held below the "within 48 hours" deletion the privacy copy promises; a row is only useful while its own UTC day is current, i.e. at most 24h). Holds a per-day-salted keyed HMAC, never an identity — the TTL IS the erasure story (no on-request delete path; the hash is not reversible to a user id) | TableRegistry::postViewDedupe / schema-post-view-dedupe.php | Active |
+| wp_bcc_trust_post_reach_daily | 0 | F-324 post analytics REACH: additive `views` per (post, UTC day, source); nothing about a reader. Day-keyed so no lifetime row goes hot; deliberately NO 'cold-start' source (FeedColdStartService forbids per-block comparison). `unique_viewers` and `profile_visits` are retired: kept, not written, not read | TableRegistry::postReachDaily / schema-post-reach-daily.php | Active |
+| wp_bcc_trust_post_view_dedupe | 0 | F-324: held a per-day keyed hash per reader and post. **Nothing writes to it any more** (owner decision 2027-01-01: no code, hash or record of a reader for view counts). The hourly sweep empties it at a 36-hour age; the table and the sweep go in a later release | TableRegistry::postViewDedupe / schema-post-view-dedupe.php | Active |
 | wp_bcc_trust_digest_sends | 0 | F-618: one row per (member, weekly digest window) recording that the §I1 email digest was mailed, so a retried, overlapping or resumed run cannot mail the same member twice. The PK collision IS the "already sent" answer. `window_start` is the weekly SLOT, not the run time — a stable bucket, or two runs minutes apart would both send | TableRegistry::digestSends / schema-digest-sends.php | Active |
 | wp_bcc_user_ranks | 0 | Awarded ranks per user — backed the never-built conferred-Foreman role | none (repo + schema deleted 2026-07-09); dropped by `includes/database/drop-user-ranks-table.php` | RETIRED |
 | wp_bcc_page_read_model | 2777 | Denormalized page read model for discovery/search | TableRegistry::pageReadModel / schema-project.php | Active |
@@ -777,8 +777,10 @@ Sidecar (not a column) because PeepSo owns `peepso_activities`.
 
 #### wp_bcc_trust_post_reach_daily
 F-324 post analytics, REACH half. One row per (post, UTC day, distribution source)
-holding three additive counters, written on the request path via a single
-`INSERT … ON DUPLICATE KEY UPDATE col = col + 1`. Day-keyed on purpose: a
+holding an additive counter, `views`, written on the request path by
+`PostReachRepository::incrementViews()`: one `INSERT … ON DUPLICATE KEY UPDATE views = views + 1`
+for all the posts of a request. ⛔ Totals only: no code, hash or record of a reader
+(owner decision 2027-01-01). Day-keyed on purpose: a
 lifetime-per-post row would serialise every view of a popular post behind one row
 lock. `source` is part of the PRIMARY KEY because one post legitimately accrues views
 from several surfaces the same day. Natural composite PK rather than the surrogate
@@ -788,9 +790,8 @@ Source values: feed | hot | tag | profile | group | direct — there is delibera
 'cold-start' value (`FeedColdStartService` forbids per-block performance comparison;
 cold-start views record as 'feed'). Writes fail open — analytics must never break a
 feed render. Reads fail closed, so a broken query never reports as zero views.
-`unique_viewers` is a DAILY figure (see the dedupe table); summing days overcounts a
-returning reader, so any lifetime engagement rate derived from it is a conservative
-LOWER bound and must be labelled "per daily unique viewer".
+`unique_viewers` and `profile_visits` are RETIRED: both needed a code per reader. Nothing
+writes or reads them; the columns stay so that a step back to an older release works.
 Retention: NONE — daily rows are kept indefinitely, with no collapse and no prune.
 An earlier draft planned a 90-day window collapsed into a lifetime totals row; the
 rows are too small to earn it (~70 bytes each, and a row exists only for a (day,
@@ -798,39 +799,26 @@ source) pair that actually delivered a view — on the order of ~11 MB/year at a
 modelled posting rate). Not collapsing is also safer: a collapse would have to be
 archive-then-delete in one guarded method, so that a purge can never run ahead of
 the archive, and keeping the rows means that class of defect cannot arise here.
-Growth is watched via `RetentionHealthRepository`. The 36-hour age purge on the dedupe table is unaffected and
-stays mandatory — that retention is a privacy promise, this one was housekeeping.
+Growth is watched via `RetentionHealthRepository`.
 - post_id · bigint unsigned · NO · PK (peepso_activities.act_id)
 - day · date · NO · PK (UTC, gmdate('Y-m-d'))
 - source · varchar(20) · NO · PK
 - views · int unsigned · NO · default 0
-- unique_viewers · int unsigned · NO · default 0
-- profile_visits · int unsigned · NO · default 0
+- unique_viewers · int unsigned · NO · default 0 (retired)
+- profile_visits · int unsigned · NO · default 0 (retired)
 - created_at · datetime · NO
 - Indexes: PRIMARY (post_id,day,source) [uq]; idx_day (day)
 
 #### wp_bcc_trust_post_view_dedupe
-F-324 post analytics. Short-retention guard so one reader is counted once per post per
-UTC day, which is what makes `post_reach_daily.unique_viewers` meaningful. The ONLY
-table in this feature holding anything viewer-derived, and what it holds is a keyed
-one-way hash: `HMAC-SHA256(key = BCC_ENCRYPTION_KEY, msg = 'viewer:' || day || subject)`
-truncated to
-16 bytes, where subject is the viewer's user id when signed in, or the /24-or-/48 subnet
-plus user-agent when signed out (signed-out views count; bots never fire the beacon).
-Mixing the DAY into the message is what bounds linkability — the same reader hashes
-differently tomorrow, so rows cannot be correlated across days and no durable pseudonym
-exists anywhere. That is also exactly why `unique_viewers` can only ever be a per-day
-figure. Mints nothing if the HMAC key is absent (fail closed, per AuthSupport): an
-unkeyed digest of a low-entropy subject is a confirmation oracle.
-⚠ Retention IS the erasure story. Rows delete within 48 hours and there is deliberately
-NO on-request delete path — `viewer_hash` is not reversible to a user id, so a per-user
-erasure request could not target this table. Belt and suspenders per
-`HeliusSeenSignaturesRepository`: an age TTL AND a row cap, with the overgrown alarm via
-RetentionHealthRepository, because here a silently-unkept 48-hour promise IS a broken
-privacy guarantee.
+F-324 post analytics. RETIRED (owner decision 2027-01-01): nothing writes to it. It held a
+keyed one-way hash per reader, post and UTC day, for a count of different readers that is
+no longer made. ⛔ Do not write to it again: view counts keep totals only.
+The table and its hourly sweep (`bcc_trust_post_reach_dedupe_sweep`: a 36-hour age TTL and
+a row cap) stay until a later release drops both, so that the rows still there go within
+48 hours. `RetentionHealthRepository` keeps watching it.
 - post_id · bigint unsigned · NO · PK (peepso_activities.act_id)
 - day · date · NO · PK (UTC, gmdate('Y-m-d'))
-- viewer_hash · binary(16) · NO · PK (keyed HMAC, per-day salt — never an identity)
+- viewer_hash · binary(16) · NO · PK (keyed HMAC, per-day salt)
 - seen_at · datetime · NO
 - Indexes: PRIMARY (post_id,day,viewer_hash) [uq]; idx_seen_at (seen_at)
 
@@ -902,10 +890,8 @@ trailing window of unread rows) and still does — a member who catches up betwe
 correctly gets nothing. What a content cursor cannot answer is "was this member already
 mailed for this window", and a send does not mark notifications read, so a repeated run
 composed the same email again. This table answers only the second question.
-⚠ THE SAFE DIRECTION IS THE OPPOSITE OF post_view_dedupe's. There, an undecidable
-claim counts the view as non-unique (under-counting beats over-counting). Here an
-undecidable claim means DO NOT SEND: a missed digest is one quiet week, a duplicate is a
-second email in a real person's inbox. Do not copy a caller across.
+⚠ THE SAFE DIRECTION IS NOT TO SEND. An undecidable claim means DO NOT SEND: a missed
+digest is one quiet week, a duplicate is a second email in a real person's inbox.
 ⚠ EVERY DATETIME IS UTC, deliberately NOT the site-local `created_at` convention
 (F-87 L3): `window_start` is an identity, not an observation, and must not shift under a
 timezone change. `window_start` is the most recent occurrence of the admin-chosen weekday
@@ -921,12 +907,12 @@ member whose `sent_at` is inside `DigestSendLedgerRepository::MIN_RESEND_INTERVA
 (6 days — not 7, so a cron that fires early or across DST is not blocked for the week),
 which holds in both orders. The PK stays the backstop for the same-bucket case, for two
 overlapping runs, and for a run resumed after a crash — the only case it alone covers.
-Retention per the post_view_dedupe contract: an age TTL (two windows) AND a row cap,
+Retention: an age TTL (two windows) AND a row cap,
 swept in bounded batches by `bcc_trust_daily_cleanup`, registered in
 RetentionHealthRepository so a stalled prune has something watching it. The cap stays
 BELOW `RetentionHealthSnapshot::DEFAULT_ALARM_THRESHOLD` — a cap above the shared
 watermark makes a healthy table read as permanently overgrown (PostReachRepository
-shipped exactly that bug once). Unlike post_view_dedupe this table holds a real user_id:
+shipped exactly that bug once). This table holds a real user_id:
 it records a mail the site sent, there is nothing to pseudonymise, and the row goes with
 the member on account erasure: the table is in the purge map
 `UserLifecycleService::onUserDeleted()` hands to `PageReadModelRepository::deleteUserData()`,
@@ -1060,6 +1046,7 @@ Member-on-member reports.
 - id · bigint unsigned · NO · PK auto
 - reported_id · bigint unsigned · NO · K
 - reporter_id · bigint unsigned · NO · K
+- page_id · bigint unsigned · NO · default 0 (the validator page the report was sent from; 0 = the member's profile)
 - reason_key · varchar(100) · NO
 - reason_detail · varchar(1000) · NO
 - status · varchar(20) · NO · K

@@ -1,6 +1,6 @@
 # BCC API View-Model Contract — V1
 
-**Status:** v1.397 · 2027-01-01 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
+**Status:** v1.398 · 2027-01-01 · Phase 1 deliverable. The documentation reconciliation entry remains a v1.NEXT draft.
 **Scope:** every endpoint the Next.js frontend (`bcc-frontend/`) calls during V1, and every view-model those endpoints return.
 **Authority:** this document is the lock point between WordPress (implements) and Next.js (consumes). When implementation diverges from this contract, the contract wins until a versioned contract update lands.
 **Decision references (`§Xn`):** `§J.*` is defined in [`trust-attestation-layer.md`](trust-attestation-layer.md) and in §J of this contract. Other lettered references (`§A`–`§L`, `§O`) cite the original V1 planning document, which was never committed to this repository and is no longer available. Where those decisions are still in force they are recorded in [`ai/DECISIONS.md`](ai/DECISIONS.md). Read an unresolvable `§Xn` as historical context, not as a link you can follow.
@@ -1610,13 +1610,14 @@ Feed items share an envelope and vary by `post_kind`.
 - `comment_count` is the number of visible (non-trashed) comments on the post at response-time. Server-computed via one batched COUNT(*) GROUP BY across the page. Clients MUST treat this as a count badge — the actual list is fetched separately via §4.13. *(v1.334)* It leaves out what the reader's thread leaves out ([Blocks in a thread](#thread-blocks)). `0` when there are no comments. ⚠ **Optional, not always present:** it is **omitted** for the `announcement` kind, whose discussion lives in its own comment type — §4.32.15 requires the real count or none, never the activity count this field is hydrated from. *(Corrected in v1.NEXT; the line said "Always present", which predates §4.32.15.)*
 - `helpful_count` + `viewer_has_marked` *(v1.397, optional)* — the post's **Mark helpful** pair, on the item itself, not inside `reactions`: the public total, and whether this viewer has marked it (`false` when anonymous). The same pair `POST`/`DELETE /feed/:id/helpful` answers with. Both keys are there or neither is: they are **absent** when the marks could not be read, on a kind that takes no reactions (an announcement, §4.32.15), and on the profile Blog tab (`GET /users/:handle/blog`), which does not run the feed pipeline. A `0` is a true zero.
 - `view_count` *(v1.NEXT)* — how many times the post has been read, as an integer. ⭐ **Present ONLY when the figure may be shown; otherwise the key is ABSENT.** Not `0`, not `null` — absent. A client renders nothing when the key is missing and must not substitute a zero.
-  - **The floor is 10.** Below ten views nothing is published. Two reasons point the same way: "3 views" under a member's name is a statement about how few people read them, on a surface they cannot opt out of; and a single-digit count is also the least reliable one, since views de-duplicate per reader per post per 30 minutes, so at that size the figure is mostly one reader's refresh habit.
+  - **The floor is 10.** Below ten views nothing is published. Two reasons point the same way: "3 views" under a member's name is a statement about how few people read them, on a surface they cannot opt out of; and a single-digit count is also the least reliable one, since a reader who comes back counts again *(v1.398)*, so at that size the figure is mostly one or two people's habits.
   - ⚠⚠ **An absent key is deliberately ambiguous, and a client must not try to resolve it.** Four different situations produce it: the post is under the floor, the server could not read the figure, the viewer may not see engagement signal on that post (a non-member of the group it was posted in), or the post is not a kind that carries one. Telling them apart would publish the very number the floor withholds — a `null` that meant "under ten" says the post has between one and nine views. All four mean *show nothing*.
-  - **Which number:** total views. **Never** `daily_unique_viewers`, and **never** the per-source breakdown — whether readers arrived from a profile, a group or a direct link is a fact about the audience, not about the post. The public figure is **indicative**: views are de-duplicated per reader per 30-minute window, and for a signed-out reader that window is keyed on the coarsened network. The author's own analytics (`GET /me/posts/:id/analytics`) keep their totals exact from the first view. *(v1.270)* Their per-source breakdown has its own floor: each figure in it reads "<5" until it reaches 5 (§4).
+  - **Which number:** total views. **Never** the per-source breakdown — whether readers arrived from a profile, a group or a direct link is a fact about the audience, not about the post. The public figure is **indicative**: nothing about a reader is kept, so the same reader can count more than once *(v1.398)*. The author's own analytics (`GET /me/posts/:id/analytics`) keep their totals exact from the first view. *(v1.270)* Their per-source breakdown has its own floor: a source's views read "<5" until they reach 5 (§4).
   - **Which posts:** the kinds a person writes — `status`, `photo`, `gif`, `review`, `blog_excerpt`, `announcement`. (⚠ `gif` is a status post carrying a GIF attachment, reported under its own kind; it joined this list in the §10 correction below, having been missing from §4's allowlist too.) A `watch_batch` or `page_claim` never carries one; "500 views" on a system event is a metric about the system.
   - ⚠ **Indicative, not audited**, exactly as the author's analytics are, and nothing in trust, ranking, eligibility or moderation reads it. On the shared `/feed/hot` page the figure is part of a payload cached for 300s, behind `s-maxage=300` and a client's own revalidation, so it can lag by **up to about fifteen minutes**. That is accepted rather than overlooked: the alternative is a per-request read on the hottest path for a cosmetic number.
   - ⚠ **Absent on the profile Blog tab** (`GET /users/:handle/blog`), which does not run the feed hydration pipeline — the same reason `can_report`, `can_delete` and `can_view_analytics` are absent there.
-  - ⚠ **Nothing records views until a client sends the beacon.** The figure comes from `POST /bcc/v1/posts/:id/view` (§4, v1.153), whose only caller is the client itself, so on a deployment where no client fires it every post is under the floor and the key is absent everywhere. That is the expected state, not a fault.
+  - ⚠ **View counting can be switched off for the whole site, and is off by default** *(v1.398, the option under `POST /posts/views`, §4)*. Off, the key is absent on every item and the server reads no counts. On the shared `/feed/hot` page a change of the switch can take as long to show as the figure itself (the line above about `/feed/hot`).
+  - ⚠ **Nothing records views until a client sends them.** The figure comes from `POST /bcc/v1/posts/views` (§4), whose only caller is the client itself, so where no client sends it every post is under the floor and the key is absent everywhere. That is the expected state, not a fault.
   - ⚠ **Contrast with `comment_count` above, which is `0` when empty wherever it is sent.** A zero comment count is a true and harmless figure, so that field sends it; a zero view count on a post someone is reading is visibly false, which is why this one withholds instead. (Both are optional, for different reasons: `comment_count` is omitted only for `announcement`, while `view_count` is omitted whenever the figure may not be shown.)
 - `permissions.can_view_analytics` *(v1.NEXT, F-324)* — may this viewer open the post's stats (`GET /me/posts/:id/analytics`, §4)? `allowed: true` for the post's **author only**: there is no administrator bypass (unlike `can_delete`). Everyone else, anonymous included, gets `{ "allowed": false, "unlock_hint": null }`, with no "Sign in to …" hint, because signing in would not unlock another member's stats. It is the same owner rule the route enforces, read from one server-side predicate, so the two cannot disagree. A client shows the stats panel only on `allowed`. It never compares the author with the viewer itself, and never fires the request just to learn the answer from a 404. Like every FeedItem permission it is the post-local 2-key entry, with **no `reason_code`** (the map stays homogeneous; decided 2026-11-24, see `can_repost` / `can_quote`). ⚠ On the shared, anonymously hydrated `/feed/hot` page it is `false` for every reader, as `can_report` and `can_delete` are there. The panel lives on the post's own page (`GET /feed/:id`, by act id or shortcode), which is answered for the viewer. ⚠ The profile Blog tab (`GET /users/:handle/blog`) emits default permissions, so the key is absent there and reads as `false`, like `can_report` and `can_delete`.
 - `permissions.can_interact` *(v1.393)* — may this reader react to and comment on a community's post? Sent **only** on a post inside a community and **only** to a signed-in reader. A missing key means "not known", never "no": the client then behaves as it did before the key existed.
@@ -2672,7 +2673,8 @@ Silent-refresh seam: exchanges a recently-expired (or near-expiry) Bearer JWT fo
   - *(v1.345)* the member's own privacy settings: `PATCH /me/profile-prefs` (who sees the profile and its parts), `PATCH /me/profile/fields/:key/visibility` (who sees one field) and `PATCH /me/messages-prefs` (who may message them). They hold choices, no text. One field stays closed: a `PATCH /me/profile-prefs` that carries `mentor_opt_in` is refused as a whole, with the same `403` or `503` as a gated write, and saves nothing;
   - `DELETE /me/push-subscriptions/:id` (subscribing is refused);
   - `/me/blocks` and `/me/blocks/:id`;
-  - the password change, `PATCH /me/account/password`, in every state.
+  - the password change, `PATCH /me/account/password`, in every state;
+  - *(v1.398)* the view count, `POST /posts/views`: a total that holds nothing about the reader.
 - **Account-identity writes** (`PATCH /me/account/email`, `POST /me/account/email/verify`, the recovery email and its verify step, `POST /auth/wallet-link`, `DELETE /me/account`): refused while suspended (`403` `account_suspended`). When the suspension state **cannot be read**, they answer `503` `bcc_unavailable` ("try again").
 - **Every other write** *(v1.344)* gives the same `503` `bcc_unavailable` "We could not confirm your account status. Please try again in a moment." when the state cannot be read. Nothing was written: keep what the member typed and let them try again. An unreadable state is never remembered, so the next request asks again. What is allowed while suspended (the list above) keeps working.
 - Anonymous requests and reads (GET/HEAD/OPTIONS) are never gated.
@@ -3077,6 +3079,7 @@ Full User view-model.
   always agree; the card's copy of the count follows the same switch
   through its own read.
 - **`indexable`** *(v1.228, F-518)*: `true` when a search engine may index this profile page, by the same rule `GET /bcc/v1/sitemap/members` lists members with (§4.33), so a profile is in the sitemap exactly when its page is indexable. It is the anonymous answer whoever asks, the owner included, and `false` whenever a read behind it fails. Clients set the page's robots tag from it and never derive it from `flags`, `profile_visibility` or the handle.
+- **`shows_profile_posts`** *(v1.398)*: `bool`. Does this viewer's page of the profile have the section "Posts from others" ([below](#profile-posts))? `false` signed out, and for everybody until an administrator has saved the site-wide switch for the first time. While the switch is on, `true` for whoever may open the profile; while it is off, only on a profile that has such posts. When that can't be read it says `true`, and the list then answers for itself. It doesn't promise that the list has a post for this viewer. An older server leaves the key out, which means no.
 
   `tabs` entries are `{key, label, count, hidden}`. **v1.49 split:**
   key `reviews` counts reviews RECEIVED (`counts.reviews_received` —
@@ -3271,6 +3274,107 @@ Per-member activity wall — a single-author slice of the same activity stream t
   ⚠ **The items are filtered as CANDIDATES, not out of a fetched page**, so `pagination` stays honest: pages are not short, and `next_cursor` / `has_more` keep describing the page actually returned. A client paging this tab needs no change.
   ⚠ **The posts still exist.** They remain in `/feed`, `/feed/hot` and `/feed/tag`, and at their own permalink — the switch governs this member's PROFILE, not the content. Only `blogs` and `reviews` have a module of their own; Disputes items (`dispute_signed`) are deliberately unaffected, matching the decision that the Reviews switch covers only reviews the member wrote.
 - **Mapping:** `FeedRankingService::getActivityForAuthor($authorId, $viewerId, …)` — the single-brain feed composition scoped to one author; `excludedGroupIds = (non-open group ids) − (viewer membership ids)` forwarded to the SQL so wall posts in groups the viewer can't see are dropped. Handler `UsersEndpoint::activity` (route `UsersEndpoint.php:228`).
+
+<a id="profile-posts"></a>
+##### Posts from others on a member's profile *(v1.398)*
+
+What other members wrote on this member's profile. Three routes of their own; comments, stokes and reports use the routes every post has.
+
+⚠ **Switched off by default.** An administrator turns it on in wp-admin, "Posts on profiles" (option `bcc_trust_profile_posts_enabled`). Until it was saved for the first time there is no such post and `shows_profile_posts` is `false` for everybody. Switched off again, nobody can write or comment there; posts already made stay readable, and their authors and the profile's owner can still delete them.
+
+- **Where they are:** on that profile only. They are in no feed, not in `GET /users/:handle/activity`, and count in no topic list. They can't be reposted or marked helpful, and have no view count and no page of their own.
+- **Who can write** follows the member's existing setting "Who can post on my profile" (`post_visibility`, `/me/profile-prefs`); never chosen means members can. Nobody writes on their own profile this way.
+- **Who sees them:** whoever may open the profile, signed in, less posts by authors this viewer may not see (a profile setting, a block, a suspension). A block between the author and the profile's owner hides the post from everybody, site administrators included.
+- **Comments** (§4.13's routes, with the post's `feed_id`): open to whoever sees the post; for everybody else, signed out included, 404 as for a missing post. Everybody who sees it can comment while the owner takes posts from them, the post's author included; the owner always can. A refusal is `bcc_forbidden` 403 with `error.data.reason_code` `owner_closed` or `sender_restricted`, `bcc_feature_disabled` 403 with `feature_off`, or `bcc_unavailable` 503. The profile's owner can delete any comment they see there. A block between the owner and a commenter hides that comment from everybody except site administrators.
+- **Helpful marks** don't exist there: a comment carries no helpful keys, and the helpful routes answer 404.
+- **Links:** a bell or a report leads to `/u/{handle of the profile's owner}?tab=activity&profile_post={id}`. The client passes that number on as `post` and shows `linked_post` first.
+
+#### `GET /bcc/v1/users/:slug/profile-posts` *(v1.398)*
+
+The section's posts, newest first.
+
+- **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
+- **Path:** `slug` (the member's handle)
+- **Query:** `limit` (optional, default 10, clamped to 1–50) · `cursor` (optional, the `next_cursor` of the page before) · `post` (optional, the number of one post the viewer came for; sent with every page)
+- **Response 200:**
+  ```json
+  {
+    "items": [
+      {
+        "id": 4812,
+        "body": "Thanks for the help yesterday.",
+        "author": "...MemberSummary per §3.1...",
+        "posted_at": "2027-01-10T09:30:00+00:00",
+        "feed_id": "feed_4812",
+        "comment_count": 2,
+        "stoke_count": 5,
+        "viewer_has_stoked": false,
+        "permissions": {
+          "can_delete":  { "allowed": true, "unlock_hint": null, "reason_code": null },
+          "can_report":  { "allowed": true, "unlock_hint": null, "reason_code": null },
+          "can_comment": { "allowed": true, "unlock_hint": null, "reason_code": null },
+          "can_stoke":   { "allowed": true, "unlock_hint": null, "reason_code": null }
+        }
+      }
+    ],
+    "linked_post": null,
+    "pagination": { "next_cursor": "4790" },
+    "posting_enabled": true,
+    "owner_allows": null,
+    "max_length": 1000,
+    "permissions": { "can_write": { "allowed": true, "unlock_hint": null, "reason_code": null } }
+  }
+  ```
+  - **`body`** is plain text with `&`, `<` and `>` coded (`&amp;`, `&lt;`, `&gt;`), like the text of a feed post. Decode it once and show it as text, never as HTML.
+  - **`author`** always has `reputation_tier`.
+  - **`linked_post`** is the post named by `post`, in the shape of an item. It is left out of `items` on every page, so it can be shown first however old it is. `null` when no `post` was asked for, and also when that post is not on this profile, is gone, or is not for this viewer. The answer doesn't say which.
+  - **`pagination.next_cursor`** is a string or `null`. A page can hold fewer items than `limit`, even none, and still have one. The list ends when it is `null`.
+  - **`posting_enabled`** is the site-wide switch.
+  - **`owner_allows`** is for the profile's owner: does their setting let others write? `null` for every other viewer, and when it could not be read.
+  - **`can_write.reason_code`** ∈ `feature_off | own_profile | sender_restricted | owner_closed | writer_private | profile_limit | daily_limit | unavailable`. `unlock_hint` is the sentence to show. Treat an unknown code as a general refusal.
+  - **`can_comment.reason_code`** ∈ `feature_off | owner_closed | sender_restricted | unavailable`. The thread can still be read.
+  - **`can_report`** is refused on one's own post (`own_post`), **`can_delete`** with `not_yours`.
+  - **`comment_count`** is this reader's count, as on a feed item.
+- **Errors:** `bcc_unauthorized` 401 · `bcc_not_found` 404 (no such member) · `bcc_forbidden` 403 with `error.data.reason: "profile_private"` · `bcc_unavailable` 503 when the posts or the blocks could not be read. Retry.
+- **Cache:** `Cache-Control: private, no-store`
+- **Mapping:** `ProfilePostsEndpoint` → `ProfilePostService` → `ProfilePostRepository`; who may see, write and comment is `ProfilePostAccess`.
+
+#### `POST /bcc/v1/users/:slug/profile-posts` *(v1.398)*
+
+Write on another member's profile.
+
+- **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
+- **Body:** `{ "body": "..." }` (**required**): plain text, 1 to 1,000 characters after trimming, counted as typed.
+- **Response 201:** `{ "post": { ... } }`, the shape of an item above.
+- **Errors:** where the table names a `reason_code`, it is in `error.data`. Go by it, not by the sentence.
+
+  | Code | Status | `reason_code` | When |
+  |---|---|---|---|
+  | `bcc_invalid_request` | 400 | – | empty or too long (without `body`, WordPress's `rest_missing_callback_param` 400) |
+  | `bcc_forbidden` | 403 | `own_profile` | the caller's own profile |
+  | `bcc_forbidden` | 403 | `owner_closed` | the owner takes no posts from this caller. The answer doesn't say why |
+  | `bcc_forbidden` | 403 | `writer_private` | the caller's own profile is not open to members |
+  | `bcc_forbidden` | 403 | `sender_restricted` | the caller's account is restricted |
+  | `bcc_forbidden` | 403 | `profile_closed` | the profile closed to the caller while they were sending |
+  | `bcc_feature_disabled` | 403 | `feature_off` | the site-wide switch is off |
+  | `bcc_rate_limited` | 429 | `profile_limit` | 3 posts by this caller on this profile in the last 24 hours |
+  | `bcc_rate_limited` | 429 | `daily_limit` | 10 posts by this caller on other members' profiles in the last 24 hours |
+  | `bcc_rate_limited` | 429 | – | more than 10 tries in 5 minutes; refused tries count |
+  | `bcc_unavailable` | 503 | – | something could not be read or written. Retry |
+
+  A profile the caller may not open is the 403 `profile_private` above, an unknown member 404. A suspended member gets the one write gate's 403 first (`account_suspended`, see `GET /auth/session`). Deleted posts still count towards the two limits of 24 hours.
+- **Side effects:** the owner gets the bell `bcc_profile_post` (§4.10's preferences). No push and no email.
+- **Cache:** `Cache-Control: private, no-store`
+
+#### `DELETE /bcc/v1/profile-posts/:id` *(v1.398)*
+
+Delete such a post: its author, the profile's owner, or a site administrator. Its comments go with it. **Works while the site-wide switch is off.**
+
+- **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
+- **Path:** `id` (int, the `id` of the item).
+- **Response 200:** `{ "deleted": true }`
+- **Errors:** `bcc_forbidden` 403 (the caller can see the post but may not delete it; the write gate's `account_suspended`) · `bcc_not_found` 404 for any other post, there or not · `bcc_feature_disabled` 403 (deleting posts is switched off, `bcc_post_delete_enabled`) · `bcc_rate_limited` 429 (the budget of `DELETE /feed/:feed_id`) · `bcc_unavailable` 503.
+- **Cache:** `Cache-Control: private, no-store`
 
 #### `GET /bcc/v1/users/:slug/followers`
 
@@ -5343,7 +5447,8 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
     "bcc_announcement_restored":  true,
     "bcc_community_owner_appointed": true,
     "bcc_validator_team_ended":   true,
-    "bcc_content_report_filed":   true
+    "bcc_content_report_filed":   true,
+    "bcc_profile_post":           true
   },
   "push": {
     "enabled": false,
@@ -5397,6 +5502,8 @@ Two-route surface (`GET` + `PATCH /me/notification-prefs`) covering three delive
   - *"A post was reported. Open the reports queue to check it."* (this one too for a reply to a review, and for an announcement reported through its feed card)
   - *"A comment was reported. Open the reports queue to check it."* (from the day comments can be reported)
   - *"An announcement was reported. Open the reports queue to check it."*
+- **v1.398:** new bell key `bcc_profile_post` (default on, **in-app only**: no push variant, excluded from the email digest). To a member when another member wrote on their profile ([Posts from others](#profile-posts)); nothing rings while that is switched off. `actor` = the writer; `external_id` = the post. `link` is `/u/{handle of the owner}?tab=activity&profile_post={id}`. Message: *"@{writer} wrote on your profile."*
+  - The bells and pushes for a comment, a reply or a mention under such a post open the same link, and go only to somebody who surely sees the post. The profile's owner gets none for a comment there, only for a reply to a comment of their own or a mention.
 - `email_digest` defaults `false` (opt-in).
 - `push.enabled` is the master toggle. Defaults `false` until the user explicitly enables it (a browser permission prompt fires on enable; no silent dispatch).
 - `push.events.*` defaults are all-on per V2 Phase 1 §P1.C3 — anti-noise carries the load via debounce + 5-min aggregation in `PushDispatcher`. The push event taxonomy is intentionally narrower than the bell ("bell shows everything; push is 'you really need to know'"). Adding a new push event requires extending `NotificationPrefs::PUSH_TYPES` server-side and the corresponding subscriber wiring.
@@ -5587,9 +5694,11 @@ A block counts in both directions in every discussion, whoever made it.
 
 Paginated list of visible comments on the parent post.
 
+*(v1.398)* Under a post on a member's profile, the rules of [Posts from others](#profile-posts) say who reads, writes and deletes, for this route and the two below.
+
 *(v1.391)* A comment hidden by moderation is left out for everybody, its author and site administrators included, and counts neither in `reply_count` nor in the post's `comment_count`. Its replies stay. Restored, it is back in its place. Replying to it answers as to a deleted comment, `bcc_invalid_request 400`, or `bcc_unavailable 503` when it could not be read whether it is hidden. Its author and a site administrator can still delete it; for anybody else it is an unknown comment.
 
-- **Auth:** optional. Anonymous viewers get the same list on non-gated posts.
+- **Auth:** optional. Anonymous viewers get the same list on non-gated posts; *(v1.398)* under a post on a member's profile, 404.
 - **Holder-Groups gate:** when the parent post is in a PeepSo group (post-meta `peepso_group_id` set), the viewer MUST be a member (`gm_user_status` ∈ `member`, `member_owner`, `member_manager`, `member_moderator`, `member_readonly`). Non-members get `bcc_forbidden 403`, unless they cannot see the post at all, which is `bcc_not_found 404` (v1.99).
 - **Query params:**
   - `limit` (int, optional, default 20, max 50)
@@ -5651,7 +5760,7 @@ Create a comment on the parent post.
 Delete a comment: the viewer's own or, *(v1.391)* for a site administrator, any comment in a thread they can read.
 
 - **Auth:** required. Anonymous → `bcc_unauthorized 401`.
-- **Authorization:** the comment's author, or *(v1.391)* a site administrator (`manage_options`) for a comment in a thread `GET /posts/:feed_id/comments` answers for them. A thread closed to them (a community they are not in, a removed post) answers `bcc_not_found 404`. Everybody else gets `bcc_forbidden 403`, the post's author and a community's owner included.
+- **Authorization:** the comment's author, or *(v1.391)* a site administrator (`manage_options`) for a comment in a thread `GET /posts/:feed_id/comments` answers for them. A thread closed to them (a community they are not in, a removed post) answers `bcc_not_found 404`. Everybody else gets `bcc_forbidden 403`, the post's author and a community's owner included. *(v1.398)* On a post on a member's profile, that member can delete any comment they see there.
 - **Response 200 data shape:**
   ```json
   { "comment_id": "comment_2210184" }
@@ -5661,13 +5770,13 @@ Delete a comment: the viewer's own or, *(v1.391)* for a site administrator, any 
   - `bcc_unauthorized 401` — anonymous.
   - `bcc_forbidden 403` — viewer is neither the author nor a site administrator, and can see the parent post.
   - `bcc_not_found 404` — comment doesn't exist or already trashed, **or (v1.99) it is someone else's comment on a post the viewer cannot see, or `feed_id` is not its parent**, *(v1.334)* or one the list leaves out for the viewer ([Blocks in a thread](#thread-blocks)). Same body ("Comment not found.") in every case.
-  - `bcc_unavailable 503` *(v1.391)* — only for a site administrator deleting somebody else's comment: the blocks could not be read. Nothing was deleted. Retry.
+  - `bcc_unavailable 503` *(v1.391)* — only for a site administrator *(v1.398: or a profile's owner)* deleting somebody else's comment: the blocks, or *(v1.398)* whether it is hidden, could not be read. Nothing was deleted. Retry.
   - `bcc_internal_error 500` — `wp_trash_post` returned false.
 - **Side effects:**
   - The comment's `wp_post.post_status` transitions to `trash`. Subsequent `GET` lists exclude it (filtered on `post_status='publish'`).
   - Replies stay, at the top level. An attached picture is deleted for good. The author isn't notified.
-  - `bcc_comment_deleted` event emitted on the §A3 bus. *(v1.391)* Its fifth value says who deleted: `owner` (the author) or `admin`.
-  - *(v1.391)* A site administrator deleting somebody else's comment is recorded in the audit log, without the text.
+  - `bcc_comment_deleted` event emitted on the §A3 bus. *(v1.391)* Its fifth value says who deleted: `owner` (the author), `admin` or *(v1.398)* `profile_owner` (the member whose profile the post is on).
+  - *(v1.391)* A site administrator deleting somebody else's comment is recorded in the audit log, without the text; *(v1.398)* so is a profile's owner.
 - **Cache:** `no-store`.
 
 ### 4.14 Photo posts (v1.5)
@@ -5869,7 +5978,7 @@ Profile-wide visibility + post-on-my-wall default + birthday-year toggle.
     - **`friends` is new in v1.91.** The level existed in storage and was honoured by PeepSo's own surfaces, but this endpoint's token map had no entry for it, so a member could not select it through BCC at all — only through PeepSo's own profile UI.
     - ⚠ **30 is `PeepSoFriendsPlugin::ACCESS_FRIENDS`, defined and enforced by the peepso-friends plugin, not by PeepSo core** (which declares only 10, 20 and 40). It means the PeepSo **friends** list, which is a mutual, request-and-accept relation — *not* BCC followers, which are one-directional. With peepso-friends inactive the level falls through PeepSo's ladder and stays **denied**, which is the fail-closed direction.
     - ⚠ `default_post_audience` gained `friends` (30) in v1.121. Until then a stored `peepso_last_used_post_privacy` of 30 — which PeepSo's own posting UI sets — was reported as `members`, so a read-modify-write round-trip through this endpoint wrote 20 back and **loosened** friends to members silently. It now round-trips faithfully. ⚠ Note what the value means today: with peepso-friends absent, `act_access = 30` resolves to the author alone, so `friends` is honest about the stored setting while that setting currently behaves as "only me".
-  - `post_visibility` → `peepso_profile_post_acc` user_meta. PUBLIC is intentionally absent (matches PeepSo's `access-profile-post` UI which strips it).
+  - `post_visibility` → `peepso_profile_post_acc` user_meta. PUBLIC is intentionally absent (matches PeepSo's `access-profile-post` UI which strips it). *(v1.398)* It decides who can write on the profile once [Posts from others](#profile-posts) is switched on: `members` lets others write, `private` doesn't.
   - `hide_birthday_year` → `peepso_hide_birthday_year` user_meta, "1"/"0".
   - `hide_online` *(documented v1.64 — shipped earlier)* → `peepso_hide_online_status` user_meta, "1"/"0" — PeepSo's presence indicators treat "1" as "hide the green dot".
   - `hide_from_search` *(documented v1.64 — shipped earlier)* → `peepso_is_hide_profile_from_user_listing` user_meta, "1"/"0" — "1" excludes the user from directory + member search (direct profile links still work). **Since v1.133 (F-257) this is THE one hidden-from-search flag:** `/me/privacy`'s `discovery_optout` is an alias that reads and writes it, so the two always agree. *(Since v1.235, F-519)* Directory and member search exclude the user when ANY stored row of this key reads as on: `1`, `true`, `on` or `yes`, in any case. The strictest row wins. BCC itself writes only `"1"`/`"0"`. The legacy `bcc_privacy_discovery_optout` counts only until the F-257 fold has completed, as before. Its old rows stay in place, so reading them afterwards would hide again a member who has since turned visibility back on.
@@ -7539,6 +7648,8 @@ File a content report against a feed item or an **announcement** (§K1 Phase B).
 
 - **Comments (v1.397):** a comment is reported as a `feed_item` with the number of its `comment_id` (`comment_<n>` → `n`). Whoever may read its thread (`GET /posts/:feed_id/comments`) may report it, a `member_readonly` included. As with posts, a block either way doesn't stop a report. A comment that is deleted or hidden, one in a thread the reporter may not read, and one whose state could not be read are the 404 below. One's own is `400` "You can't report your own comment.". Enough reports hide it as they hide a post. The moderation queue shows it as `post_kind: "comment"`: `preview` is its text (at most 240 characters, `""` for a comment that is only a picture), `media` its picture as in §3.5 (`null` for every other kind and for a comment without one), `author_id` its author, `post_url` the post it is under. `GET /admin/reports?post_kind=comment` filters to it; `status` and `gif` leave comments out. That route answers `bcc_unavailable` 503 when it could not be read which reports are about comments.
 
+- **Posts on a member's profile (v1.398):** reported as a `feed_item` with the item's `id`, and their comments as every comment. Whoever sees the post there may report it; for anybody else it is the 404 below. The moderation queue shows it as `post_kind: "profile_post"`, `GET /admin/reports?post_kind=profile_post` filters to it, and `post_url` leads to the section (also for a comment there, whose `post_kind` stays `comment`).
+
 - **Auth:** Bearer **required**. Anonymous → `bcc_unauthorized` 401.
 - **Body (JSON):** `target_kind` (**required**, ∈ `feed_item | announcement`) · `target_id` (**required**, int ≥ 1 — the `act_id` for `feed_item`, the **bare integer announcement id, prefix stripped** for `announcement`; see below) · `reason_code` (**required**, ∈ `spam|harassment|hate|violence|misinformation|other`) · `comment` (optional, ≤ 500 chars; **required when `reason_code = other`**)
 - **Response 200:** `{ "data": { "ok": true, "report_id": 5512, "status": "created" } }` — `status` ∈ `created | existing` (UNIQUE `(reporter, target_kind, target_id)` blocks a second row; `existing` returns `report_id: 0`).
@@ -7669,16 +7780,21 @@ capability that must agree with this route.
 
 #### `POST /bcc/v1/report-user`
 
-Report another **member** (distinct from `POST /me/reports`, which reports a `feed_item`). Member-report → wp-admin "User Reports" moderation tab → admin "penalize" applies a trust-score deduction (`bcc.trust.admin_report_penalty`). This is the BCC trust-engine member-report path; it is independent of PeepSo's native flag-only profile report. Registered in `DisputeController` (`bcc/v1` namespace). **Implemented + admin-wired; the headless frontend does not yet surface a "report member" button — V1.5 frontend work.**
+Report another **member**, or *(since v1.398)* the operator of a validator page by the page's id (distinct from `POST /me/reports`, which reports a `feed_item`). Member-report → wp-admin "User Reports" moderation tab → admin "penalize" applies a trust-score deduction (`bcc.trust.admin_report_penalty`). This is the BCC trust-engine member-report path; it is independent of PeepSo's native flag-only profile report. Registered in `DisputeController` (`bcc/v1` namespace). The website sends it from `ReportMemberModal`.
 
 - **Auth:** Bearer **required** (`is_user_logged_in() && Permissions::is_not_suspended(null, false)`).
-- **Body (JSON):** `reported_user_id` (**required**, int ≥ 1) · `reason_key` (**required**) ∈ `spam|harassment|fraud|misinformation|inappropriate|impersonation|other` (`sanitize_key`) · `reason_detail` (optional, string, ≤ 1000, `sanitize_textarea_field`, default `""`; **required ≥ `BCC_DISPUTES_MIN_DETAIL_LENGTH` chars when `reason_key = other`**)
+- **Body (JSON):** exactly one of `reported_user_id` (int ≥ 1, a report from the member's profile) and `page_id` (int ≥ 1, *since v1.398*, a report from a validator page; the server looks up who runs it) · `reason_key` (**required**) ∈ `spam|harassment|fraud|misinformation|inappropriate|impersonation|other` (`sanitize_key`) · `reason_detail` (optional, string, ≤ 1000, `sanitize_textarea_field`, default `""`; **required ≥ `BCC_DISPUTES_MIN_DETAIL_LENGTH` chars when `reason_key = other`**)
 - **Response 200:** `{ "data": { "message": "Your report has been submitted. Our team will review it shortly." }, "_meta": {...} }`
-- **Errors (bare codes, not `bcc_`-prefixed — consistent with the legacy `DisputeController` routes; the Phase 6 `/disputes/:id/vote` trio is the `bcc_dispute_vote_*` exception):** `rate_limited` 429 (60s submit throttle) · `cannot_self_report` 400 · `user_not_found` 404 · `detail_required` 400 (`other` with too-short detail) · `report_limit_reached` 429 (reporter ≥ 5/day) · `already_reported` 409 (active report already exists reporter→reported) · `target_report_limit` 429 (target already has ≥ 10 active reports — anti-brigading) · `db_error` 500
+- **Errors (bare codes, not `bcc_`-prefixed — consistent with the legacy `DisputeController` routes; the Phase 6 `/disputes/:id/vote` trio is the `bcc_dispute_vote_*` exception):** `rate_limited` 429 (60s submit throttle) · `cannot_self_report` 400 · `user_not_found` 404 · `detail_required` 400 (`other` with too-short detail) · `report_limit_reached` 429 (reporter ≥ 5/day) · `already_reported` 409 (active report already exists reporter→reported) · `target_report_limit` 429 (target already has ≥ 10 active reports — anti-brigading) · `db_error` 500 · *(since v1.398)* `invalid_target` 400 (both or neither of `reported_user_id` and `page_id`)
+- **A report with `page_id`** *(v1.398)*:
+  - **No answer says who runs the page.** `page_not_reportable` 409 "This page can't be reported right now." covers every reason: no such page or none the viewer can open, not a validator page, no single verified operator, nothing from the operator shown on it, the viewer's own page, or something that could not be read. `cannot_self_report` and `user_not_found` never answer such a request, and the sentences say "this page", not "this user".
+  - **When it can be reported:** exactly when the card shows the viewer the operator's own text or links (`operator_profile` with more than a name and a logo), and the page isn't theirs.
+  - **Each place counts for itself.** `already_reported` and `target_report_limit` look only at reports from the same page; those from a profile only at reports from the profile. A report from the page and one from the same member's profile are two reports. The limits per reporter (one a minute, five a day) go over all of them.
+  - **Clients:** send the page's id only, never a guess at the member. Go by the code, not the sentence.
 - **Rate limit:** 1 / 60s / reporter, plus the 5/day reporter cap and the 10-active-against-target ceiling above.
-- **Side effects:** inserts a `bcc_user_reports` row (`DisputeRepository::createReport`); enqueues two async emails (`bcc_disputes_email_reported_user`, `bcc_disputes_email_admin_report`) — enqueue failures are isolated so the 200 still returns and the row remains for a later retry; `CoreLogger::audit('user_reported', …)`.
+- **Side effects:** inserts a `bcc_user_reports` row (`UserReportRepository::createReport`; `page_id` is 0 for a report from a profile); enqueues two async emails (`bcc_disputes_email_reported_user`, `bcc_disputes_email_admin_report`; the staff one carries only the report's number, its reason, "a profile" or "a validator page", and a link to the list) — a failed enqueue doesn't change the 200, and that email is not sent later; the report is in the staff list either way; `CoreLogger::audit('user_reported', …)`.
 - **Cache:** `no-store`.
-- **Mapping:** `DisputeController::report_user` (route `DisputeController.php:82`) → `DisputeRepository::createReport` (+ guards `hasActiveReport` / `countRecentReportsByReporter` / `countActiveReportsAgainst`). Admin adjudication: wp-admin "User Reports" tab (`DisputeAdmin` + `ReportListTable`) → `updateReportStatus` + `bcc.trust.admin_report_penalty`.
+- **Mapping:** `DisputeController::report_user` → `ReportedPage::operatorShownTo` (only with `page_id`) → `UserReportRepository::createReport` (+ guards `hasActiveReport` / `countRecentReportsByReporter` / `countActiveReportsAgainst`). Admin adjudication: wp-admin "User Reports" tab (`DisputeAdmin` + `ReportListTable`) → `updateReportStatus` + `bcc.trust.admin_report_penalty`.
 
 #### `GET /bcc/v1/me/messages-prefs`
 
@@ -7839,7 +7955,7 @@ Create a post. The `kind` discriminator routes to one of three writers (`status`
 - **Body (common):** `kind` (string, optional, default `status`) ∈ `status|review|blog` (`sanitize_key`) · `content` (string, **required**) — kind-dependent (PeepSo's `add_post` owns escaping; not `wp_kses`'d at the REST layer).
 - **Body (`kind=status`):** `group_id` (int, optional, > 0 — §4.7.6 group-scope; viewer must be an active member, validated before throttle) · `visibility` (string, optional, default `members_only`) ∈ `members_only|public_group|public_all` (only meaningful when `group_id > 0`; unrecognized clamps to `members_only`; stored `_bcc_post_visibility`; **`public_all` is authorization-gated — see the §4.14 `visibility` rule: open → any posting member, closed/secret → owner/admin or opted-in members, else `bcc_permission_denied 403`**) · `hall_feed` (string, optional, default `main`) ∈ `main|ranked` *(v1.62 — Rank Phase 7, spec §21.3; status kind only)* — Hall feed-channel selector: `ranked` targets the Hall's second feed and is only valid when `group_id` targets a **Hall** (`ranked` with no group or a non-Hall group → `bcc_invalid_request 400` "Only Halls have a ranked feed."); anything except the literal `ranked` clamps to `main` (defense in depth — a malformed value posts to the main channel it was always allowed to post to). The write gate is `can('post_ranked_hall_feed')` (Journeyman+ AND Neutral+ AND not suspended AND not in §14.2 recovery), checked **after** membership so a Hall member below Journeyman gets the honest capability denial (`bcc_forbidden 403`, reason in `error.data.reason` ∈ `suspended|new_member|below_journeyman|below_neutral|in_recovery`), not a shape error. A ranked post is stamped `_bcc_ranked_feed = '1'` post-meta (main-channel posts carry no marker) · content 1–500 chars.
 - **Body (`kind=status`, page target, v1.83):** `target_page_id` (int, optional, > 0) writes the post for that validator page. It is still the author's own status post, on their wall and the Floor, plus a page marker that puts it on `GET /pages/:id/feed` and fills `page_context`. Refused before the content and throttle gates, so a refusal writes nothing, spends no throttle slot and fires no event: with `group_id` as well → `bcc_invalid_request` 400; author not the page's **current** verified operator → `bcc_forbidden` 403 with `error.data.reason_code` = `not_claimer`, one identical body for a stranger, another page's operator, an unclaimed, contested or non-validator page. A suspended author gets the ordinary suspended 403 first, with no `reason_code`. The `/posts/photo` and `/posts/gif` routes take no page target: page posts are text only. `target_page_id` keeps its review meaning on `kind=review`.
-- **Body (`kind=review`):** the target is **either** an entity page **or** a member. Entity: `target_page_id` (int, > 0; `group_id` ignored). Member (Slice 2, Architecture A — a person is a trust subject): `target_kind` = `user_profile` + `target_user_id` (int, > 0) — resolved server-side to the member's lazily-provisioned self-page; the self-page id scheme stays a backend detail. Always: `grade` (string, **required**) ∈ `trust|neutral|caution` (→ vote_type +1/0/−1) · content 1–4000 chars (the written reason — required for every review, incl. a down-review). A member down-review additionally fails closed (`bcc_forbidden`) when the target reported the voter within `BCC_TRUST_RETALIATION_WINDOW_DAYS`; self-reviews and the Trusted/Elite downvote gate apply identically to entity votes. *(v1.327)* A review of a member follows the rule a vouch for one does (`POST /me/attestations`, `user_profile`): the reviewer may open the member's profile, the member is not suspended, and there is no block in either direction. Otherwise the answer is the one a member who does not exist gets, `bcc_not_found` 404 "Target not found.", with nothing written; unreadable blocks answer `bcc_unavailable` 503. It holds for a new review and for a change to one, and also when the member is named by the self-page id in `target_page_id`. Reviews already written stay, and `DELETE /me/reviews/:id` is never refused by it. *(since v1.192)* An entity page that is SECRET (`peepso_page_privacy = 2`) and that the reviewer may not see (its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`) is refused exactly as a page that does not exist: `bcc_forbidden` 403 "Invalid page". Nothing is written and nobody is notified. An unreadable privacy state refuses too. *(v1.397)* After BCC staff found their downvote unfair in a dispute (§4.30) the reviewer can't downvote that page again, an entity page or a member's own: `grade: "caution"`, new or as a change to an upvote, is `bcc_forbidden` 403 "You can't downvote this page again. BCC staff decided your earlier downvote was unfair.", with `error.data.reason: "downvote_after_dispute"` *(v1.397)*. This holds when the dispute removed the downvote and also when the reviewer had already taken it back. A dispute that was accepted without a staff decision, as before staff confirmed every result, doesn't stop a new downvote. Nothing is written, and the refusal doesn't use up one of the day's downvotes. `grade: "trust"` stays possible. *(v1.397)* **A dispute about the member's own review** (§4.30) stops every grade, new or as a change, with `bcc_forbidden` 403: while it is open, `error.data.reason: "review_disputed"`; for 30 days after the member deleted a disputed review of the same page or member, `error.data: { "reason": "review_wait", "next_action_at": "2027-01-29T09:30:00Z" }`. Nothing is written and no limit is used up. When the disputes can't be read it is `bcc_unavailable` 503. A review is stored whole or not at all: when its text can't be saved, that is `bcc_unavailable` 503 too, and nothing is written. *(v1.397)* **Points:** `grade: "caution"`, new or as a change to a review, needs a minimum of points earned on BCC (3 at present). With fewer it is `bcc_forbidden` 403 with `error.data: { "reason": "points_required", "points": 1.2, "minimum": 3.0 }`, the same on every try. Nothing is written and no downvote of the day is used up. When the points can't be read it is `bcc_unavailable` 503. `trust` and `neutral` never ask, and removing a review doesn't either. What counts: reviews from other members (a downvote takes points away) and vouches. Wallet points and points added by staff don't. Points regained through own posts count only up to 0. Downvotes already given stay.
+- **Body (`kind=review`):** the target is **either** an entity page **or** a member. Entity: `target_page_id` (int, > 0; `group_id` ignored). Member (Slice 2, Architecture A — a person is a trust subject): `target_kind` = `user_profile` + `target_user_id` (int, > 0) — resolved server-side to the member's lazily-provisioned self-page; the self-page id scheme stays a backend detail. Always: `grade` (string, **required**) ∈ `trust|neutral|caution` (→ vote_type +1/0/−1) · content 1–4000 chars (the written reason — required for every review, incl. a down-review). A member down-review additionally fails closed (`bcc_forbidden`) when the target reported the voter within `BCC_TRUST_RETALIATION_WINDOW_DAYS` (*(v1.398)* a report from the voter's profile; one from a validator page doesn't count here); self-reviews and the Trusted/Elite downvote gate apply identically to entity votes. *(v1.327)* A review of a member follows the rule a vouch for one does (`POST /me/attestations`, `user_profile`): the reviewer may open the member's profile, the member is not suspended, and there is no block in either direction. Otherwise the answer is the one a member who does not exist gets, `bcc_not_found` 404 "Target not found.", with nothing written; unreadable blocks answer `bcc_unavailable` 503. It holds for a new review and for a change to one, and also when the member is named by the self-page id in `target_page_id`. Reviews already written stay, and `DELETE /me/reviews/:id` is never refused by it. *(since v1.192)* An entity page that is SECRET (`peepso_page_privacy = 2`) and that the reviewer may not see (its author, site admins, and its members and invitees may; see `GET /cards/:type/:id`) is refused exactly as a page that does not exist: `bcc_forbidden` 403 "Invalid page". Nothing is written and nobody is notified. An unreadable privacy state refuses too. *(v1.397)* After BCC staff found their downvote unfair in a dispute (§4.30) the reviewer can't downvote that page again, an entity page or a member's own: `grade: "caution"`, new or as a change to an upvote, is `bcc_forbidden` 403 "You can't downvote this page again. BCC staff decided your earlier downvote was unfair.", with `error.data.reason: "downvote_after_dispute"` *(v1.397)*. This holds when the dispute removed the downvote and also when the reviewer had already taken it back. A dispute that was accepted without a staff decision, as before staff confirmed every result, doesn't stop a new downvote. Nothing is written, and the refusal doesn't use up one of the day's downvotes. `grade: "trust"` stays possible. *(v1.397)* **A dispute about the member's own review** (§4.30) stops every grade, new or as a change, with `bcc_forbidden` 403: while it is open, `error.data.reason: "review_disputed"`; for 30 days after the member deleted a disputed review of the same page or member, `error.data: { "reason": "review_wait", "next_action_at": "2027-01-29T09:30:00Z" }`. Nothing is written and no limit is used up. When the disputes can't be read it is `bcc_unavailable` 503. A review is stored whole or not at all: when its text can't be saved, that is `bcc_unavailable` 503 too, and nothing is written. *(v1.397)* **Points:** `grade: "caution"`, new or as a change to a review, needs a minimum of points earned on BCC (3 at present). With fewer it is `bcc_forbidden` 403 with `error.data: { "reason": "points_required", "points": 1.2, "minimum": 3.0 }`, the same on every try. Nothing is written and no downvote of the day is used up. When the points can't be read it is `bcc_unavailable` 503. `trust` and `neutral` never ask, and removing a review doesn't either. What counts: reviews from other members (a downvote takes points away) and vouches. Wallet points and points added by staff don't. Points regained through own posts count only up to 0. Downvotes already given stay.
 - **Body (`kind=blog`, §D6):** `content` (**required**, full_text, 1–60000) · `excerpt` (**required**, 80–500) · `title` (optional, ≤ 120) · `category` (optional) ∈ `news|analysis|guide|opinion|tools|events` · `tags` (string[], ≤ 5; lowercase `[a-z0-9-]`, ≤ 24 each, deduped) · `chain_tags` (string[], ≤ 3 — chain **slugs** over the wire, resolved via `ChainRepository::getBySlug`) · `disclosure` ({tickers ≤ 20 uppercase `[A-Z0-9]` ≤ 12 each, note ≤ 500} | null — empty struct rejected, send `null`) · `sources` (string[], ≤ 20, ≤ 280 each, deduped) · `cover_image_id` (int, > 0 — from `POST /blog/cover-image`, must be an `attachment` owned by the author) · `status` (optional, default `publish`) ∈ `draft|publish` (a draft fires no `bcc_blog_post_created`, gets no activity row, reachable only via `GET /posts/:id`) · **`group_id` (int, optional, > 0 — v1.96, §D6 group blogs)** publishes the blog into a PeepSo group, with **`visibility`** taking the same three values and the same per-group authorization as `kind=status`, `public_all` policy included: the service calls the identical group gate, so membership, closed/secret rules, posting permission and the `public_all` opt-in are byte-for-byte the rules a status post gets, and the gate runs **before** the content and throttle checks so a refused caller writes nothing and spends no throttle slot. A post targets a page **or** a group, never both. **`hall_feed` must be `main` for a blog** — a blog is main-feed only, and a ranked channel is refused whether or not a group is named (a wall has no ranked channel either). ⚠ **A DRAFT DOES NOT NOTIFY THE GROUP:** attaching stamps the group marker and fires `peepso_groups_new_post`, so a draft parks its intended target in sidecar meta and the attach — with its single notification — happens at the draft→publish transition. Exactly one notification per publish; re-saving a published blog fires none. *(The pre-v1.96 rule, "`group_id` is rejected for `kind=blog`", is withdrawn — it was a V1 scope fence, not a technical limit.)*
 - **Rate limit:** burst seatbelt — 5 / 120s / author, keyed separately for status / blog. Reviews additionally pass through `VoteService`'s fraud/rate/coordination pipeline.
 - **New articles per day** *(v1.335, `kind=blog` with `status: "publish"`, and `PATCH /posts/:id`)*: a member can publish 5 new articles a day. Only an article's **first publication** counts. A draft, an edit, unpublishing, and publishing the same article again don't, and neither does a publish that failed or was answered `"status": "draft"`. Over it, `bcc_rate_limited` 429, "You can publish 5 new articles a day. Keep this one as a draft and publish it later."; `error.data.retry_after_seconds` says how long to wait (§1.4.4).
@@ -7887,78 +8003,63 @@ Owner blog **partial update** (§D6 PR-B). Registered as `WP_REST_Server::EDITAB
 - **Cache:** `no-store`.
 - **Mapping:** `PostsEndpoint::updateBlog` (route `PostsEndpoint.php:298`, EDITABLE) → `PostsService::updateBlog`. FE `blog-endpoints.ts:updateBlog` (PATCH).
 
-#### `POST /bcc/v1/posts/:id/view`
+#### `POST /bcc/v1/posts/views`
 
-*(New in v1.153 — F-324 post analytics, REACH.)* The view beacon. Fired by
-the client when a post is actually **rendered** to a reader — not at feed
-delivery, which would count posts that scrolled past unseen and make "views"
-a function of page size. `:id` is a peepso `act_id` (the numeric part of a
-`feed_id`), not a `wp_posts.ID`.
+*(New in v1.398. It replaces `POST /posts/:id/view`, which is gone.)* The
+posts that were actually **on the reader's screen**, several at once. Not
+what the feed delivered: counting delivery would count posts that scrolled
+past unseen and make "views" a function of page size.
 
-⚠ **Always answers 204**, whatever happened server-side — counted, ignored,
-unknown post, the reader's own post, or throttled. This is deliberate and
-load-bearing: a response that distinguished those cases would turn the beacon
-into an existence oracle for post ids and authorship. Outcomes are logged
-server-side only.
+⚠ **A well-formed request always answers 204**, whatever happened
+server-side: counted, unknown post, the reader's own post, over the rate
+limit, or counting switched off. Otherwise the answer would say which posts
+exist and who wrote them. A client must not branch on it.
 
-- **Auth:** **none required.** Anonymous views count (product decision), so
-  there is no auth gate — only a throttle. A signed-in reader is identified
-  from the session; a signed-out one is bucketed by coarsened network.
-- **Not counted** *(v1.328)*: a post that is not published (a draft, or in
-  the trash) or that moderation has hidden, for views and profile visits.
-  Counts from before stay, and it counts again once it is back. *(v1.337)*
-  Nor a post this reader may not see: one of a community or page that
-  doesn't show it to them, or whose audience leaves them out. When the
-  server can't tell, nothing is counted.
-- **Body:**
-  - `source` (**required**) — one of `feed` | `hot` | `tag` | `profile` |
-    `group` | `direct`. ⛔ There is deliberately **no `cold-start` value**:
-    `FeedColdStartService` forbids per-block performance comparison, and a
-    cold-start source would let an author compare that surface against the
-    feed. Cold-start views are recorded as `feed`. An unrecognised value is
-    rejected by `validate_callback` (400) and never recorded.
-  - `kind` (optional, default `view`) — `view` | `profile_visit`. The
-    `profile_visit` kind attributes a click-through from the post to the
-    author's profile; it is capped at one per reader per post per UTC day.
-- **De-duplication:** a `view` is counted at most once per reader per post
-  per **30 minutes**, so a refresh or a re-render does not add one. The
-  window is held in the object cache and **fails open** — if the cache
-  refuses or loses the claim the view is counted, because an uncounted view
-  is indistinguishable from "nobody read it". Uniqueness is separately
-  per-reader per **UTC day**, and is DB-backed, so it holds regardless.
-  ⚠ **The window REQUIRES a persistent object cache** (Redis/Memcached).
-  Without one `wp_cache_*` is a per-request array that can never dedupe
-  across requests, so the window is skipped and every beacon counts a view
-  — the same fail-open direction, just less effective. There is
-  deliberately no `wp_options`/transient fallback: that is what bcc-core's
-  `Throttle` removed for write amplification on the most-contended WP
-  table, and a view beacon fires far more often than a rate-limit check.
-  ⚠ The beacon itself is unaffected — `Throttle::isReady()` is satisfied by
-  bcc-trust's rate limiter, not by the object cache — so a cache-less
-  install still records views, it just does not de-duplicate them. ⚠ Clients should still fire the beacon once
-  per render and not try to de-duplicate themselves; the server owns it.
+- **Auth:** **none required.** Signed-out views count (product decision).
+- **Body**, as form fields or as JSON:
+  ```
+  views[feed][]=4821&views[feed][]=4822&views[tag][]=4790
+  ```
+  ```json
+  { "views": { "feed": [4821, 4822], "tag": [4790] } }
+  ```
+  - The key is the **place** the post was seen: `feed` | `hot` | `tag` |
+    `profile` | `group` | `direct`. ⛔ There is deliberately **no
+    `cold-start` value**: `FeedColdStartService` forbids per-block
+    performance comparison. Cold-start views are sent as `feed`.
+  - The values are peepso `act_id`s (the numeric part of a `feed_id`), not
+    `wp_posts.ID`s.
+  - **At most 50 different posts** per request, over all places. A post
+    named twice counts once, for the first place it was named with.
+  - Form fields need no extra browser check (preflight) from a signed-out
+    reader.
+- **How a client sends it:** each post once per visit to the page it is on,
+  collected, and sent together at most every 30 seconds and when the reader
+  leaves the page. The server does not recognise a repeat: nothing about the
+  reader is kept, so a post sent twice counts twice.
+- **Not counted:** the reader's own post; a post that is not published or
+  that moderation has hidden; a post this reader may not see (its community
+  or page doesn't show it to them, or its audience leaves them out); a
+  comment. When the server can't tell, the post isn't counted. Each post is
+  decided by itself: the others in the request still count.
 - **Response 204:** no body.
-- **Errors:** none of this API's own. Request validation is WordPress's:
-  a missing `source` returns `rest_missing_callback_param` **400**, and a
-  `source` or `kind` outside its allowed set returns `rest_invalid_param`
-  **400** — WP core codes, not `bcc_*` ones. A non-numeric `:id` never
-  reaches the handler at all: the route is `(?P<id>\d+)`, so WordPress
-  answers `rest_no_route` **404**. Everything else — including
-  `bcc_rate_limited` conditions — returns **204** by design (see above), so
-  clients must not branch on the beacon's outcome.
-- **Rate limit:** 240 per 5 minutes per member (or per coarsened network when
-  signed out). Deliberately generous: one beacon fires per rendered post, so a
-  reader scrolling a long feed legitimately sends dozens a minute, and a tight
-  limit would silently drop real views.
+- **Errors:** none of this API's own. Without `views`, WordPress answers
+  `rest_missing_callback_param` **400**. An empty list, more than 50 posts,
+  an unknown place or an id that is no positive whole number is
+  `rest_invalid_param` **400**, and then **nothing** of the request is
+  counted.
+- **Rate limit:** 12 requests per 5 minutes per member; signed out, 30 per
+  shortened network address, because several readers can share one. Each
+  member has a counter of their own, apart from the network's. It never names
+  a post. Over it: 204, and nothing is counted.
+- **Switched off by default:** the site option `bcc_post_views_enabled`. Off,
+  this route answers 204 and does nothing else, and no feed item carries
+  `view_count` (§3.3). Counts from before stay stored.
 - **Cache:** `Cache-Control: private, no-store`
-- **Privacy:** no viewer identity is stored. De-duplication uses a keyed,
-  **per-day-salted** one-way code (HMAC over `'viewer:' || day || subject`)
-  held for at most 48 hours in a sidecar table and never exposed by any
-  endpoint. The day is part of the message, so the same reader is
-  uncorrelatable across days — which is also why uniqueness is a **daily**
-  figure and can never be a lifetime one. The 48-hour auto-delete **is** the
-  erasure story: the code is not reversible to a user id, so there is no
-  on-request delete path and nothing remains to delete.
+- **Privacy:** only totals are stored, per post, UTC day and place. No code,
+  hash or record of a reader is made or kept. The rate limit keeps a
+  short-lived counter per member or shortened network, as on every other
+  route.
 
 #### `GET /bcc/v1/me/posts/:id/analytics`
 
@@ -7993,13 +8094,11 @@ A client must not sum or blend them.
       "reach": {
         "available": true,
         "views": 312,
-        "daily_unique_viewers": 184,
-        "profile_visits": 9,
         "by_source": {
-          "feed":    { "views": 240,  "daily_unique_viewers": 150,  "profile_visits": 7,    "below_floor": [] },
-          "tag":     { "views": 65,   "daily_unique_viewers": 29,   "profile_visits": null, "below_floor": ["profile_visits"] },
-          "direct":  { "views": null, "daily_unique_viewers": null, "profile_visits": null, "below_floor": ["views", "daily_unique_viewers", "profile_visits"] },
-          "profile": { "views": null, "daily_unique_viewers": null, "profile_visits": null, "below_floor": ["views", "daily_unique_viewers", "profile_visits"] }
+          "feed":    { "views": 240,  "below_floor": [] },
+          "tag":     { "views": 65,   "below_floor": [] },
+          "direct":  { "views": null, "below_floor": ["views"] },
+          "profile": { "views": null, "below_floor": ["views"] }
         }
       },
       "engagement": {
@@ -8008,41 +8107,26 @@ A client must not sum or blend them.
         "reactions": 23,
         "comments": 7,
         "reposts": 2,
-        "saves": 4,
-        "engagement_rate": 0.1957
+        "saves": 4
       },
       "trust": { "available": false, "reason": "trust_is_profile_scoped" }
     },
     "_meta": {...}
   }
   ```
-- ⚠ **These counts are INDICATIVE, not audited.** Two limits are inherent
-  rather than bugs, and the UI should not present the numbers as exact:
-  - **views** are de-duplicated per reader per post per **30 minutes**, so a
-    refresh does not add one — but a determined reader can still add a view
-    every half hour, bounded by the beacon throttle.
-  - **`daily_unique_viewers`** is derived from the user id for a signed-in
-    reader. For a signed-out one it is derived from the coarsened network
-    and the request's user-agent, so it counts **devices on a network**
-    rather than people, and it cannot be relied on as a count of distinct
-    readers. That is irreducible for an anonymous metric: the alternative
-    is a durable per-reader identity, which is exactly what the privacy
-    design refuses to keep. *(v1.NEXT: the public per-post figure in §3.3
-    is `views`, not this one, and its de-duplication window is keyed on the
-    network alone when signed out.)*
+- *(v1.398)* `daily_unique_viewers`, `profile_visits` and
+  `engagement_rate` are **gone**, in the totals, in `by_source` and in
+  `below_floor`. Each needed a code per reader, and none is made any more.
+- ⚠ **These counts are INDICATIVE, not audited.** Nothing about a reader is
+  kept, so a reader who comes back counts again.
   Treat them as a sense of reach, not a ledger. Nothing in trust, ranking,
   eligibility or moderation reads them.
 - **Per-source floor** *(v1.270, F-324; owner decision 2026-12-08)*. The
-  totals (`reach.views`, `reach.daily_unique_viewers`,
-  `reach.profile_visits`) are **exact**. In `reach.by_source`, each figure
-  is shown only from **5**:
-  - A figure under 5 is `null` **and** named in the row's `below_floor`.
+  total, `reach.views`, is **exact**. In `reach.by_source`, a source's
+  `views` are shown only from **5**:
+  - Under 5 they are `null` **and** the row's `below_floor` is `["views"]`.
     Render it as "<5". `0` reads "<5" too, never "0".
-  - Each figure is floored **on its own**, so one row can show its views
-    and say "<5" for its profile visits.
-  - `below_floor` is always present (`[]` when nothing in the row is
-    floored). It lists figures in the order `views`,
-    `daily_unique_viewers`, `profile_visits`.
+  - `below_floor` is always present (`[]` when the row is not floored).
   - ⚠ A `null` that is **not** in `below_floor` means the figure could not
     be read. Never render it as "<5" or as `0`.
   - **Row order is part of the rule. Keep the server's order.** Rows with
@@ -8054,25 +8138,10 @@ A client must not sum or blend them.
     source with nothing recorded for the post has no row.
   - ⚠ **Limit:** a per-source figure below 5 is withheld. When only one
     source is withheld, the exact total still bounds it.
-  - `engagement_rate` divides by the exact total, never by a floored row.
-- **`daily_unique_viewers` is a SUM OF DAILY UNIQUES, not lifetime uniques.**
-  A reader returning on two days counts twice. This follows from the per-day
-  salted de-duplication above and is intentional — label it as *daily* unique
-  viewers in UI, never as lifetime.
-- **`engagement_rate`** = `(reactions + comments + reposts + saves) /
-  daily_unique_viewers`.
-  - ⚠ A **conservative LOWER bound**: the denominator over-counts returning
-    readers, so the true rate is ≥ the value shown. Present it as "per daily
-    unique viewer".
-  - **`null`, never `0`**, when there are no measured viewers or when `reach`
-    is unavailable. A post with no viewers has an *undefined* rate; rendering
-    `0%` would read as "nobody engaged" when the truth is "nothing to divide
-    by". Clients must render `null` as "—", not as zero.
 - **Per-section availability:** each section may independently report
   `available: false` — a failed read is reported as unknown, never as zeros.
   `engagement.unreadable` lists any counts that could not be read; such a
-  count appears as `null` and is **excluded** from the rate's numerator
-  rather than counted as zero.
+  count appears as `null`, never as zero.
 - **`trust` is permanently `available: false`,** with
   `reason: "trust_is_profile_scoped"`. Attestations target `user_profile` and
   the card kinds — there is **no activity-post target** — and per-post
@@ -11481,6 +11550,53 @@ These routes ARE shipped in V1 with real data — earlier drafts of this doc lis
 ---
 
 ## 10. Changelog
+
+### v1.398 — 2027-01-01 — report a page's operator, posts on profiles, view counts
+
+Three additions that go to bcc-trust in one step, with bcc-core #291.
+
+**What is on and what is off:**
+
+| | When the server has it |
+|---|---|
+| Reporting a validator page's operator (`POST /report-user` with `page_id`) | on |
+| Posts from others on a member's profile | **off** until an administrator turns it on (option `bcc_trust_profile_posts_enabled`) |
+| View counts | **off** until an administrator turns them on (option `bcc_post_views_enabled`) |
+
+#### Additive — the operator of a validator page can be reported from the page
+
+Ships with bcc-trust #1316, which carries #1311. It works as soon as the server has it; it has no switch. The website doesn't send `page_id` yet.
+
+- **`POST /report-user`:** new optional `page_id`. Exactly one of `page_id` and `reported_user_id` is sent; `reported_user_id` alone works as before.
+- **New error codes:** `page_not_reportable` 409 (only for a `page_id`; the same answer for every reason) and `invalid_target` 400 (both or neither). A request without `reported_user_id` used to be WordPress's `rest_missing_callback_param` 400.
+- **Counting:** "already reported" and the limit of ten open reports count per place: each page for itself, and the profile for itself.
+- **Emails:** the one to staff says only the report's number, the reason and where it was sent from. The one to the reported member is unchanged and doesn't say where.
+- **Clients:** the card carries everything needed: its page id, and whether `operator_profile` shows text or links.
+- **Reviews of a member** (`POST /posts` `kind=review`): only a report from the voter's profile counts in the rule about a report shortly before, not one from a validator page.
+
+#### Additive — posts from others on a member's profile
+
+Ships with bcc-trust #1314. **Switched off by default**; until it is turned on, no answer changes except for the new key `shows_profile_posts: false` and the new bell key.
+
+- **New routes** (§4, [Posts from others](#profile-posts)): `GET` and `POST /users/:slug/profile-posts`, `DELETE /profile-posts/:id`.
+- **New key `shows_profile_posts`** on `GET /users/:handle`.
+- **New bell key `bcc_profile_post`**, default on, in-app only.
+- **`post_visibility`** (`/me/profile-prefs`), a setting members already have, decides who can write.
+- **Comments, stokes and reports** use the routes every post has, with the differences named in that section. The moderation queue has the `post_kind` `profile_post` and a filter of the same name.
+- **No new table.**
+- **Clients:** show the section only when `shows_profile_posts` is `true`, and the switch for the new bell only when it is `true` on the member's own profile: `GET /me/notification-prefs` carries `bcc_profile_post` also while the feature is off. `types.ts` gets the post, the two answers, the bell key and the queue's kind, together with the website's half.
+
+#### ⚠ Breaking — views are counted several posts at once, and nothing about a reader is kept
+
+Ships with bcc-trust #1313 and bcc-core #291. **Switched off by default.** The website sends no views yet. One new route, one removed route, fields removed from one response.
+
+- **`POST /posts/views`** (§4, new): `views[<place>][] = <act_id>`, as form fields or JSON, at most 50 different posts. A well-formed request always answers 204. It counts only the posts this reader may see, and never their own.
+- **`POST /posts/:id/view`** is **removed**. Its `kind=profile_visit` has no replacement.
+- **Suspended members:** `POST /posts/views` stays open to them, also when the suspension can't be read, so it never answers 403 or 503 for that.
+- **A view is a plain count.** No code is made per reader any more, so the 30-minute window and the daily unique count are gone. A client sends each post once per visit.
+- **`GET /me/posts/:id/analytics`:** `reach.daily_unique_viewers`, `reach.profile_visits` and `engagement.engagement_rate` are gone. A row of `reach.by_source` is `{ "views": int|null, "below_floor": [] | ["views"] }`.
+- **Off by default:** the option `bcc_post_views_enabled`. Off, the new route counts nothing and no feed item carries `view_count` (§3.3).
+- **Clients:** drop the removed fields, and send the views in groups. Until a client does, nothing is counted.
 
 ### v1.397 — 2027-01-01 — 42 changes that ship together
 
